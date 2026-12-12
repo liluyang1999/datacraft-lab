@@ -753,12 +753,14 @@ class MainWindowTest {
 
   @Test
   void maximizingDoesNotReplaceTheSavedNormalWindowSize() {
+    settle();
     onFx(
         () -> {
           stage.setWidth(1100);
           stage.setHeight(720);
         });
     settle();
+    assertEquals(List.of(1100.0, 720.0), onFx(() -> List.of(stage.getWidth(), stage.getHeight())));
     onFx(() -> stage.setMaximized(true));
     settle();
     onFx(window::saveBounds);
@@ -890,6 +892,10 @@ class MainWindowTest {
 
   @Test
   void theWindowComesBackWhereItWasLeftAfterARestart() {
+    // On GTK the first native configure event may arrive after show() returns. Let the
+    // initial window and theme settle before simulating a user move and resize.
+    onFx(() -> context.preferences().theme(Preferences.Theme.DARK));
+    settle();
     var expected =
         onFx(
             () -> {
@@ -903,26 +909,27 @@ class MainWindowTest {
               stage.setY(y);
               stage.setWidth(width);
               stage.setHeight(height);
-              return List.of(x, y, width, height);
+              return new Preferences.Bounds(x, y, width, height, false);
             });
-    context.preferences().theme(Preferences.Theme.DARK);
+    settle();
     onFx(
         () -> {
+          assertEquals(expected, liveBounds(), "native geometry before saving");
           window.saveBounds();
           stage.close();
         });
     context.close(); // the store finishes the queued writes before it closes
     context = AppContext.open(new AppPaths(home));
+    assertEquals(expected, context.preferences().window().orElseThrow(), "persisted geometry");
     onFx(
         () -> {
           stage = new Stage();
           window = new MainWindow(context, stage, folder -> {});
           window.show();
         });
+    settle();
     assertEquals(Destination.ACTIVITY, onFx(() -> window.navigator().current().get()));
-    assertEquals(
-        expected,
-        onFx(() -> List.of(stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight())));
+    assertEquals(expected, onFx(this::liveBounds), "restored native geometry");
     assertTrue(
         onFx(
             () ->
@@ -931,6 +938,11 @@ class MainWindowTest {
                     .getRoot()
                     .getPseudoClassStates()
                     .contains(javafx.css.PseudoClass.getPseudoClass("dark"))));
+  }
+
+  private Preferences.Bounds liveBounds() {
+    return new Preferences.Bounds(
+        stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight(), stage.isMaximized());
   }
 
   @Test

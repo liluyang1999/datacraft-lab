@@ -68,6 +68,9 @@ Linux 至少 213 项，Windows 至少 216 项；后者另测真实控件、本�
 随后重试只清一次并保留草稿。窄窗滚动到本机数据区后，`MainWindowTest` 检查刷新和清除按钮边界，
 输出 `settings-cache-compact-light.png`。长路径截断与完整无障碍文本分别断言。
 
+窗口恢复测试等待初次显示、用户调整尺寸和重新显示后的布局脉冲。分别精确核对保存前原生窗口、
+重新打开 SQLite 后的配置、恢复后的原生窗口，包含坐标、宽高与最大化状态。
+
 Ubuntu CI 先运行 `cicd/desktop/prepare-linux.sh`，补齐 `fonts-noto-cjk`、`at-spi2-core`、`dbus-daemon` 与 `unzip`；
 验证和打包均在 `dbus-run-session -- xvfb-run --auto-servernum` 下启动，保留无障碍能力且不会留下会话总线。
 `unzip` 确保 Maven Wrapper 使用与已锁定校验和对应的 zip 发行包。
