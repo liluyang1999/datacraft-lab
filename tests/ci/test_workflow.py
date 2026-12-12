@@ -125,6 +125,19 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(wrapper, commands[0].split())
                 self.assertIn("verify", commands[0].split())
 
+    def test_compose_runs_the_native_desktop_before_teardown(self):
+        build = without_comments((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
+        images = build.split("  images:\n", 1)[1].split("  app-image:\n", 1)[0]
+        setup = images.split("run: bash cicd/images/smoke-compose.sh", 1)[0]
+        self.assertIn("uses: actions/setup-java@", setup)
+        self.assertIn("run: bash cicd/desktop/prepare-linux.sh", setup)
+        script = without_comments((CICD / "images/smoke-compose.sh").read_text(encoding="utf-8"))
+        self.assertIn("dbus-run-session -- xvfb-run --auto-servernum ./mvnw", script)
+        self.assertIn("-Pe2e clean test", script)
+        self.assertIn("check_test_counts.py --project desktop-compose", script)
+        self.assertLess(script.index("dropdb"), script.index("-Pe2e clean test"))
+        self.assertIn("unset DATACRAFT_E2E_DATA_DIR", script)
+
     def test_windows_jobs_set_up_python_before_any_wrapped_command(self):
         # Windows nonblocking pipe descriptors require Python 3.12+. Use the same explicit
         # Python 3.13 line as the other CI jobs, rather than the hosted runner's default PATH.

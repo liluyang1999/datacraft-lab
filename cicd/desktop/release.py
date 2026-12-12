@@ -87,19 +87,28 @@ def build(startup_budget_ms):
 def outputs(environment, root=ROOT):
     """CI's outputs of a verified installer: version, artifact name and SHA-256."""
     version = version_source.product_version(root)
-    line = (root / "dist" / "Setup.exe.sha256").read_text(encoding="utf-8").strip()
+    installer = root / "dist" / "Setup.exe"
+    try:
+        line = installer.with_suffix(".exe.sha256").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        print("::error::cannot read dist/Setup.exe.sha256 as UTF-8")
+        return 1
     match = re.fullmatch(r"([0-9a-f]{64})  Setup\.exe", line)
     if match is None:
         print("::error::dist/Setup.exe.sha256 holds no SHA-256 of Setup.exe")
         return 1
-    installer = root / "dist" / "Setup.exe"
-    if not installer.is_file() or installer.stat().st_size == 0:
-        print("::error::dist/Setup.exe is missing or empty")
-        return 1
-    with installer.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != match.group(1):
-            print("::error::dist/Setup.exe differs from its recorded SHA-256")
+    try:
+        if not installer.is_file() or installer.stat().st_size == 0:
+            print("::error::dist/Setup.exe is missing or empty")
             return 1
+        with installer.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    except OSError:
+        print("::error::cannot read dist/Setup.exe")
+        return 1
+    if digest != match.group(1):
+        print("::error::dist/Setup.exe differs from its recorded SHA-256")
+        return 1
     artifact = (f"{environment.get('ARTIFACT_PREFIX', 'build')}-DatacraftLab-{version}-windows-x64"
                 f"-run{environment.get('GITHUB_RUN_NUMBER', '0')}"
                 f"-attempt{environment.get('GITHUB_RUN_ATTEMPT', '0')}")

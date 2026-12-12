@@ -7,14 +7,17 @@ number again, and the changelog has an entry for it. Also: the release gate of t
 (cicd/release/deploy.py) and the installer job's outputs (cicd/desktop/release.py outputs).
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ElementTree
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -158,35 +161,65 @@ class DeployGateTests(unittest.TestCase):
 
 
 class InstallerOutputsTests(unittest.TestCase):
-    def test_the_outputs_name_the_version_the_run_and_the_checksum(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "pom.xml").write_bytes((REPOSITORY / "pom.xml").read_bytes())
-            (root / "dist").mkdir()
-            installer = root / "dist/Setup.exe"
-            digest = hashlib.sha256(b"installer").hexdigest()
-            (root / "dist/Setup.exe.sha256").write_text(f"{digest}  Setup.exe\n", encoding="utf-8")
-            output, summary = root / "out.txt", root / "summary.md"
-            environment = {"ARTIFACT_PREFIX": "release", "GITHUB_RUN_NUMBER": "12",
-                           "GITHUB_RUN_ATTEMPT": "2", "GITHUB_OUTPUT": str(output),
-                           "GITHUB_STEP_SUMMARY": str(summary)}
-            for payload in (None, b"changed installer"):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "pom.xml").write_bytes((REPOSITORY / "pom.xml").read_bytes())
+        (self.root / "dist").mkdir()
+        self.installer = self.root / "dist/Setup.exe"
+        self.checksum = self.root / "dist/Setup.exe.sha256"
+        self.digest = hashlib.sha256(b"installer").hexdigest()
+        self.output, self.summary = self.root / "out.txt", self.root / "summary.md"
+        self.environment = {"ARTIFACT_PREFIX": "release", "GITHUB_RUN_NUMBER": "12",
+                            "GITHUB_RUN_ATTEMPT": "2", "GITHUB_OUTPUT": str(self.output),
+                            "GITHUB_STEP_SUMMARY": str(self.summary)}
+
+    def test_invalid_installers_never_produce_build_outputs(self):
+        valid = f"{self.digest}  Setup.exe\n".encode()
+        for payload, checksum, problem in (
+            (None, valid, "is missing or empty"),
+            (b"", valid, "is missing or empty"),
+            (b"changed installer", valid, "differs from its recorded SHA-256"),
+            (b"installer", b"not a checksum\n", "holds no SHA-256"),
+            (b"installer", None, "cannot read dist/Setup.exe.sha256"),
+            (b"installer", b"\xff", "cannot read dist/Setup.exe.sha256"),
+        ):
+            with self.subTest(payload=payload, checksum=checksum):
+                self.installer.unlink(missing_ok=True)
+                self.checksum.unlink(missing_ok=True)
                 if payload is not None:
-                    installer.write_bytes(payload)
-                with self.subTest(payload=payload):
-                    self.assertEqual(1, release.outputs(environment, root))
-                    self.assertFalse(output.exists())
-                    self.assertFalse(summary.exists())
-            installer.write_bytes(b"installer")
-            self.assertEqual(0, release.outputs(environment, root))
-            current = version.product_version(REPOSITORY)
-            self.assertEqual(
-                f"version={current}\n"
-                f"artifact=release-DatacraftLab-{current}-windows-x64-run12-attempt2\n"
-                f"sha256={digest}\n", output.read_text(encoding="utf-8"))
-            self.assertIn(digest, summary.read_text(encoding="utf-8"))
-            (root / "dist/Setup.exe.sha256").write_text("not a checksum\n", encoding="utf-8")
-            self.assertEqual(1, release.outputs({}, root))
+                    self.installer.write_bytes(payload)
+                if checksum is not None:
+                    self.checksum.write_bytes(checksum)
+                # A runner would otherwise turn the expected diagnostics into failed checks.
+                with contextlib.redirect_stdout(io.StringIO()) as messages:
+                    self.assertEqual(1, release.outputs(self.environment, self.root))
+                self.assertTrue(messages.getvalue().startswith("::error::"))
+                self.assertIn(problem, messages.getvalue())
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.summary.exists())
+
+    def test_installer_read_failure_stops_the_handoff(self):
+        self.installer.write_bytes(b"installer")
+        self.checksum.write_text(f"{self.digest}  Setup.exe\n", encoding="utf-8")
+        with patch.object(hashlib, "file_digest", side_effect=OSError("read failed")), \
+                contextlib.redirect_stdout(io.StringIO()) as messages:
+            self.assertEqual(1, release.outputs(self.environment, self.root))
+        self.assertIn("::error::cannot read dist/Setup.exe", messages.getvalue())
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.summary.exists())
+
+    def test_the_outputs_name_the_version_the_run_and_the_checksum(self):
+        self.installer.write_bytes(b"installer")
+        self.checksum.write_text(f"{self.digest}  Setup.exe\n", encoding="utf-8")
+        self.assertEqual(0, release.outputs(self.environment, self.root))
+        current = version.product_version(REPOSITORY)
+        self.assertEqual(
+            f"version={current}\n"
+            f"artifact=release-DatacraftLab-{current}-windows-x64-run12-attempt2\n"
+            f"sha256={self.digest}\n", self.output.read_text(encoding="utf-8"))
+        self.assertIn(self.digest, self.summary.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

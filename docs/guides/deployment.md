@@ -450,6 +450,8 @@ API 镜像没有令牌时拒绝启动、不带令牌的请求得到 401、以非
 生成的令牌能打开 `datacraft-api`、镜像内的三个 DAG 都已注册。通过 `check_access.py --monitor` 验证
 未认证请求被引擎 `/status` 拒绝，认证后运行列表与计数一致，并用真实登录返回的令牌读取 Airflow 的
 任务实例（含状态与排序参数）、资源池和 DAG 导入错误。探针仅输出检查结果，不打印响应正文。
+元数据恢复核验成功后，脚本在拆除栈前启动真实 JavaFX 窗口，验证作业、任务图和监控联动。
+这一步会触发新的 DAG 运行。执行数量要求见[桌面联调](../desktop/testing.md#端到端)。
 失败时在拆除之前依次输出各服务的日志、任务日志与容器状态。
 `cicd/images/smoke-swarm.sh` 同样仅限隔离 CI：它把当前 Docker 初始化为单节点 Swarm，启动一个只监听回环地址的
 registry，然后完全按第 6 节的步骤操作：以精确标签推送两个镜像，运行 `swarm-deploy.sh` 与 `airflow-init.sh`。
@@ -467,7 +469,9 @@ CI 的每个步骤失败时，原因（失败的命令、指出错误的输出�
 
 有 Docker 的机器可以在本地运行容器阶段的四个脚本（`cicd/stacks/check-stack-files.sh` 与
 `cicd/images/` 下的三个），不需要登录任何 registry。它们需要 Linux shell、Docker CLI 与 Compose 插件、
-Python 3 和 curl。Compose 冒烟与 Swarm 演练只在 `CI=true` 时运行，栈文件检查在 `deploy/compose/.env`
+Python 3 和 curl。Compose 联调还需 JDK 25.0.5 及以上的 25 系列、Xvfb、xauth、D-Bus、无障碍服务与中文字体，
+Ubuntu 的准备步骤见 [build.yml](../../.github/workflows/build.yml)。
+Compose 冒烟与 Swarm 演练只在 `CI=true` 时运行，栈文件检查在 `deploy/compose/.env`
 已存在时拒绝运行，镜像冒烟在它的探针文件 `.env` 或 `backups/ci-probe.dump` 已存在时拒绝运行：脚本会创建和删除 `.env`、容器与数据卷，Swarm 演练还会把这台
 Docker 初始化为 Swarm 再退出，所以只在不承载其他部署的 Docker 上运行。Linux 或已启用 Docker 集成的 WSL
 里按 CI 的顺序直接执行：
@@ -495,8 +499,8 @@ Selector 的主机上 Spark 套件取消，而 CI 中 Spark 套件出现取消�
 平台相关测试按标签排除，而不是在运行时跳过：按操作系统自动激活的 `windows-host` profile 排除
 `posix-only` 测试（符号链接、文件名含 `?`、需要 winutils 的 Hadoop 本地写入），`posix-host` 排除
 `windows-only` 测试（NTFS junction），因此在 Windows 上运行测试不再需要开发者模式或 winutils。
-全部 317 个测试中，Linux 执行 310 个（7 个 junction 测试只在 Windows 运行），Windows 执行 300 个
-（17 个 posix-only 测试只在 Linux 等非 Windows 系统运行）。
+后端各模块合计要求 Linux 至少执行 346 项，Windows 至少执行 336 项。
+各模块的数量由[测试下限检查](../../cicd/build/check_test_counts.py)核对。
 
 当前尚未执行真实云部署、ARM 主机测试或多机 Swarm 故障切换；这些边界与“部署资料已准备”分开记录，
 不作为已完成上线报告。

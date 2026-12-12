@@ -2,7 +2,8 @@
 # Starts the complete Compose stack from the images smoke-images.sh built and exercises the real
 # scheduler -> Execution API -> LocalExecutor path: fresh generated secrets, the admin login, the
 # API token, the data volume's permissions, the three image-baked DAGs, one triggered run, and a
-# metadata backup restored into a separate database. Needs Docker. Disposable CI runners only: it
+# metadata backup restored into a separate database, then the desktop against both services.
+# Needs Docker, JDK 25 and the Linux desktop test prerequisites. Disposable CI runners only: it
 # refuses to run unless CI=true and when deploy/compose/.env exists, and it removes the stack and
 # its volumes.
 set -euo pipefail
@@ -65,9 +66,13 @@ bash deploy/scripts/compose-up.sh
 
 # The admin password reached `airflow users create` on stdin and is the one that signs in, and the
 # generated API token is the one datacraft-api demands, each on the address Compose published.
+airflow_address=$("${compose[@]}" port airflow-apiserver 8080)
+engine_address=$("${compose[@]}" port datacraft-api 8080)
+for address in "$airflow_address" "$engine_address"; do
+  [[ "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail "Expected a loopback port for the Compose probe."
+done
 python3 -B cicd/images/check_access.py --monitor --env-file "$env_file" \
-  --airflow "http://$("${compose[@]}" port airflow-apiserver 8080)" \
-  --api "http://$("${compose[@]}" port datacraft-api 8080)"
+  --airflow "http://$airflow_address" --api "http://$engine_address"
 
 # Airflow tasks can write the shared data volume even though the API may have mounted it first; the
 # non-root API reads it through a read-only mount confined by DATACRAFT_DATA_ROOT.
@@ -137,3 +142,21 @@ restored=$("${compose[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d d
 notice "Compose stack verified" "Generated secrets, the admin login and the API token work;" \
   "${#dags[@]} DAGs are registered from the image; datacraft_engine_jobs ran through the scheduler," \
   "the Execution API and LocalExecutor; the metadata backup restores into a separate database."
+
+# The desktop triggers additional runs. Keep the single-run restore assertion above independent.
+# Read only the three generated values as data. Never source .env or put credentials on argv.
+(
+  unset DATACRAFT_E2E_DATA_DIR DATACRAFT_E2E_ENGINE_TOKEN DATACRAFT_E2E_AIRFLOW_USER DATACRAFT_E2E_AIRFLOW_PASSWORD
+  while IFS='=' read -r key value; do
+    case "$key" in
+      DATACRAFT_API_TOKEN) export DATACRAFT_E2E_ENGINE_TOKEN="$value" ;;
+      AIRFLOW_ADMIN_USERNAME) export DATACRAFT_E2E_AIRFLOW_USER="$value" ;;
+      AIRFLOW_ADMIN_PASSWORD) export DATACRAFT_E2E_AIRFLOW_PASSWORD="$value" ;;
+    esac
+  done < "$env_file"
+  : "${DATACRAFT_E2E_ENGINE_TOKEN:?}" "${DATACRAFT_E2E_AIRFLOW_USER:?}" "${DATACRAFT_E2E_AIRFLOW_PASSWORD:?}"
+  export DATACRAFT_E2E_ENGINE_URL="http://$engine_address"
+  export DATACRAFT_E2E_AIRFLOW_URL="http://$airflow_address"
+  dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -f desktop/pom.xml -Pe2e clean test
+)
+python3 -B cicd/build/check_test_counts.py --project desktop-compose

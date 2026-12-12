@@ -314,8 +314,8 @@ tests bind to `slf4j-nop`.
 
 ### Test inventory and floors
 
-The backend JVM suites have 346 test cases; the optional desktop suite has 196, including 12
-end-to-end cases that require running backends.
+Backend floors total 346 on Linux and 336 on Windows. The desktop console has its own platform
+floors and a separate set of 12 end-to-end cases that require running backends.
 [`cicd/build/check_test_counts.py`](../cicd/build/check_test_counts.py) reads each module's
 `target/surefire-reports/TEST-*.xml`, counts executed tests (skipped, aborted and canceled ones do
 not count) and fails when a module is below its floor. Floors are minimums: adding tests needs no
@@ -323,6 +323,10 @@ change, removing tests needs a lower floor in the same commit. A test in `tests/
 the script's module map matches the POM's `<modules>`. The desktop console, outside the default reactor,
 is checked with `--project desktop` against floors of 209 on Linux and 212 on Windows; Windows
 additionally exercises three real native accessibility lifecycle and property contracts.
+The Compose rehearsal restores the single scheduled run first. It then runs a clean desktop
+`e2e` suite under D-Bus and Xvfb against the deployed services. `--project desktop-compose` requires
+at least ten executed tests. The two CSV cases need a directory shared at the same path between the
+engine and its client, which the read-only Docker volume does not provide.
 
 | Module | Linux executes (CI floor) | Windows executes (Windows floor) | Tagged for the other OS |
 | --- | --- | --- | --- |

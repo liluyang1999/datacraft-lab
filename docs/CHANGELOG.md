@@ -16,8 +16,9 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 - Monitor cards keep large counts compact. Keyboard-accessible details expose exact figures,
   active jobs and pool slot breakdowns. Health rows keep their identity across refreshes.
 - Updated the pinned Temurin image inputs and all four checksums. The Compose rehearsal exercises
-  the desktop monitor queries. Packaging checks all six saved pages in both themes. Installer
-  outputs verify the file digest, and release checks reject ambiguous tags or invalid metadata.
+  the desktop window and monitor against both services. Packaging checks all six saved pages in
+  both themes. Installer outputs require readable files and a matching digest. Release checks
+  reject ambiguous tags or invalid metadata.
 
 ## [1.0.0] - Unreleased
 

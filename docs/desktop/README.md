@@ -123,8 +123,9 @@ JavaFX 构建含 [版本锁定的无障碍修补](javafx-patch.md)。
 ```
 
 它从环境变量读取后台：`DATACRAFT_E2E_ENGINE_URL`、`DATACRAFT_E2E_ENGINE_TOKEN`、
-`DATACRAFT_E2E_DATA_DIR`（引擎与测试都能读的目录，用于 `csv-profile`）、`DATACRAFT_E2E_AIRFLOW_URL`、
+`DATACRAFT_E2E_DATA_DIR`（引擎与测试都能读的目录，用于 `csv-profile` 和 `csv-quality`）、`DATACRAFT_E2E_AIRFLOW_URL`、
 `DATACRAFT_E2E_AIRFLOW_USER`、`DATACRAFT_E2E_AIRFLOW_PASSWORD`；没有设置的后台对应的测试会跳过。
+CI 在临时 Compose 栈中连接两个后台，单独核对实际执行的[端到端测试](testing.md#端到端)数量。
 
 ## 文档
 

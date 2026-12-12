@@ -149,6 +149,12 @@ class EndToEndWindowTest {
                                   && task.taskId().equals("echo")));
       settle();
       snapshot(onFx(() -> stage.getScene()), "e2e-pipelines");
+      onFx(() -> window.go(Destination.MONITOR));
+      waitUntil(
+          "the monitor shows a live engine snapshot and the real Airflow pool",
+          () -> shows(root, "同时运行") && shows(root, "default_pool") && shows(root, "一切正常"));
+      settle();
+      snapshot(onFx(() -> stage.getScene()), "e2e-monitor");
     }
 
     onFx(() -> window.go(Destination.JOBS));

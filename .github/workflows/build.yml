@@ -1,7 +1,7 @@
 # Stage 3, build: the deliverables, each built the way it ships and then exercised. Called only by
 # cicd.yml after check and test passed.
 #   images     the runtime images, their packaged API and Airflow pipelines, the complete Compose
-#              stack with a metadata backup recovery, and a Swarm deployment and upgrade on one node
+#              stack with a metadata restore and live desktop tests, and a single-node Swarm upgrade
 #   app-image  数艺工坊's Linux app image (jlink, jpackage, AOT cache) and 24 timed starts
 #   installer  build.bat on Windows: the app image with its AOT cache and 24 timed starts, then
 #              dist/Setup.exe; its whole lifecycle (install, refuse while running, repair, refuse a
@@ -53,7 +53,18 @@ jobs:
       - name: Build images and run packaged API and Airflow pipelines
         run: bash cicd/images/smoke-images.sh
 
-      - name: Verify the complete Compose stack and metadata backup recovery
+      - name: Set up JDK 25 for desktop integration
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          check-latest: true
+          cache: maven
+
+      - name: Prepare fonts and the accessibility bus
+        run: bash cicd/desktop/prepare-linux.sh
+
+      - name: Verify Compose, metadata recovery and the desktop against both live services
         run: bash cicd/images/smoke-compose.sh
 
       # One node shows that the stack file, swarm-deploy.sh, airflow-init.sh and the images work

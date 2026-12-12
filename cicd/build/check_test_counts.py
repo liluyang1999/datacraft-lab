@@ -16,9 +16,10 @@ On a GitHub runner a passing check also records the counts as a notice annotatio
 be read through the public API, so the number of tests a run executed is visible without its log.
 
 --project desktop checks the desktop console (desktop/pom.xml) instead of the reactor's modules.
+--project desktop-compose checks the separate clean run against both services in the Compose stack.
 
 Usage: python3 -B cicd/build/check_test_counts.py [--platform {linux,windows}]
-       [--project {backend,desktop}] [REPOSITORY_ROOT]
+       [--project {backend,desktop,desktop-compose}] [REPOSITORY_ROOT]
 Exit status: 0 when every module meets its floor, 1 otherwise.
 """
 
@@ -68,12 +69,16 @@ MODULE_DIRS = {
 DESKTOP_DIRS = {"datacraft-desktop": "desktop"}
 DESKTOP_FLOORS = {"datacraft-desktop": 209}
 DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 212}
+# Five engine cases, four Airflow cases and the real window. Two CSV cases need a shared host path.
+COMPOSE_FLOORS = {"datacraft-desktop": 10}
 
 # What --project selects: the module directories, the floors per platform, and the notice's title.
 PROJECTS = {
     "backend": (MODULE_DIRS, PLATFORM_FLOORS, "JVM tests"),
     "desktop": (DESKTOP_DIRS, {"linux": DESKTOP_FLOORS, "windows": DESKTOP_WINDOWS_FLOORS},
                 "Desktop console tests"),
+    "desktop-compose": (DESKTOP_DIRS, dict.fromkeys(PLATFORM_FLOORS, COMPOSE_FLOORS),
+                        "Desktop tests against Compose"),
 }
 
 

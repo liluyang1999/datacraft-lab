@@ -283,6 +283,18 @@ class DesktopProjectTests(unittest.TestCase):
         self.assertIn("::error::datacraft-common: no reports directory", output)
         self.assertNotIn("datacraft-desktop", output)
 
+    def test_compose_requires_the_window_and_both_live_clients(self):
+        # Two CSV cases need a host path shared with the engine. Compose mounts a named volume.
+        for skipped, expected in ((2, 0), (3, 1), (6, 1)):
+            with self.subTest(skipped=skipped):
+                self.reports.mkdir(parents=True, exist_ok=True)
+                (self.reports / "TEST-EndToEndTest.xml").write_text(
+                    f'<testsuite tests="12" skipped="{skipped}"/>', encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = counts.main(["--project", "desktop-compose", str(self.root)])
+                self.assertEqual(expected, status, output.getvalue())
+                self.assertIn(f"executed {12 - skipped}", output.getvalue())
+
     def test_windows_also_requires_the_native_text_range_regression(self):
         self.write(self.floor)
         status, output = self.check("windows")
