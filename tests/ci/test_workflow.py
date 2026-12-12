@@ -116,6 +116,15 @@ class WorkflowTests(unittest.TestCase):
                     if "run" in order:
                         self.assertEqual("checkout", order[0])
 
+    def test_desktop_uses_the_native_wrapper_on_each_runner(self):
+        workflow = without_comments((WORKFLOWS / "test.yml").read_text(encoding="utf-8"))
+        for platform, wrapper in (("Windows", "./mvnw.cmd"), ("Linux", "./mvnw")):
+            with self.subTest(platform=platform):
+                commands = re.findall(rf"if: runner\.os == '{platform}'\s+run: ([^\n]*mvnw[^\n]*)", workflow)
+                self.assertEqual(1, len(commands))
+                self.assertIn(wrapper, commands[0].split())
+                self.assertIn("verify", commands[0].split())
+
     def test_windows_jobs_set_up_python_before_any_wrapped_command(self):
         # Windows nonblocking pipe descriptors require Python 3.12+. Use the same explicit
         # Python 3.13 line as the other CI jobs, rather than the hosted runner's default PATH.

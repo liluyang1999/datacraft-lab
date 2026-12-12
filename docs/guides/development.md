@@ -15,6 +15,8 @@ is covered in [the usage guide](usage.md); the reasoning behind the build rules 
   logic in PowerShell) are Maven Wrapper 3.3.4 scripts; no wrapper jar is committed. On first use
   they download Maven 3.10.0 into `~/.m2/wrapper/dists` and verify it against the SHA-256 pinned in
   `.mvn/wrapper/maven-wrapper.properties`; an existing download there is reused without a new check.
+  The Windows desktop job uses `./mvnw.cmd` even under Git Bash so a cold cache always downloads
+  the pinned ZIP. The POSIX script switches to a different archive when `unzip` is unavailable.
   The Unix script needs `unzip` and `sha256sum` or `shasum`, and downloads with `wget` or `curl`,
   falling back to a small Java program. A Maven 3.9 or newer on `PATH` also works
   (`make MVN=mvn ...`). `.mvn/jvm.config` passes `--enable-native-access=ALL-UNNAMED` and

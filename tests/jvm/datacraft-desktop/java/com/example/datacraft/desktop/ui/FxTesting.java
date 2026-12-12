@@ -1,6 +1,7 @@
 package com.example.datacraft.desktop.ui;
 
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -213,12 +214,12 @@ final class FxTesting {
     WritableImage image = onFx(() -> scene.snapshot(null));
     int width = (int) image.getWidth();
     int height = (int) image.getHeight();
-    int[] pixels = new int[width * height];
+    // Write into the encoder's raster directly, avoiding a third full-size pixel buffer.
+    BufferedImage buffered = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+    int[] pixels = ((DataBufferInt) buffered.getRaster().getDataBuffer()).getData();
     image
         .getPixelReader()
         .getPixels(0, 0, width, height, PixelFormat.getIntArgbInstance(), pixels, 0, width);
-    BufferedImage buffered = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-    buffered.setRGB(0, 0, width, height, pixels, 0, width);
     Path directory = Path.of(System.getProperty("basedir", "."), "target", "ui-snapshots");
     try {
       Files.createDirectories(directory);

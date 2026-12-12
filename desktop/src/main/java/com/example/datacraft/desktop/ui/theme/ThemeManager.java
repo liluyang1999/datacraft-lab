@@ -7,6 +7,8 @@ import java.util.Objects;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.css.PseudoClass;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -25,6 +27,9 @@ public final class ThemeManager {
   private static final PseudoClass DARK_STATE = PseudoClass.getPseudoClass("dark");
 
   private final Preferences preferences;
+  // The platform outlives every stage. Only the window should keep this manager and its scenes
+  // alive.
+  private final ChangeListener<ColorScheme> schemeChanged = (property, before, scheme) -> apply();
   private final SimpleBooleanProperty dark = new SimpleBooleanProperty(false);
   private final List<Scene> scenes = new java.util.ArrayList<>();
   private final String fontFamily;
@@ -35,7 +40,7 @@ public final class ThemeManager {
     this.fontFamily = Fonts.load();
     Platform.getPreferences()
         .colorSchemeProperty()
-        .addListener((property, before, scheme) -> apply());
+        .addListener(new WeakChangeListener<>(schemeChanged));
     dark.set(resolveDark());
   }
 

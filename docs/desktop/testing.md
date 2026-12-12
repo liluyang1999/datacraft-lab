@@ -93,6 +93,8 @@ HTTP 客户端按需在后台初始化；回归用同步闩锁验证并发请求
 窗口测试自行触发并等待 `datacraft_engine_jobs` 成功，在新部署上单独运行也不依赖其他测试的顺序。
 测试仅应指向可写的测试部署；运行会保留测试 DAG 记录，暂停状态在成功或失败后均恢复。
 完整桌面门禁使用与打包程序相同的 32 MiB 初始堆、256 MiB 最大堆，包含大日志与动效检查。
+截图直接填充 PNG 编码需要的像素数组。系统主题观察器使用弱引用，避免跨窗口持有已关闭场景。
+Windows 工作流即使从 Git Bash 运行也使用 `mvnw.cmd`，确保冷缓存下载的是校验值对应的 ZIP。
 
 Windows 的受限运行环境若在进入测试前报 `Unable to establish loopback connection`，先检查完整原因。
 本轮可用只含 JDK 的 `Selector.open()` 复现 `UnixDomainSockets.connect0` 的 `Invalid argument: connect`，

@@ -140,12 +140,12 @@ class ConnectionMonitorTest {
     session.activate(
         profile, new Profile.Secrets(Optional.of(FakeBackends.TOKEN), Optional.of("pw")));
     ticker.advance(Duration.ZERO);
-    Snapshot down = await(s -> s.engine().state() == State.DOWN);
+    // Either endpoint may answer first. The same publication can complete both checks.
+    Snapshot down = await(s -> s.engine().state() == State.DOWN && s.airflow().state() == State.UP);
     assertTrue(
         down.engine().summary().startsWith("无法连接引擎 API（127.0.0.1:"), down.engine().summary());
     // Refused or timed out, depending on the platform's loopback behaviour.
     assertTrue(down.engine().summary().endsWith("）。确认服务已启动，或在设置里检查地址。"));
-    await(s -> s.airflow().state() == State.UP);
     assertTrue(ticker.pending().contains(INTERVAL), "first retry after the base interval");
 
     ticker.advance(INTERVAL);
@@ -189,12 +189,10 @@ class ConnectionMonitorTest {
         new Profile.Secrets(Optional.of("w".repeat(40)), Optional.of("pw")));
     release.countDown();
     assertTrue(answered.await(10, TimeUnit.SECONDS));
-    Thread.sleep(300); // let A's late answer reach the monitor
     ticker.advance(Duration.ZERO);
-    await(s -> s.engine().state() == State.UNAUTHORIZED);
+    Snapshot refused = await(s -> s.engine().state() == State.UNAUTHORIZED);
     ticker.advance(INTERVAL);
-    Snapshot later =
-        await(s -> s.engine().state() != State.CONNECTING && s.engine().checkedAt() != null);
+    Snapshot later = await(s -> s.engineSamples().size() > refused.engineSamples().size());
     assertEquals(
         State.UNAUTHORIZED, later.engine().state(), "B never passes with A's verification");
   }
