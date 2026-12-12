@@ -25,9 +25,10 @@ public final class StatusModel {
   }
 
   private void apply(Snapshot next) {
-    snapshot.set(next);
     engine.set(next.engine());
     airflow.set(next.airflow());
+    // A snapshot change is the notification that both individual badges are current.
+    snapshot.set(next);
   }
 
   public ReadOnlyObjectProperty<BackendStatus> engine() {

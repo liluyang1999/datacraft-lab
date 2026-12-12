@@ -305,7 +305,7 @@
   <h1>datacraft-lab 综合评估报告</h1>
   <p class="lede">个人 JVM 数据处理平台的综合评估：技术架构与模块职责、桌面控制台、质量与验证证据、安全边界、东京与新加坡两地的云平台抉择与成本模型，以及残余风险。</p>
   <dl class="facts">
-    <div><dt>日期</dt><dd>2026-11-09</dd></div>
+    <div><dt>评估基准日</dt><dd>2026-11-09</dd></div>
     <div><dt>分支</dt><dd><code>main</code></dd></div>
     <div><dt>作者</dt><dd>Luyang Li</dd></div>
     <div><dt>技术栈</dt><dd>Java 25 · Scala 2.13.18 · Spark 4.2.0 · Airflow 3.3.2 · Docker Compose / Swarm · JavaFX 25</dd></div>
@@ -350,7 +350,11 @@
 
 <section id="summary" aria-labelledby="h-summary">
   <h2 id="h-summary">一、执行摘要</h2>
-  <p><strong>2026-11-09 当前完善：</strong>严格解码 HTTP 作业路径，拒绝非法 UTF-8；补齐作业历史加载、失败与重试状态，总览在读取失败时保留最后成功快照。五个页面以短详情入口呈现长诊断，完整内容可滚动阅读和复制；限制长名称、图节点与多位统计的占宽，处理负数和超大耗时。Windows 步骤包装器使用非阻塞管道落实两秒收尾上限，桌面 CI 明确选择 Python 3.13。当前测试库存与下限已同步；本机、原生和代码提交的 8 项远端作业已复核；本机启动波动与原生耗时告警如实保留，清理明细见<a href="review-2026-11-09.md">本轮复核记录</a>。历史成功与失败均保留原始范围。</p>
+  <p><strong>后续工程复核</strong>　本文的评分、工作流名称和启动样本保留评估基准日口径。后续变更见
+    <a href="review-2026-11-20.md">六视图与安装包</a>和
+    <a href="review-2026-12-12.md">监控一致性与交付检查</a>。当前操作步骤以
+    <a href="../guides/development.md#cicd">CI/CD 指南</a>为准。</p>
+  <p><strong>2026-11-09 基准评估：</strong>严格解码 HTTP 作业路径，拒绝非法 UTF-8；补齐作业历史加载、失败与重试状态，总览在读取失败时保留最后成功快照。五个页面以短详情入口呈现长诊断，完整内容可滚动阅读和复制；限制长名称、图节点与多位统计的占宽，处理负数和超大耗时。Windows 步骤包装器使用非阻塞管道落实两秒收尾上限，桌面 CI 明确选择 Python 3.13。当前测试库存与下限已同步；本机、原生和代码提交的 8 项远端作业已复核；本机启动波动与原生耗时告警如实保留，清理明细见<a href="review-2026-11-09.md">本轮复核记录</a>。历史成功与失败均保留原始范围。</p>
   <p><strong>2026-11-06 衔接复核：</strong>统一参数模型与命名门禁，修复 JSON 精度/切换、连接草稿、缓存同步、Spark 取消与资源释放、探针重定向及 SFTP 真实路径边界。Windows 后端 327 项、桌面 160 项完整验证通过；正式 20 次启动全部低于 1500 ms（中位 983、最大 1378 ms）。管理员轻量追踪十次未重现历史超时；原生首次设置显示有一条超过 50 ms 的告警，无 UIA 异常。两平台当前交付与清理见<a href="review-2026-11-06.md">本轮记录</a>，历史失败保留。</p>
   <p><strong>首次远端验收与补修：</strong><code>a8b7558</code> 的 <a href="https://github.com/liluyang1999/datacraft-lab/actions/runs/42157275526">CI 42157275526</a> 中桌面 Windows 160 / Linux 157 项通过，两平台各 20 次启动中位/最大为 554/842 ms、563/693 ms；逐张查看 19 张 Linux 截图未发现明确遮挡。但 Airflow Python 3.13.18 的 28 项中循环链接回归失败一项，整次 CI 不能记为通过。生产检查补充 <code>stat</code>，仅允许 <code>FileNotFoundError</code> 表示缺失尾部；新增三项测试后，本机 Python 3.12 路径九项由四处失败转为全部通过。修复提交 <code>201f51b</code> 已通过完整 31 项 Airflow/路径与真实流水线；该次 Linux 桌面暴露旧测试准备顺序问题。补齐明确状态等待后，Windows 完整 160 项再次通过，最终代码 <code>55764ee</code> 的七项 CI 与公告全部通过；首次失败和性能历史保留。</p>
   <p><strong>2026-11-05 功能扩展：</strong>新增 <code>csv-quality</code> 作业，检查空白、重复及最少行数；作业页支持中文搜索、类型筛选和中文指标。补齐参数键校验与逐行草稿保留。Windows 后端 322 项和桌面 141 项完整验证通过；本机打包的 20 次启动中，1579 ms 与 1503 ms 两次超出 1500 ms，启动验收未通过。WPR 新会话仍被 Windows 以 <code>0xc5585011</code> 拒绝，预算保持不变。当前验证和远端交付证据见<a href="review-2026-11-05.md">本轮记录</a>，历史通过不替代本轮结果。</p>
@@ -386,7 +390,7 @@
   <table>
     <thead><tr><th>证据</th><th>来源</th><th>结果与时间范围</th></tr></thead>
     <tbody>
-      <tr><td>2026-11-09 当前变更</td><td>代码 <code>09ce38b</code>；<a href="review-2026-11-09.md">当前复核记录</a></td><td><span class="tag info">已复核</span> 后端 329（本机）/339（远端）、桌面 Windows 183/Linux 180；代码提交 8 项远端作业通过。启动波动、原生告警与清理范围见记录</td></tr>
+      <tr><td>2026-11-09 基准变更</td><td>代码 <code>09ce38b</code>；<a href="review-2026-11-09.md">当前复核记录</a></td><td><span class="tag info">已复核</span> 后端 329（本机）/339（远端）、桌面 Windows 183/Linux 180；代码提交 8 项远端作业通过。启动波动、原生告警与清理范围见记录</td></tr>
       <tr><td>L11 最终代码</td><td><code>55764ee</code> / <a href="https://github.com/liluyang1999/datacraft-lab/actions/runs/42160038374">CI 42160038374</a> / <a href="https://github.com/liluyang1999/datacraft-lab/actions/runs/42160062576">公告检查</a></td><td><span class="tag ok">全部通过</span> 七项 CI 均有实际运行机器与完成步骤；后端 337、桌面 Windows/Linux 160/157、编排 31 项通过。两平台各 20 次启动最大 784/849 ms；真实流水线、备份恢复与单节点 43 s 升级通过。本轮残留已清理，历史失败及性能边界保留</td></tr>
       <tr><td>代码、配置与文档</td><td>仓库 <code>main</code> 分支</td><td><span class="tag info">检查范围</span> 关键路径逐项核对，文档与代码一致性由 <code>tests/docs</code> 检查；当前执行结果见本轮复核记录</td></tr>
       <tr><td>L11 本机验证</td><td>2026-11-06 / Windows 与 WSL；<a href="review-2026-11-06.md">当前复核记录</a></td><td><span class="tag ok">门禁通过</span> 后端 327、桌面 160；Windows/Linux CI 工具 133/157 项通过、25/1 项平台跳过；Linux 部署 71 项通过。正式 20 次启动最大 1378 ms，追踪诊断另列；原生首次显示告警及历史尖峰边界保留</td></tr>

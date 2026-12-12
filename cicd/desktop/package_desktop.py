@@ -11,7 +11,7 @@ newer) on PATH or in JAVA_HOME:
    packaged starts must never fall back to extracting them into a user cache.
 3. A disposable `--smoke` training run visits every view in both themes while the JVM records
    an AOT cache (JEP 483/514). The launcher is then told to use the cache.
-4. Ten fresh-profile and ten reused-profile starts must confirm AOT use, exit without runtime
+4. Twelve fresh-profile and twelve reused-profile starts must confirm AOT use, exit without runtime
    diagnostics, and each reach the first completed layout pulse within 1500 ms. All timing
    samples are saved in `desktop/target/package/startup.json`, including budget failures.
 
@@ -47,6 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
 import version as version_source  # noqa: E402  (the single version source, cicd/release)
 
 NAME = "DatacraftLab"
+SAVED_VIEWS = ("overview", "jobs", "pipelines", "monitor", "activity", "settings")
+STARTUP_SAMPLES = 2 * len(SAVED_VIEWS)
 # What a person sees: the launcher's file description and company in its version resource.
 PRODUCT = "数艺工坊"
 MAIN_CLASS = "com.example.datacraft.desktop.Launcher"
@@ -510,9 +512,8 @@ def restore_startup_view(home, index):
     database = home / "datacraft.db"
     if not database.is_file():
         raise Failed("the first start did not create its benchmark database")
-    views = ("overview", "jobs", "pipelines", "activity", "settings")
-    view = views[index % len(views)]
-    theme = "LIGHT" if (index // len(views)) % 2 == 0 else "DARK"
+    view = SAVED_VIEWS[index % len(SAVED_VIEWS)]
+    theme = "LIGHT" if (index // len(SAVED_VIEWS)) % 2 == 0 else "DARK"
     connection = sqlite3.connect(database)
     try:
         with connection:
@@ -567,7 +568,7 @@ def make_writable(directory):
                 os.chmod(path, mode | stat.S_IWUSR)
 
 
-def package(root, skip_aot, startup_samples=10, startup_budget_ms=1500):
+def package(root, skip_aot, startup_samples=STARTUP_SAMPLES, startup_budget_ms=1500):
     desktop = root / "desktop"
     target = desktop / "target"
     app_jar, libraries, javafx = build_inputs(target)
@@ -633,8 +634,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("--root", default=".", help="repository root (default: .)")
     parser.add_argument("--skip-aot", action="store_true", help="build the image without an AOT cache")
-    parser.add_argument("--startup-samples", type=int, default=10,
-                        help="starts per fresh/reused profile group (default: 10, all saved views)")
+    parser.add_argument("--startup-samples", type=int, default=STARTUP_SAMPLES,
+                        help="starts per fresh/reused profile group (default: %(default)s, all saved views)")
     parser.add_argument("--startup-budget-ms", type=int, default=1500,
                         help="maximum allowed first-frame time; 0 measures without a budget")
     args = parser.parse_args(argv)

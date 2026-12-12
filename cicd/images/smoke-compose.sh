@@ -65,7 +65,7 @@ bash deploy/scripts/compose-up.sh
 
 # The admin password reached `airflow users create` on stdin and is the one that signs in, and the
 # generated API token is the one datacraft-api demands, each on the address Compose published.
-python3 -B cicd/images/check_access.py --env-file "$env_file" \
+python3 -B cicd/images/check_access.py --monitor --env-file "$env_file" \
   --airflow "http://$("${compose[@]}" port airflow-apiserver 8080)" \
   --api "http://$("${compose[@]}" port datacraft-api 8080)"
 

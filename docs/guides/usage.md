@@ -271,14 +271,16 @@ The complete rules are in
   string. A job parameter named `lifecycle` cannot be sent this way. The request body is not read.
 - A run answers with the same result JSON as the CLI's `--json`. A parameter rejection is a FAILED
   run, so it answers 500 with the result body.
-- Errors are `{"error":"<code>"}`: 401 `unauthorized` for a `/jobs` request without the configured
+- Each `/status` snapshot satisfies `started = active + succeeded + failed`. Its active list and
+  counters are sampled together. Rejected requests never enter the started total.
+- Errors are `{"error":"<code>"}`: 401 `unauthorized` for a `/jobs` or `/status` request without the configured
   token; 400 `invalid_request` for a malformed job path, an unknown `lifecycle` or a query that is
   not percent-encoded UTF-8; 403 `cross_origin_forbidden` for a run request that carries an
   `Origin` header, which browsers send; 404 `unknown_job` or `not_found`; 405 `method_not_allowed`
   with an `Allow` header; 503 `busy` with `Retry-After` when the run limit is reached; 500
   `internal_error` when a handler fails unexpectedly.
 - Without `DATACRAFT_API_TOKEN` the API is open to every caller that reaches it, which is why it
-  then binds loopback only. With a token, send it on every `/jobs` request.
+  then binds loopback only. With a token, send it on every `/jobs` and `/status` request.
 
 ```bash
 curl -s http://127.0.0.1:8080/jobs

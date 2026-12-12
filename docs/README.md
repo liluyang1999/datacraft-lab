@@ -34,7 +34,7 @@ below are relative to `docs/`.
 
 ## Repository layout
 
-最新工程复核：[2026-11-20 1.0.0：版本、安装包、CI/CD、设计基线与实时监控](reports/review-2026-11-20.md)。
+最新工程复核见 [2026-12-12 监控一致性、双平台验证与交付检查](reports/review-2026-12-12.md)。
 
 ```text
 datacraft-lab/

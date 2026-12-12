@@ -73,6 +73,13 @@ public final class EngineClient {
               }
               JsonNode body = transport.parse(response);
               JsonNode runs = body.path("runs");
+              if (!body.path("activeRuns").isArray()) {
+                throw new ApiException(ApiError.PROTOCOL, 200, "missing activeRuns array");
+              }
+              int limit = count(body, "maxConcurrentRuns");
+              if (limit == 0) {
+                throw new ApiException(ApiError.PROTOCOL, 200, "invalid maxConcurrentRuns");
+              }
               Instant started =
                   AirflowClient.instant(body, "startedAt")
                       .orElseThrow(
@@ -93,15 +100,31 @@ public final class EngineClient {
               return new Status(
                   body.path("version").asText(""),
                   started,
-                  Duration.ofMillis(Math.max(0, body.path("uptimeMillis").asLong(0))),
-                  body.path("jobs").asInt(0),
-                  body.path("maxConcurrentRuns").asInt(0),
-                  runs.path("started").asLong(0),
-                  runs.path("succeeded").asLong(0),
-                  runs.path("failed").asLong(0),
-                  runs.path("rejected").asLong(0),
+                  Duration.ofMillis(counter(body, "uptimeMillis")),
+                  count(body, "jobs"),
+                  limit,
+                  counter(runs, "started"),
+                  counter(runs, "succeeded"),
+                  counter(runs, "failed"),
+                  counter(runs, "rejected"),
                   active);
             });
+  }
+
+  private static long counter(JsonNode body, String key) {
+    JsonNode value = body.path(key);
+    if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0) {
+      throw new ApiException(ApiError.PROTOCOL, 200, "missing or invalid status field " + key);
+    }
+    return value.longValue();
+  }
+
+  private static int count(JsonNode body, String key) {
+    long value = counter(body, key);
+    if (value > Integer.MAX_VALUE) {
+      throw new ApiException(ApiError.PROTOCOL, 200, "status field out of range " + key);
+    }
+    return (int) value;
   }
 
   public CompletableFuture<List<JobInfo>> jobs() {

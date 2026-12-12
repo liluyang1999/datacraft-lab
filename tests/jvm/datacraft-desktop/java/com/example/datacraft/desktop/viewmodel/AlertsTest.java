@@ -50,6 +50,15 @@ class AlertsTest {
   }
 
   @Test
+  void theWaitingTotalCannotWrapAndHideAPoolAlert() {
+    Pool pool = new Pool("large", 8, 8, Integer.MAX_VALUE, 1, 0, 0);
+    Live data = live(List.of(), List.of(pool), List.of(), engine(0));
+    List<Alert> alerts = Alerts.of(UP, UP, Optional.of(data), 0);
+    assertEquals(List.of("pool:large"), keys(alerts));
+    assertEquals("共 8 个槽位，运行 8，排队 2147483648，空闲 0。", alerts.getFirst().detail());
+  }
+
+  @Test
   void healthyBackendsWithCleanDataNeedNoAttention() {
     Live clean =
         live(List.of(), List.of(new Pool("default_pool", 8, 1, 0, 0, 0, 7)), List.of(), engine(0));

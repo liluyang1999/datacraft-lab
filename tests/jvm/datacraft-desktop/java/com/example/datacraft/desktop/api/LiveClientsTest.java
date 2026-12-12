@@ -81,6 +81,29 @@ class LiveClientsTest {
   }
 
   @Test
+  void anIncompleteOrOverflowingStatusIsNeverReportedAsAnIdleEngine() {
+    EngineClient engine = new EngineClient(transport, server.uri(), Optional.of(TOKEN));
+    String body =
+        """
+        {"startedAt":"2026-11-20T07:00:00Z","uptimeMillis":1,"jobs":1,"maxConcurrentRuns":4,
+         "runs":{"active":0,"started":0,"succeeded":0,"failed":0,"rejected":0},"activeRuns":[]}
+        """;
+    for (String invalid :
+        List.of(
+            body.replace("activeRuns", "missing"),
+            body.replace("succeeded", "missing"),
+            body.replace("\"failed\":0", "\"failed\":-1"),
+            body.replace("\"jobs\":1", "\"jobs\":4294967296"),
+            body.replace("\"rejected\":0", "\"rejected\":0.5"))) {
+      server.on("GET /status", 200, invalid);
+      CompletionException failure =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              CompletionException.class, () -> engine.status().join());
+      assertEquals(ApiError.PROTOCOL, ApiException.of(failure).orElseThrow().error());
+    }
+  }
+
+  @Test
   void anEngineWithoutTheStatusRouteIsNotFound() {
     server.on("GET /status", 404, "{\"error\":\"not_found\"}");
     EngineClient engine = new EngineClient(transport, server.uri(), Optional.of(TOKEN));

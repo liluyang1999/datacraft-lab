@@ -39,7 +39,8 @@ Windows 版本资源与安装器的升级、降级判断只比较数字。
 3. 提交到开发分支；CI 的 check 阶段运行 `version.py`，test 阶段运行 `test_versioning.py`。
 4. 验收后合入 `main`。操作人员在 Actions 页手动运行 **CI/CD**，分支选 `main`，在 `deploy-version`
    中填写同一版本号：入口先核对分支、版本与标签，再完整执行 check、test、build，最后由 deploy 阶段
-   核对安装包的版本（见[开发指南的 CI/CD 一节](guides/development.md#cicd)）。
+   核对版本、发布产物名称、提交标识和 SHA-256 格式（见[开发指南的 CI/CD 一节](guides/development.md#cicd)）。
+   标签查询异常或已有标签无法解析为提交时停止。构建作业输出前重新计算安装包的 SHA-256 并与校验文件逐字核对。
 5. 发布渠道确定后，由发布流程在已发布的提交上创建 `v<版本>` 标签；同一标签不得指向两个提交。
    在此之前 deploy 阶段只汇总安装包与校验和，不上传、不打标签。
 

@@ -85,13 +85,13 @@ jobs:
   test:
     name: test
     needs: check
-    if: ${{ success() && github.event_name != 'schedule' }}
+    if: ${{ !cancelled() && needs.check.result == 'success' && github.event_name != 'schedule' }}
     uses: ./.github/workflows/test.yml
 
   build:
     name: build
     needs: [deploy-request, test]
-    if: ${{ !failure() && !cancelled() && github.event_name != 'schedule' }}
+    if: ${{ !failure() && !cancelled() && needs.test.result == 'success' && github.event_name != 'schedule' }}
     uses: ./.github/workflows/build.yml
     with:
       artifact-prefix: ${{ needs.deploy-request.result == 'success' && 'release' || 'build' }}

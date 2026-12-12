@@ -239,6 +239,8 @@ when the Docker engine is already part of a swarm. Both stack scripts check cred
 `cicd/images/check_access.py`, which runs anywhere: given the stack's `.env` or the same values in
 the environment, `--airflow URL` requires a token for the admin password and none for another
 password, and `--api URL` requires `/jobs` to open for the API token only.
+Compose also supplies `--monitor` with both endpoints. It checks the protected engine snapshot
+and the desktop's filtered Airflow task, pool and import error queries using the signed-in session.
 The probe connects directly, ignores proxy environment settings and never follows redirects,
 including same-origin redirects. A `3xx` is reported as the original endpoint's unexpected
 status and makes the check fail; neither bearer credentials nor login bodies are forwarded to
@@ -284,9 +286,9 @@ tests and a failed test nothing on the builds. Every result is recorded on the c
 | --- | --- |
 | `cicd.yml` (entry) | `deploy-request` on a deploy run only (`cicd/release/deploy.py request`: branch `main`, the entered version equals the [version source](../versioning.md), the tag `v<version>` names no other commit), then the four stages |
 | `check.yml` | `security`: `cicd/lint/check-actions-pinned.sh` (every `uses:` is `owner/repo@<full commit SHA> # vX.Y.Z` or a local path, on one line, and none appears in a comment), `cicd/security/check_advisories.py` and `cicd/security/check_temurin.py` (below). `lint`: `cicd/release/version.py`, `design/ui/build.py --check` (the themes generated from the design tokens are current and `base.css` stays on its scales), the pinned ShellCheck 0.11.0 and `cicd/lint/check-shell-scripts.sh` (`bash -n` and ShellCheck over every shell script git knows), `npx --yes pyright@1.1.414 --warnings`, and `cicd/stacks/check-stack-files.sh` (`docker compose config` and `docker stack config` with test-only secrets, and that each missing secret is rejected) |
-| `test.yml` | `backend`: `cicd/build/check-maven-wrapper.sh`; `./mvnw -B -ntp verify` on JDK 25; `cicd/build/check_test_counts.py`; `cicd/build/check-spark-suite.sh` (`SparkPipelineSpec` ran with no canceled tests); `cicd/build/smoke-cli-jar.sh` (`list-jobs`, `echo`, `noop`, `csv-profile`, `csv-quality`, `file-checksum`, failing row/quality gates that must exit `1`); `cicd/build/check-jar-contents.sh` (Multi-Release manifest, no `module-info.class`, JSch's modern algorithms through `cicd/build/JschAlgorithmsProbe.java`, the Jackson version); `cicd/build/check-cli-exit-codes.sh`; `cicd/build/check-image-build.sh` (the Maven command of `Dockerfile.build` in a copy of the Docker build context that `cicd/build/docker_context.py` computes); it shares the verified jar with `airflow`. `airflow`: Python 3.13 and JDK 25; `cicd/airflow/install-airflow.sh`; `cicd/airflow/check_security_floor.py`; `tests/orchestration`; `tests/smoke/airflow_runtime_smoke.py` with the verified jar. `scripts`: the `tests/deploy`, `tests/ci`, `tests/design` and `tests/docs` suites on Python 3.13 and `node --test tests/docs/cloud-costs.test.cjs` on Node.js 24. `desktop`: a Windows 2025 / Ubuntu 24.04 matrix (Linux with D-Bus and Xvfb) running `./mvnw -B -ntp -Pdesktop -pl :datacraft-desktop -am verify` and `cicd/build/check_test_counts.py --project desktop` (Windows 206 / Linux 203 tests); UI snapshots are uploaded |
-| `build.yml` | `images`: `cicd/images/smoke-images.sh`, `cicd/images/smoke-compose.sh`, `cicd/images/smoke-swarm.sh` (below). `app-image`: the desktop packaged on Linux and `cicd/desktop/package_desktop.py` under Xvfb (jlink, jpackage, AOT training on all views and themes, 20 fresh and reused starts each confirming AOT, with no runtime diagnostics and at most 1500 ms). `installer`: on Windows 2025, `cicd/desktop/prepare_inno.py` (Inno Setup 6.7.4 by SHA-256), `build.bat` (the developer's entry point: clean package, the app image with the same 20 timed starts, `dist/Setup.exe`), `cicd/desktop/verify_install.py` (below), `cicd/desktop/release.py outputs`; uploads `Setup.exe` with its checksum (kept 7 days, 30 for a release) and the lifecycle report. Its outputs, version, artifact and SHA-256, go to deploy |
-| `deploy.yml` | `publish` in the `release` environment: `cicd/release/deploy.py publish` checks the branch again and that the installer carries the confirmed version, then writes the job summary. The publication target is not decided yet: it uploads nothing and creates no tag |
+| `test.yml` | `backend`: `cicd/build/check-maven-wrapper.sh`; `./mvnw -B -ntp verify` on JDK 25; `cicd/build/check_test_counts.py`; `cicd/build/check-spark-suite.sh` (`SparkPipelineSpec` ran with no canceled tests); `cicd/build/smoke-cli-jar.sh` (`list-jobs`, `echo`, `noop`, `csv-profile`, `csv-quality`, `file-checksum`, failing row/quality gates that must exit `1`); `cicd/build/check-jar-contents.sh` (Multi-Release manifest, no `module-info.class`, JSch's modern algorithms through `cicd/build/JschAlgorithmsProbe.java`, the Jackson version); `cicd/build/check-cli-exit-codes.sh`; `cicd/build/check-image-build.sh` (the Maven command of `Dockerfile.build` in a copy of the Docker build context that `cicd/build/docker_context.py` computes); it shares the verified jar with `airflow`. `airflow`: Python 3.13 and JDK 25; `cicd/airflow/install-airflow.sh`; `cicd/airflow/check_security_floor.py`; `tests/orchestration`; `tests/smoke/airflow_runtime_smoke.py` with the verified jar. `scripts`: the `tests/deploy`, `tests/ci`, `tests/design` and `tests/docs` suites on Python 3.13 and `node --test tests/docs/cloud-costs.test.cjs` on Node.js 24. `desktop`: a Windows 2025 / Ubuntu 24.04 matrix (Linux with D-Bus and Xvfb) running `./mvnw -B -ntp -Pdesktop -pl :datacraft-desktop -am verify` and `cicd/build/check_test_counts.py --project desktop` (Windows 212 / Linux 209 tests); UI snapshots are uploaded |
+| `build.yml` | `images`: `cicd/images/smoke-images.sh`, `cicd/images/smoke-compose.sh`, `cicd/images/smoke-swarm.sh` (below). `app-image`: the desktop packaged on Linux and `cicd/desktop/package_desktop.py` under Xvfb (jlink, jpackage, AOT training on all views and themes, 12 fresh and 12 reused starts each confirming AOT, with no runtime diagnostics and at most 1500 ms). `installer`: on Windows 2025, `cicd/desktop/prepare_inno.py` (Inno Setup 6.7.4 by SHA-256), `build.bat` (the developer's entry point: clean package, the app image with the same 24 timed starts, `dist/Setup.exe`), `cicd/desktop/verify_install.py` (below), `cicd/desktop/release.py outputs`; uploads `Setup.exe` with its checksum (kept 7 days, 30 for a release) and the lifecycle report. It recomputes the installer digest before passing version, artifact and SHA-256 to deploy |
+| `deploy.yml` | `publish` in the `release` environment: `cicd/release/deploy.py publish` checks the branch, the confirmed installer version, the release artifact name, the commit ID and SHA-256 format, then writes the job summary. The publication target is not decided yet: it uploads nothing and creates no tag |
 
 GitHub reads workflows only from `.github/workflows`, so the files stay there, but they only
 orchestrate: triggers, runners, toolchain setup and job order. Every step runs one command: a script
@@ -366,7 +368,7 @@ secrets.
 
 On Windows x64 with JDK 25.0.5+, Python 3.12+ and Inno Setup 6 (or `DATACRAFT_ISCC` naming its
 `ISCC.exe`), double-click `build.bat` or run it in a console. It runs `cicd/desktop/release.py build`:
-a clean desktop package, `package_desktop.py` (the app image and its 20 timed starts) and
+a clean desktop package, `package_desktop.py` (the app image and its 24 timed starts) and
 `build_installer.py`, which writes `dist/Setup.exe` and `dist/Setup.exe.sha256` and prints the path,
 the version and the SHA-256. A second build of the same checkout refuses to start while the first
 runs. `run.bat` starts the console from the sources (`./mvnw -f desktop/pom.xml javafx:run`).
@@ -431,11 +433,11 @@ pom's `<modules>`.
 | `datacraft-engine` | 34 | 34 |
 | `datacraft-jobs` | 91 | 89 |
 | `datacraft-spark` | 64 | 54 |
-| `datacraft-api` | 36 | 36 |
+| `datacraft-api` | 37 | 37 |
 | `datacraft-cli` | 32 | 32 |
 
 `--project desktop` checks the desktop console instead (`desktop/target/surefire-reports`): the
-floor is 203 on Linux and 206 on Windows, which also runs three real native accessibility tests.
+floor is 209 on Linux and 212 on Windows, which also runs three real native accessibility tests.
 Each runs its own `VaultPlatformTest` case; `verify` excludes `e2e`. The desktop matrix checks the
 floor after `verify`.
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>数艺工坊 界面原型</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23152f43'/%3E%3Cpath stroke='%2352cabb' stroke-width='3' d='M7 10v12m6-12v12m6-12v12m6-12v12'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="prototype.css">
 </head>
@@ -33,6 +34,13 @@
     </div>
 </header>
 <div class="stage"><div id="app" aria-live="polite"></div></div>
+<dialog id="detail" aria-labelledby="detail-title">
+    <form method="dialog">
+        <div class="tile-head"><h2 class="title" id="detail-title"></h2><span class="grow"></span>
+            <button class="quiet-button" autofocus>关闭</button></div>
+        <pre id="detail-content" tabindex="0"></pre>
+    </form>
+</dialog>
 <script src="prototype.js"></script>
 </body>
 </html>

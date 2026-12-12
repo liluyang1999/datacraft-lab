@@ -20,6 +20,7 @@ Exit status: 0 when the gate passes, 1 when it refuses.
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -35,9 +36,18 @@ class Refused(Exception):
 
 def tagged_commit(tag, root=ROOT):
     """The commit a tag names, or None when there is no such tag."""
-    completed = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}"],
+    ref = f"refs/tags/{tag}"
+    exists = subprocess.run(["git", "show-ref", "--verify", "--quiet", ref],
+                            cwd=root, capture_output=True, timeout=60)
+    if exists.returncode == 1:
+        return None
+    if exists.returncode:
+        raise Refused(f"could not check tag {tag}")
+    completed = subprocess.run(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
                                cwd=root, capture_output=True, text=True, timeout=60)
-    return completed.stdout.strip() if completed.returncode == 0 else None
+    if completed.returncode:
+        raise Refused(f"tag {tag} does not resolve to a commit")
+    return completed.stdout.strip()
 
 
 def request(environment, root=ROOT, tag_lookup=tagged_commit):
@@ -62,6 +72,14 @@ def publish(environment):
     packaged = environment.get("PACKAGED", "")
     if not confirmed or confirmed != packaged:
         raise Refused(f"the build produced '{packaged}', the request confirmed '{confirmed}'")
+    version_source.check(confirmed)
+    prefix = re.escape(f"release-DatacraftLab-{confirmed}-windows-x64")
+    if not re.fullmatch(prefix + r"-run[1-9][0-9]*-attempt[1-9][0-9]*", environment.get("ARTIFACT", "")):
+        raise Refused("missing or mismatched release installer artifact")
+    if not re.fullmatch(r"[0-9a-f]{64}", environment.get("SHA256", "")):
+        raise Refused("missing or invalid installer SHA-256")
+    if not re.fullmatch(r"[0-9a-f]{40}", environment.get("SHA", "")):
+        raise Refused("missing or invalid commit ID")
     return "\n".join([
         f"### Deploy {confirmed} (publication placeholder)",
         "",

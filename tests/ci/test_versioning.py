@@ -7,6 +7,7 @@ number again, and the changelog has an entry for it. Also: the release gate of t
 (cicd/release/deploy.py) and the installer job's outputs (cicd/desktop/release.py outputs).
 """
 
+import hashlib
 import importlib.util
 from pathlib import Path
 import re
@@ -126,12 +127,30 @@ class DeployGateTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(deploy.Refused, reason):
                 deploy.request(environment, REPOSITORY, lookup)
 
+    def test_tag_lookup_distinguishes_missing_tags_from_invalid_repositories_and_blob_tags(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(deploy.Refused):
+                deploy.tagged_commit("product", root)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=30)
+            self.assertIsNone(deploy.tagged_commit("product", root))
+            blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], input=b"data", cwd=root,
+                                  capture_output=True, check=True, timeout=30).stdout.decode().strip()
+            subprocess.run(["git", "update-ref", "refs/tags/product", blob], cwd=root, check=True, timeout=30)
+            with self.assertRaises(deploy.Refused):
+                deploy.tagged_commit("product", root)
+
     def test_publishing_checks_the_built_version_and_publishes_nothing(self):
-        environment = self.environment(PACKAGED=self.CURRENT, ARTIFACT="release-x", SHA256="c" * 64)
+        artifact = f"release-DatacraftLab-{self.CURRENT}-windows-x64-run12-attempt2"
+        environment = self.environment(PACKAGED=self.CURRENT, ARTIFACT=artifact, SHA256="c" * 64)
         summary = deploy.publish(environment)
         self.assertIn(f"Deploy {self.CURRENT}", summary)
         self.assertIn("nothing was published", summary)
         self.assertIn("c" * 64, summary)
+        for invalid in ({"ARTIFACT": ""}, {"ARTIFACT": artifact.replace("release-", "build-")},
+                        {"SHA256": "x" * 64}, {"SHA": ""}):
+            with self.subTest(invalid=invalid), self.assertRaises(deploy.Refused):
+                deploy.publish(environment | invalid)
         with self.assertRaisesRegex(deploy.Refused, "the build produced"):
             deploy.publish(self.environment(PACKAGED="9.9.9"))
         with self.assertRaisesRegex(deploy.Refused, "main only"):
@@ -144,12 +163,21 @@ class InstallerOutputsTests(unittest.TestCase):
             root = Path(directory)
             (root / "pom.xml").write_bytes((REPOSITORY / "pom.xml").read_bytes())
             (root / "dist").mkdir()
-            digest = "d" * 64
+            installer = root / "dist/Setup.exe"
+            digest = hashlib.sha256(b"installer").hexdigest()
             (root / "dist/Setup.exe.sha256").write_text(f"{digest}  Setup.exe\n", encoding="utf-8")
             output, summary = root / "out.txt", root / "summary.md"
             environment = {"ARTIFACT_PREFIX": "release", "GITHUB_RUN_NUMBER": "12",
                            "GITHUB_RUN_ATTEMPT": "2", "GITHUB_OUTPUT": str(output),
                            "GITHUB_STEP_SUMMARY": str(summary)}
+            for payload in (None, b"changed installer"):
+                if payload is not None:
+                    installer.write_bytes(payload)
+                with self.subTest(payload=payload):
+                    self.assertEqual(1, release.outputs(environment, root))
+                    self.assertFalse(output.exists())
+                    self.assertFalse(summary.exists())
+            installer.write_bytes(b"installer")
             self.assertEqual(0, release.outputs(environment, root))
             current = version.product_version(REPOSITORY)
             self.assertEqual(

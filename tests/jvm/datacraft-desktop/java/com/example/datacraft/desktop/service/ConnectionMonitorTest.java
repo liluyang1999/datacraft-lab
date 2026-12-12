@@ -81,6 +81,24 @@ class ConnectionMonitorTest {
   }
 
   @Test
+  void switchingProfilesWhilePausedClearsHistoryWithoutStartingNetworkChecks()
+      throws InterruptedException {
+    connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
+    await(s -> s.engine().state() == State.UP && s.airflow().state() == State.UP);
+    monitor.pause();
+    session.clear();
+    assertTrue(ticker.pending().isEmpty());
+    assertTrue(monitor.snapshot().engineSamples().isEmpty());
+    assertTrue(monitor.snapshot().airflowSamples().isEmpty());
+    monitor.start();
+    ticker.advance(Duration.ZERO);
+    await(
+        s ->
+            s.engine().state() == State.NOT_CONFIGURED
+                && s.airflow().state() == State.NOT_CONFIGURED);
+  }
+
+  @Test
   void bothBackendsUpWithWorkingCredentials() throws InterruptedException {
     connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
     Snapshot up = await(s -> s.engine().state() == State.UP && s.airflow().state() == State.UP);

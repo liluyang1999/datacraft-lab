@@ -5,6 +5,7 @@ import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
 import com.example.datacraft.desktop.api.AirflowModels.ImportError;
 import com.example.datacraft.desktop.api.AirflowModels.Pool;
 import com.example.datacraft.desktop.api.EngineModels.Status;
+import com.example.datacraft.desktop.service.BackendStatus.State;
 import com.example.datacraft.desktop.service.ConnectionMonitor;
 import com.example.datacraft.desktop.service.ConnectionMonitor.Sample;
 import com.example.datacraft.desktop.ui.component.Controls;
@@ -29,7 +30,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Consumer;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
@@ -94,7 +94,7 @@ public final class MonitorView implements View {
     tiles.add(engineTile(), 0, 0);
     tiles.add(airflowTile(status), 1, 0);
 
-    VBox page = new VBox(28, attention(), tiles, latency(status), tasks(), pools(), importErrors());
+    VBox page = new VBox(28, attention(status), tiles, latency(), tasks(), pools(), importErrors());
     page.getStyleClass().add("view-content");
     ScrollPane scroll = new ScrollPane(page);
     scroll.setFitToWidth(true);
@@ -107,15 +107,28 @@ public final class MonitorView implements View {
 
   // ---------- 需要关注 ----------
 
-  private Node attention() {
+  private Node attention(StatusModel status) {
     VBox rows = new VBox(6);
     Rows.bind(rows, model.alerts(), this::alertRow, this::updateAlert);
     Label calm = Controls.label("一切正常", "calm-title");
     Label checked = Controls.label("", "caption");
     HBox allClear = Controls.row(10, mark(Glyph.CHECK, "success"), new VBox(0, calm, checked));
     allClear.getStyleClass().add("all-clear");
-    allClear.visibleProperty().bind(Bindings.isEmpty(model.alerts()).and(model.loaded()));
+    var healthy =
+        Bindings.createBooleanBinding(
+            () ->
+                status.snapshot().get().engine().state() == State.UP
+                    && status.snapshot().get().airflow().state() == State.UP,
+            status.snapshot());
+    allClear
+        .visibleProperty()
+        .bind(Bindings.isEmpty(model.alerts()).and(model.loaded()).and(healthy));
     allClear.managedProperty().bind(allClear.visibleProperty());
+    Label pending = Controls.label("正在检查连接与运行状态…", "caption");
+    pending
+        .visibleProperty()
+        .bind(Bindings.isEmpty(model.alerts()).and(allClear.visibleProperty().not()));
+    pending.managedProperty().bind(pending.visibleProperty());
     checked
         .textProperty()
         .bind(
@@ -131,7 +144,7 @@ public final class MonitorView implements View {
     count.managedProperty().bind(count.visibleProperty());
     HBox heading = OverviewView.heading(Glyph.BELL, ATTENTION);
     heading.getChildren().add(count);
-    VBox section = new VBox(10, heading, allClear, rows);
+    VBox section = new VBox(10, heading, pending, allClear, rows);
     section.setAccessibleText(ATTENTION);
     return section;
   }
@@ -186,8 +199,18 @@ public final class MonitorView implements View {
   // ---------- engine and Airflow tiles ----------
 
   private Node engineTile() {
-    Label version = Controls.label("", "chip", "latin");
+    Label version = Controls.compactLabel("", "chip", "latin");
+    version.setMaxWidth(120);
+    version.managedProperty().bind(version.visibleProperty());
     HBox head = tileHead(Glyph.ENGINE, ConnectionMonitor.ENGINE, version);
+    Button details =
+        Controls.iconButton(
+            Icons.of(Glyph.INFO, 16),
+            "引擎运行详情",
+            () -> dialogs.details("引擎运行详情", engineDetails(model.engine().get())));
+    details.visibleProperty().bind(model.engine().isNotNull());
+    details.managedProperty().bind(details.visibleProperty());
+    head.getChildren().add(details);
     Label load = Controls.label("—", "figure", "latin");
     Label limit = Controls.label("", "caption");
     Meter meter = new Meter(10);
@@ -206,10 +229,7 @@ public final class MonitorView implements View {
             metricBox(failed, "失败"),
             metricBox(rejected, "拒绝"));
     Label uptime = Controls.label("", "caption");
-    Label problem = Controls.compactLabel("", "caption", "text-warning");
-    problem.textProperty().bind(model.engineProblem());
-    problem.visibleProperty().bind(model.engineProblem().isNotEmpty());
-    problem.managedProperty().bind(problem.visibleProperty());
+    Button problem = problem(model.engineProblem(), "引擎状态未更新");
     Label unsupported = Controls.label("这个引擎版本不提供运行状态", "caption");
     unsupported.visibleProperty().bind(model.engineUnsupported());
     unsupported.managedProperty().bind(unsupported.visibleProperty());
@@ -228,21 +248,46 @@ public final class MonitorView implements View {
           }
           version.setVisible(!status.version().isBlank());
           version.setText("v" + status.version());
-          load.setText(status.active().size() + " / " + status.maxConcurrentRuns());
+          load.setText(
+              Formats.compactCount(status.active().size())
+                  + " / "
+                  + Formats.compactCount(status.maxConcurrentRuns()));
           limit.setText("同时运行");
           meter.set(
               status.maxConcurrentRuns(),
               List.of(new Meter.Part(status.active().size(), "running")));
-          Tooltip.install(meter, new Tooltip(activeRuns(status)));
-          started.setText(Formats.thousands(status.started()));
-          succeeded.setText(Formats.thousands(status.succeeded()));
-          failed.setText(Formats.thousands(status.failed()));
-          rejected.setText(Formats.thousands(status.rejected()));
+          started.setText(Formats.compactCount(status.started()));
+          succeeded.setText(Formats.compactCount(status.succeeded()));
+          failed.setText(Formats.compactCount(status.failed()));
+          rejected.setText(Formats.compactCount(status.rejected()));
           uptime.setText("已运行 " + Formats.duration(status.uptime()));
         };
     model.engine().addListener((property, before, now) -> show.run());
     show.run();
     return tile;
+  }
+
+  private static String engineDetails(Status status) {
+    return """
+        版本  %s
+        作业  %d
+        同时运行  %d / %d
+        开始  %d
+        成功  %d
+        失败  %d
+        拒绝  %d
+
+        %s"""
+        .formatted(
+            status.version(),
+            status.jobs(),
+            status.active().size(),
+            status.maxConcurrentRuns(),
+            status.started(),
+            status.succeeded(),
+            status.failed(),
+            status.rejected(),
+            activeRuns(status));
   }
 
   private static String activeRuns(Status status) {
@@ -263,53 +308,63 @@ public final class MonitorView implements View {
 
   private Node airflowTile(StatusModel status) {
     HBox head = tileHead(Glyph.AIRFLOW, ConnectionMonitor.AIRFLOW, new Label());
-    VBox components = new VBox(8);
+    ComponentRow database = new ComponentRow("元数据库");
+    ComponentRow scheduler = new ComponentRow("调度器");
+    ComponentRow triggerer = new ComponentRow("触发器");
+    ComponentRow processor = new ComponentRow("DAG 处理器");
+    VBox components = new VBox(8, database, scheduler, triggerer, processor);
+    components.managedProperty().bind(components.visibleProperty());
     Label missing = Controls.label("等待 Airflow 的健康检查", "caption");
+    missing.visibleProperty().bind(components.visibleProperty().not());
+    missing.managedProperty().bind(missing.visibleProperty());
     VBox tile = new VBox(14, head, components, missing);
     tile.getStyleClass().addAll("tile", "monitor-tile");
     tile.setAccessibleText(ConnectionMonitor.AIRFLOW);
     Runnable show =
         () -> {
           var snapshot = status.snapshot().get();
-          Optional<AirflowModels.Health> health =
-              snapshot == null ? Optional.empty() : snapshot.airflowHealth();
-          missing.setVisible(health.isEmpty());
-          missing.setManaged(health.isEmpty());
-          if (health.isEmpty()) {
-            components.getChildren().clear();
-            return;
-          }
-          AirflowModels.Health value = health.get();
-          List<Node> rows =
-              new java.util.ArrayList<>(
-                  List.of(
-                      componentRow("元数据库", value.metadatabase()),
-                      componentRow("调度器", value.scheduler()),
-                      componentRow("触发器", value.triggerer())));
-          value.dagProcessor().ifPresent(processor -> rows.add(componentRow("DAG 处理器", processor)));
-          components.getChildren().setAll(rows);
+          components.setVisible(snapshot.airflowHealth().isPresent());
+          missing.setText(
+              snapshot.airflow().state() == State.CONNECTING ? "等待 Airflow 的健康检查" : "组件状态暂不可用");
+          snapshot
+              .airflowHealth()
+              .ifPresent(
+                  value -> {
+                    database.update(value.metadatabase());
+                    scheduler.update(value.scheduler());
+                    triggerer.update(value.triggerer());
+                    processor.setVisible(value.dagProcessor().isPresent());
+                    value.dagProcessor().ifPresent(processor::update);
+                  });
         };
     status.snapshot().addListener((property, before, now) -> show.run());
     show.run();
     return tile;
   }
 
-  private Node componentRow(String name, AirflowModels.Component component) {
-    StatusRing ring = StatusRing.dot();
-    boolean healthy = component.healthy();
-    ring.set(healthy ? "success" : "failed", name + (healthy ? " 正常" : " 异常"));
-    Label title = Controls.label(name, "");
-    Label beat =
-        Controls.label(
-            component
-                .heartbeat()
-                .map(at -> "心跳 " + Formats.ago(at, clock.instant()))
-                .orElse(healthy ? "正常" : "异常"),
-            "caption");
-    HBox row = Controls.row(10, ring, title, Controls.grow(), beat);
-    row.getStyleClass().add("component-row");
-    row.setAccessibleText(name + " " + (healthy ? "正常" : "异常"));
-    return row;
+  /** Keep the same nodes across polls, including their accessibility identities and tooltips. */
+  private final class ComponentRow extends HBox {
+    private final StatusRing ring = StatusRing.dot();
+    private final Label beat = Controls.label("", "caption");
+    private final String name;
+
+    ComponentRow(String name) {
+      super(10);
+      this.name = name;
+      setAlignment(Pos.CENTER_LEFT);
+      managedProperty().bind(visibleProperty());
+      getStyleClass().add("component-row");
+      getChildren().addAll(ring, Controls.label(name, ""), Controls.grow(), beat);
+    }
+
+    void update(AirflowModels.Component component) {
+      boolean healthy = component.healthy();
+      String state = healthy ? "正常" : "异常";
+      ring.set(healthy ? "success" : "failed", name + " " + state);
+      beat.setText(
+          component.heartbeat().map(at -> "心跳 " + Formats.ago(at, clock.instant())).orElse(state));
+      setAccessibleText(name + " " + state);
+    }
   }
 
   private static HBox tileHead(Glyph glyph, String name, Label trailing) {
@@ -332,7 +387,7 @@ public final class MonitorView implements View {
 
   // ---------- latency and availability ----------
 
-  private Node latency(StatusModel status) {
+  private Node latency() {
     VBox section =
         new VBox(
             10,
@@ -371,9 +426,10 @@ public final class MonitorView implements View {
     share.setAlignment(Pos.CENTER_RIGHT);
     HBox row = Controls.row(16, Icons.of(glyph, 18), title, line, figures, share);
     row.getStyleClass().add("latency-row");
+    line.set(samples.getValue());
+    samples.addListener((property, before, now) -> line.set(now));
     Runnable show =
         () -> {
-          line.set(samples.getValue());
           LatencyStats value = stats.getValue();
           latest.setText(value.latest().map(Formats::latency).orElse("—"));
           spread.setText(
@@ -417,7 +473,9 @@ public final class MonitorView implements View {
             heading,
             problem(model.tasksProblem(), "任务状态未更新"),
             rows,
-            idle("没有正在运行或等待的任务", Bindings.isEmpty(model.tasks())));
+            idle(
+                "没有正在运行或等待的任务",
+                Bindings.isEmpty(model.tasks()).and(model.tasksProblem().isEmpty())));
     section.setAccessibleText(TASKS);
     return section;
   }
@@ -483,7 +541,7 @@ public final class MonitorView implements View {
             OverviewView.heading(Glyph.ALL, POOLS),
             problem(model.poolsProblem(), "资源池未更新"),
             rows,
-            idle("没有资源池", Bindings.isEmpty(model.pools())));
+            idle("没有资源池", Bindings.isEmpty(model.pools()).and(model.poolsProblem().isEmpty())));
     section.setAccessibleText(POOLS);
     return section;
   }
@@ -498,7 +556,8 @@ public final class MonitorView implements View {
     Label figures = Controls.label("", "caption");
     figures.setMinWidth(168);
     figures.setAlignment(Pos.CENTER_RIGHT);
-    HBox row = Controls.row(16, name, meter, figures);
+    Button details = Controls.iconButton(Icons.of(Glyph.INFO, 16), "资源池详情", () -> {});
+    HBox row = Controls.row(16, name, meter, figures, details);
     row.getStyleClass().add("monitor-row");
     return row;
   }
@@ -512,11 +571,37 @@ public final class MonitorView implements View {
         pool.slots(),
         List.of(
             new Meter.Part(pool.running(), "running"),
-            new Meter.Part(pool.queued() + pool.scheduled(), "waiting"),
+            new Meter.Part(pool.waiting(), "waiting"),
             new Meter.Part(pool.deferred(), "deferred")));
-    String capacity = pool.unlimited() ? "不限" : pool.open() + " / " + pool.slots() + " 空闲";
+    String capacity =
+        pool.unlimited()
+            ? "不限"
+            : Formats.compactCount(pool.open())
+                + " / "
+                + Formats.compactCount(pool.slots())
+                + " 空闲";
     figures.setText(
-        "运行 " + pool.running() + "  排队 " + (pool.queued() + pool.scheduled()) + "  " + capacity);
+        "运行 "
+            + Formats.compactCount(pool.running())
+            + "  排队 "
+            + Formats.compactCount(pool.waiting())
+            + "  "
+            + capacity);
+    Button details = (Button) row.getChildren().get(3);
+    details.setAccessibleText("资源池详情 " + pool.name());
+    details.setOnAction(
+        event ->
+            dialogs.details(
+                "资源池详情",
+                "%s%n容量  %s%n运行  %d%n排队  %d%n待调度  %d%n延迟  %d%n空闲  %s"
+                    .formatted(
+                        pool.name(),
+                        pool.unlimited() ? "不限" : pool.slots(),
+                        pool.running(),
+                        pool.queued(),
+                        pool.scheduled(),
+                        pool.deferred(),
+                        pool.unlimited() ? "不限" : pool.open())));
     row.getStyleClass().remove("exhausted");
     if (pool.exhausted()) {
       row.getStyleClass().add("exhausted");

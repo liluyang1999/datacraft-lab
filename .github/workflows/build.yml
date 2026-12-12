@@ -2,8 +2,8 @@
 # cicd.yml after check and test passed.
 #   images     the runtime images, their packaged API and Airflow pipelines, the complete Compose
 #              stack with a metadata backup recovery, and a Swarm deployment and upgrade on one node
-#   app-image  数艺工坊's Linux app image (jlink, jpackage, AOT cache) and twenty timed starts
-#   installer  build.bat on Windows: the app image with its AOT cache and twenty timed starts, then
+#   app-image  数艺工坊's Linux app image (jlink, jpackage, AOT cache) and 24 timed starts
+#   installer  build.bat on Windows: the app image with its AOT cache and 24 timed starts, then
 #              dist/Setup.exe; its whole lifecycle (install, refuse while running, repair, refuse a
 #              downgrade, uninstall keeping the data folder, install to a chosen folder, uninstall);
 #              its checksum; the uploaded installer
@@ -89,7 +89,7 @@ jobs:
       - name: Package the desktop console without its tests (the test stage ran them)
         run: ./mvnw -B -ntp -Pdesktop -pl :datacraft-desktop -am clean package -DskipTests
 
-      # jlink/jpackage, train every view/theme, then verify AOT and the budget on all 20 starts.
+      # jlink/jpackage, train every view/theme, then verify AOT and the budget on all 24 starts.
       - name: Package the app image and check that it starts
         run: dbus-run-session -- xvfb-run --auto-servernum python3 -B cicd/desktop/package_desktop.py
 

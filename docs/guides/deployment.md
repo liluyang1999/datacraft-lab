@@ -33,7 +33,7 @@ Spark 和 Airflow；不要求在云主机上额外安装 Maven、JDK 或 Airflow
 registry 偶尔会断开一次请求，所以每个基础镜像最多尝试拉取三次，间隔 10 秒和 20 秒，三次都失败才退出。
 `MAVEN_IMAGE`、`JRE_IMAGE`、`AIRFLOW_IMAGE`、`SPARK_IMAGE` 可改用其他基础镜像。
 
-所有镜像的 Java 不取自官方镜像，而是 `deploy/docker/Dockerfile.temurin` 固定的 Temurin 版本（目前 25.0.5+8，
+所有镜像的 Java 不取自官方镜像，而是 `deploy/docker/Dockerfile.temurin` 固定的 Temurin 版本（目前 25.0.5.1+2，
 2026 年 10 月的安全更新）：脚本先在官方 Maven 与 JRE 镜像之上换入这个版本，得到 `datacraft/maven` 与
 `datacraft/jre`，其余镜像都在这两个之上构建。官方镜像跟进安全更新可能要晚几天（25.0.5 发布五天后官方镜像
 仍是 25.0.4.1），固定版本不必等它。压缩包从 Adoptium 的发布页下载，BuildKit 校验 SHA-256，与固定值不符
@@ -447,7 +447,10 @@ Airflow 3.3.2 流程、ShellCheck、Compose/Swarm 解析与缺失密钥拒绝、
 `security-overrides.txt` 里的 certifi 与 urllib3 版本，以及
 API 镜像没有令牌时拒绝启动、不带令牌的请求得到 401、以非 root 运行、数据挂载只读。
 `cicd/images/smoke-compose.sh` 仅限隔离 CI，会销毁其专用测试项目的数据卷，拒绝覆盖已有 `.env`；它还确认
-生成的令牌能打开 `datacraft-api`、镜像内的三个 DAG 都已注册；失败时在拆除之前依次输出各服务的日志、任务日志与容器状态。
+生成的令牌能打开 `datacraft-api`、镜像内的三个 DAG 都已注册。通过 `check_access.py --monitor` 验证
+未认证请求被引擎 `/status` 拒绝，认证后运行列表与计数一致，并用真实登录返回的令牌读取 Airflow 的
+任务实例（含状态与排序参数）、资源池和 DAG 导入错误。探针仅输出检查结果，不打印响应正文。
+失败时在拆除之前依次输出各服务的日志、任务日志与容器状态。
 `cicd/images/smoke-swarm.sh` 同样仅限隔离 CI：它把当前 Docker 初始化为单节点 Swarm，启动一个只监听回环地址的
 registry，然后完全按第 6 节的步骤操作：以精确标签推送两个镜像，运行 `swarm-deploy.sh` 与 `airflow-init.sh`。
 它要求每个常驻服务都在运行（有健康检查的服务要先变为健康），JVM API 没有发布端口、只在 overlay

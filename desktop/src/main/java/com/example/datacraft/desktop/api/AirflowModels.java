@@ -129,9 +129,13 @@ public final class AirflowModels {
       return slots < 0;
     }
 
+    public long waiting() {
+      return (long) queued + scheduled;
+    }
+
     /** Tasks are waiting while no slot is free. */
     public boolean exhausted() {
-      return !unlimited() && open <= 0 && (queued + scheduled) > 0;
+      return !unlimited() && open <= 0 && waiting() > 0;
     }
   }
 

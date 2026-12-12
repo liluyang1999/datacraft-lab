@@ -14,7 +14,8 @@
 | 形状、间距与字体在桌面里的实现 | `desktop/src/main/resources/com/example/datacraft/desktop/theme/base.css`，只引用令牌 |
 
 直接用浏览器打开 `index.html` 即可浏览，不需要服务或登录；顶部的按钮只切换样例状态、主题与窗口宽度，
-不连接任何后台。图标的线条路径与 `Icons.java` 相同，应用图标与 `AppIcon.java`、打包脚本绘制的一致。
+不连接任何后台。侧栏支持键盘导航。监控页的引擎、资源池和提醒详情可用 Tab 和 Enter 打开，
+Esc 关闭后焦点返回原按钮。图标的线条路径与 `Icons.java` 相同，应用图标与 `AppIcon.java`、打包脚本绘制的一致。
 
 ## 修改流程
 

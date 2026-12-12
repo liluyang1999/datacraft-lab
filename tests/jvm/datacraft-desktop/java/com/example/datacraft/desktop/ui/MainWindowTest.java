@@ -224,6 +224,43 @@ class MainWindowTest {
   }
 
   @Test
+  void monitorKeepsLargeCountersCompactAndOpensTheirExactValues() {
+    backends.engine.on(
+        "GET /status",
+        200,
+        """
+        {"startedAt":"2026-11-20T07:00:00Z","uptimeMillis":1,"jobs":7,"maxConcurrentRuns":4,
+         "runs":{"active":0,"started":987654321012345,"succeeded":987654321012345,
+                 "failed":0,"rejected":0},"activeRuns":[]}
+        """);
+    Parent root = root();
+    go(Destination.MONITOR);
+    waitUntil("the monitor shows compact counters", () -> shows(root, "9.88e+14"));
+    onFx(
+        () -> {
+          List<Window> existing = List.copyOf(Window.getWindows());
+          find(root, Button.class).stream()
+              .filter(button -> "引擎运行详情".equals(button.getAccessibleText()))
+              .findFirst()
+              .orElseThrow()
+              .fire();
+          List<Window> opened =
+              Window.getWindows().stream()
+                  .filter(candidate -> !existing.contains(candidate))
+                  .toList();
+          try {
+            assertEquals(1, opened.size());
+            TextArea detail =
+                find(opened.getFirst().getScene().getRoot(), TextArea.class).getFirst();
+            assertTrue(detail.getText().contains("987654321012345"));
+            assertFalse(detail.isEditable());
+          } finally {
+            opened.forEach(Window::hide);
+          }
+        });
+  }
+
+  @Test
   void everyViewShowsLiveDataInBothThemes() {
     // The same compiled styles must be present in tests and the packaged app, without a text
     // fallback.
@@ -330,6 +367,12 @@ class MainWindowTest {
                     graph -> graph.taskIds().equals(List.of("noop", "echo", "spark_version"))));
     settle();
     snapshot(scene(), "pipelines-light");
+
+    go(Destination.MONITOR);
+    waitUntil(
+        "the live monitor is healthy", () -> shows(root, "default_pool") && shows(root, "一切正常"));
+    settle();
+    snapshot(scene(), "monitor-light");
 
     go(Destination.ACTIVITY);
     waitUntil("the activity lists the run", () -> shows(root, "作业 csv-profile 运行成功"));

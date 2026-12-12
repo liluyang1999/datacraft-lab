@@ -79,10 +79,13 @@ public final class ConnectionMonitor {
   private final Poller<Checked> airflowPoller;
   private final Deque<Sample> engineHistory = new ArrayDeque<>();
   private final Deque<Sample> airflowHistory = new ArrayDeque<>();
+  // Lifecycle changes may take poller locks. Callbacks take only the state lock (this).
+  private final Object lifecycle = new Object();
+  private boolean paused;
 
-  private volatile BackendStatus engine;
-  private volatile BackendStatus airflow;
-  private volatile Optional<AirflowModels.Health> airflowHealth = Optional.empty();
+  private BackendStatus engine;
+  private BackendStatus airflow;
+  private Optional<AirflowModels.Health> airflowHealth = Optional.empty();
   // The connection whose credentials were last confirmed; a switch of profile clears them, and a
   // check made for an earlier connection can never confirm the current one.
   private volatile Session.Connection tokenVerifiedFor;
@@ -142,14 +145,20 @@ public final class ConnectionMonitor {
   }
 
   public void start() {
-    enginePoller.start();
-    airflowPoller.start();
+    synchronized (lifecycle) {
+      paused = false;
+      enginePoller.start();
+      airflowPoller.start();
+    }
   }
 
   /** Stops checking, e.g. while the window is minimized. */
   public void pause() {
-    enginePoller.stop();
-    airflowPoller.stop();
+    synchronized (lifecycle) {
+      paused = true;
+      enginePoller.stop();
+      airflowPoller.stop();
+    }
   }
 
   /** Checks both now. */
@@ -158,11 +167,9 @@ public final class ConnectionMonitor {
     airflowPoller.refresh();
   }
 
-  public Snapshot snapshot() {
-    synchronized (engineHistory) {
-      return new Snapshot(
-          engine, airflow, List.copyOf(engineHistory), List.copyOf(airflowHistory), airflowHealth);
-    }
+  public synchronized Snapshot snapshot() {
+    return new Snapshot(
+        engine, airflow, List.copyOf(engineHistory), List.copyOf(airflowHistory), airflowHealth);
   }
 
   public void subscribe(Consumer<Snapshot> listener) {
@@ -170,18 +177,27 @@ public final class ConnectionMonitor {
   }
 
   private void restart() {
+    synchronized (lifecycle) {
+      enginePoller.stop();
+      airflowPoller.stop();
+      reset();
+      if (!paused) {
+        enginePoller.start();
+        airflowPoller.start();
+      }
+    }
+  }
+
+  private synchronized void reset() {
     tokenVerifiedFor = null;
     signInVerifiedFor = null;
-    synchronized (engineHistory) {
-      engineHistory.clear();
-      airflowHistory.clear();
-    }
+    jobCount = 0;
+    engineHistory.clear();
+    airflowHistory.clear();
     airflowHealth = Optional.empty();
     engine = BackendStatus.connecting(clock.instant());
     airflow = BackendStatus.connecting(clock.instant());
     publish();
-    enginePoller.restart();
-    airflowPoller.restart();
   }
 
   private CompletableFuture<Checked> checkEngine() {
@@ -310,7 +326,7 @@ public final class ConnectionMonitor {
     update(isEngine, new Checked(connection, status, false, 0));
   }
 
-  private void update(boolean isEngine, Checked checked) {
+  private synchronized void update(boolean isEngine, Checked checked) {
     if (checked.connection() != session.current().orElse(null)) {
       return; // made for a connection that is no longer the active one
     }
@@ -332,12 +348,10 @@ public final class ConnectionMonitor {
       }
     }
     if (status.state() != State.NOT_CONFIGURED) {
-      synchronized (engineHistory) {
-        Deque<Sample> history = isEngine ? engineHistory : airflowHistory;
-        history.addLast(new Sample(status.checkedAt(), status.state(), status.latency()));
-        while (history.size() > HISTORY) {
-          history.removeFirst();
-        }
+      Deque<Sample> history = isEngine ? engineHistory : airflowHistory;
+      history.addLast(new Sample(status.checkedAt(), status.state(), status.latency()));
+      while (history.size() > HISTORY) {
+        history.removeFirst();
       }
     }
     if (isEngine) {

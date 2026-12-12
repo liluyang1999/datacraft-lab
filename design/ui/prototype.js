@@ -78,8 +78,8 @@ function bars(runs, big = false, total = big ? 25 : 10) {
 function sidebar() {
   const alerts = state.sample === "attention" ? 3 : state.sample === "offline" ? 0 : 0;
   const items = VIEWS.filter(([id]) => id !== "settings").map(([id, title]) =>
-    `<a class="${state.view === id ? "selected" : ""}" data-view="${id}">${icon(id)}<span>${title}</span>${
-      id === "monitor" && alerts ? `<b class="badge">${alerts}</b>` : ""}</a>`).join("");
+    `<button class="${state.view === id ? "selected" : ""}" data-view="${id}" aria-label="${title}${id === "monitor" && alerts ? `，${alerts} 项需要关注` : ""}">${icon(id)}<span>${title}</span>${
+      id === "monitor" && alerts ? `<b class="badge">${alerts}</b>` : ""}</button>`).join("");
   return `<aside class="sidebar">
     <div class="wordmark">
       <svg class="brand" viewBox="0 0 32 32"><rect class="plate" x="0.5" y="0.5" width="31" height="31" rx="8"/>
@@ -91,7 +91,7 @@ function sidebar() {
     <nav class="nav">${items}</nav>
     <div class="grow"></div>
     <div class="divider"></div>
-    <nav class="nav"><a class="${state.view === "settings" ? "selected" : ""}" data-view="settings">${icon("settings")}<span>设置</span></a></nav>
+    <nav class="nav"><button class="${state.view === "settings" ? "selected" : ""}" data-view="settings" aria-label="设置">${icon("settings")}<span>设置</span></button></nav>
     <div class="profile"><span>本机部署</span><span>▾</span></div>
   </aside>`;
 }
@@ -203,6 +203,7 @@ function spark(samples) {
 
 function monitor() {
   const attention = state.sample === "attention";
+  const details = (title, content) => `<button class="icon-button quiet-button" aria-label="${title}" title="${title}" data-detail="${content}">${icon("info")}</button>`;
   const engineSamples = Array.from({ length: 96 }, (_, index) => (attention && index > 60 && index < 66 ? 0 : 4 + ((index * 7) % 5) + (index % 23 === 0 ? 9 : 0)));
   const airflowSamples = Array.from({ length: 96 }, (_, index) => 6 + ((index * 5) % 4) + (index % 31 === 0 ? 14 : 0));
   const alerts = attention ? [
@@ -213,7 +214,7 @@ function monitor() {
   const alertRows = alerts.length
     ? `<div class="alerts">${alerts.map(([level, glyph, title, detail, action]) => `<div class="alert ${level}">
         <span class="mark">${icon(glyph)}</span><div class="text"><div class="title">${title}</div><div class="caption">${detail}</div></div>
-        <span class="quiet-button">${action}</span></div>`).join("")}</div>`
+        <button class="quiet-button" aria-label="${title}" data-detail="${detail}">${action}</button></div>`).join("")}</div>`
     : `<div class="all-clear"><span class="mark-disc">${icon("check")}</span><div><div class="title">一切正常</div><div class="caption">更新于 02:46:43</div></div></div>`;
   const cells = (filled, total) => `<div class="meter">${Array.from({ length: total }, (_, index) => `<i class="${index < filled ? "running" : ""}"></i>`).join("")}</div>`;
   const component = (name, beat) => `<div class="component">${dot("success")}<span>${name}</span><span class="grow"></span><span class="caption">${beat}</span></div>`;
@@ -222,14 +223,16 @@ function monitor() {
     <div class="right"><div class="metric latin ${tone}">${share}</div><div class="caption">可用</div></div></div>`;
   const pool = (name, running, queued, slots) => `<div class="row"><span class="pool-name latin">${name}</span>
     <div class="meter bar pool-meter"><i class="running" style="width:${(running / slots) * 100}%"></i><i class="waiting" style="width:${(Math.min(queued, slots - running) / slots) * 100}%"></i></div>
-    <span class="caption" style="width:168px;text-align:right">运行 ${running}  排队 ${queued}  ${slots - running - Math.min(queued, slots - running)} / ${slots} 空闲</span></div>`;
+    <span class="caption" style="width:168px;text-align:right">运行 ${running}  排队 ${queued}  ${Math.max(0, slots - running - queued)} / ${slots} 空闲</span>
+    ${details("资源池详情", `${name}\n容量  ${slots}\n运行  ${running}\n排队  ${queued}\n空闲  ${Math.max(0, slots - running - queued)}`)}</div>`;
   return `
     <div class="section">${heading("bell", "需要关注", alerts.length ? `<span class="count">${alerts.length}</span>` : "")}${alertRows}</div>
     <div class="tiles two">
-      <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v1.0.0</span></div>
+      <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v1.0.0</span>
+        ${details("引擎运行详情", `同时运行  ${attention ? 4 : 1} / 4\n开始  ${attention ? 45 : 42}\n成功  38\n失败  3\n拒绝  ${attention ? 2 : 0}`)}</div>
         <div><span class="figure latin">${attention ? "4 / 4" : "1 / 4"}</span> <span class="caption">同时运行</span></div>
         ${cells(attention ? 4 : 1, 4)}
-        <div class="counters">${[["42", "开始"], ["38", "成功"], ["3", "失败"], [attention ? "2" : "0", "拒绝"]].map(([value, label]) =>
+        <div class="counters">${[[attention ? "45" : "42", "开始"], ["38", "成功"], ["3", "失败"], [attention ? "2" : "0", "拒绝"]].map(([value, label]) =>
           `<div><div class="metric latin">${value}</div><div class="caption">${label}</div></div>`).join("")}</div>
         <div class="caption" style="margin-top:10px">已运行 3 h 00 min</div></div>
       <div class="tile"><div class="tile-head">${icon("airflow")}<span class="title">Airflow</span><span class="grow"></span><span class="chip latin">v3.3.2</span></div>
@@ -244,7 +247,7 @@ function monitor() {
         <span class="chip">${label}</span><span class="caption latin" style="width:72px;text-align:right">${time}</span></div>`).join("")}</div>
     <div class="section">${heading("all", "资源池")}${attention ? pool("default_pool", 16, 4, 16) : pool("default_pool", 2, 1, 16)}</div>
     <div class="section">${heading("log", "DAG 导入错误", attention ? `<span class="count">1</span>` : "")}
-      ${attention ? `<div class="row"><span class="mark-disc" style="background:var(--dc-failed-wash);color:var(--dc-failed)">${icon("cross")}</span><span class="grow latin">broken_dag.py</span><span class="caption">4 分钟前</span><span class="quiet-button">查看错误</span></div>`
+      ${attention ? `<div class="row"><span class="mark-disc" style="background:var(--dc-failed-wash);color:var(--dc-failed)">${icon("cross")}</span><span class="grow latin">broken_dag.py</span><span class="caption">4 分钟前</span><button class="quiet-button" aria-label="查看错误" data-detail="broken_dag.py\nSyntaxError: invalid syntax">查看错误</button></div>`
         : `<div class="row"><span class="mark-disc">${icon("check")}</span><span class="secondary">所有 DAG 文件都能解析</span></div>`}</div>`;
 }
 
@@ -288,7 +291,19 @@ function render() {
   const offline = state.sample === "offline" && state.view !== "settings";
   document.getElementById("app").innerHTML = `<div class="window${state.compact ? " compact" : ""}">${sidebar()}
     <div class="main">${topBar(title)}<main class="content">${offline ? empty() : RENDER[state.view]()}</main></div></div>`;
-  document.querySelectorAll("[data-view]").forEach((link) => link.addEventListener("click", () => { state.view = link.dataset.view; sync(); }));
+  document.querySelectorAll("[data-view]").forEach((link) => {
+    if (link.dataset.view === state.view) link.setAttribute("aria-current", "page");
+    link.addEventListener("click", () => {
+      state.view = link.dataset.view;
+      sync();
+      document.querySelector("[aria-current=page]").focus();
+    });
+  });
+  document.querySelectorAll("[data-detail]").forEach((button) => button.addEventListener("click", () => {
+    document.getElementById("detail-title").textContent = button.getAttribute("aria-label");
+    document.getElementById("detail-content").textContent = button.dataset.detail;
+    document.getElementById("detail").showModal();
+  }));
 }
 
 function sync() {

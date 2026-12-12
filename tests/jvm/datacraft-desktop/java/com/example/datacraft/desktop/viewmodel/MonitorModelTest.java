@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
+import com.example.datacraft.desktop.service.BackendStatus.State;
+import com.example.datacraft.desktop.service.ConnectionMonitor;
 import com.example.datacraft.desktop.service.FakeBackends;
 import com.example.datacraft.desktop.service.ManualTicker;
 import com.example.datacraft.desktop.store.Profile;
@@ -66,6 +68,62 @@ class MonitorModelTest {
         + "\"runs\":{\"active\":0,\"started\":9,\"succeeded\":9,\"failed\":0,\"rejected\":"
         + rejected
         + "},\"activeRuns\":[]}";
+  }
+
+  @Test
+  void aHealthNotificationCarriesTheSameStatusesAsTheBadgesAndAlerts() throws Exception {
+    backends.engine.on("GET /health", 200, "{\"status\":\"DOWN\"}");
+    ConnectionMonitor monitor =
+        new ConnectionMonitor(
+            context.session(),
+            ticker,
+            Clock.systemUTC(),
+            context.activity(),
+            () -> Duration.ofSeconds(5));
+    StatusModel status = new StatusModel(monitor, ui);
+    MonitorModel live =
+        new MonitorModel(
+            context.live(),
+            status,
+            context.session(),
+            context.preferences(),
+            ticker,
+            Clock.systemUTC(),
+            ui);
+    List<Boolean> consistent = new java.util.ArrayList<>();
+    status
+        .snapshot()
+        .addListener(
+            (property, before, now) -> {
+              if (now.engine().state() == State.DEGRADED) {
+                consistent.add(
+                    now.engine().equals(status.engine().get())
+                        && now.airflow().equals(status.airflow().get())
+                        && live.alerts().stream()
+                            .anyMatch(alert -> alert.key().equals("engine:degraded")));
+              }
+            });
+    monitor.start();
+    ticker.advance(Duration.ZERO);
+    ui.until("the failed engine check arrived", () -> !consistent.isEmpty());
+    monitor.pause();
+    assertTrue(consistent.getFirst());
+  }
+
+  @Test
+  void aPartialPollKeepsTheLastDataWithAWarningUntilRecovery() throws Exception {
+    model.apply(context.live().live().join());
+    backends.airflow.on("GET /api/v2/pools", 503, "{}");
+    backends.engine.on("GET /status", 404, "{}");
+    model.apply(context.live().live().join());
+    assertEquals("default_pool", model.pools().getFirst().name());
+    assertFalse(model.poolsProblem().get().isBlank());
+    assertEquals(List.of("incomplete"), model.alerts().stream().map(Alerts.Alert::key).toList());
+    assertEquals("", model.engineVersion().get());
+    backends.airflow.on("GET /api/v2/pools", 200, "{\"pools\":[],\"total_entries\":0}");
+    model.apply(context.live().live().join());
+    assertTrue(model.pools().isEmpty());
+    assertTrue(model.alerts().isEmpty());
   }
 
   @Test

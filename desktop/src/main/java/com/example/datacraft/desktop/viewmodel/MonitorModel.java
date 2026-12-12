@@ -212,6 +212,7 @@ public final class MonitorModel implements Visibility {
             () -> {
               if (enginePart.unsupported()) {
                 engine.set(null);
+                engineVersion.set("");
               }
             });
     live.tasks().value().ifPresent(fresh -> Lists.reconcile(tasks, fresh, ActiveTask::key));
@@ -276,11 +277,14 @@ public final class MonitorModel implements Visibility {
   }
 
   private void recompute() {
-    if (status.engine().get() == null || status.airflow().get() == null) {
-      return;
-    }
+    Snapshot snapshot = status.snapshot().get();
     long recent = rejections.stream().mapToLong(Rejection::count).sum();
-    List<Alert> fresh = Alerts.of(status.engine().get(), status.airflow().get(), latest, recent);
+    List<Alert> fresh =
+        Alerts.of(
+            snapshot.engine(),
+            snapshot.airflow(),
+            connected.get() ? latest : Optional.empty(),
+            recent);
     Lists.reconcile(alerts, fresh, Alert::key);
     alertCount.set(alerts.size());
   }

@@ -406,7 +406,9 @@ class CacheTests(unittest.TestCase):
                 database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)")
             finally:
                 database.close()
-            self.assertEqual(("settings", "DARK"), packaging.restore_startup_view(home, 9))
+            views = ("overview", "jobs", "pipelines", "monitor", "activity", "settings")
+            expected = [(view, theme) for theme in ("LIGHT", "DARK") for view in views]
+            self.assertEqual(expected, [packaging.restore_startup_view(home, i) for i in range(len(expected))])
             database = packaging.sqlite3.connect(home / "datacraft.db")
             try:
                 values = dict(database.execute("SELECT key, value FROM settings"))

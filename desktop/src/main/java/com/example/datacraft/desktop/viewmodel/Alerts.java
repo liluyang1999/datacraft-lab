@@ -58,6 +58,7 @@ public final class Alerts {
     backend(alerts, "airflow", ConnectionMonitor.AIRFLOW, airflow);
     live.ifPresent(
         data -> {
+          incomplete(alerts, data);
           data.importErrors().value().ifPresent(errors -> importErrors(alerts, errors));
           data.pools().value().ifPresent(pools -> pools(alerts, pools));
           data.tasks().value().ifPresent(tasks -> retries(alerts, tasks));
@@ -100,6 +101,32 @@ public final class Alerts {
     }
   }
 
+  private static void incomplete(List<Alert> alerts, Live data) {
+    List<String> missing = new ArrayList<>();
+    if (!data.engine().present() && !data.engine().unsupported()) {
+      missing.add("引擎");
+    }
+    if (!data.tasks().present()) {
+      missing.add("任务");
+    }
+    if (!data.pools().present()) {
+      missing.add("资源池");
+    }
+    if (!data.importErrors().present()) {
+      missing.add("DAG 导入");
+    }
+    if (!missing.isEmpty()) {
+      alerts.add(
+          new Alert(
+              "incomplete",
+              Level.WARNING,
+              "部分数据未更新",
+              String.join("、", missing) + "暂不可用，已有数据保留上次结果。",
+              Target.MONITOR,
+              Optional.empty()));
+    }
+  }
+
   private static void importErrors(List<Alert> alerts, List<ImportError> errors) {
     if (errors.isEmpty()) {
       return;
@@ -128,7 +155,7 @@ public final class Alerts {
                     + " 个槽位，运行 "
                     + pool.running()
                     + "，排队 "
-                    + (pool.queued() + pool.scheduled())
+                    + pool.waiting()
                     + "，空闲 0。",
                 Target.MONITOR,
                 Optional.empty()));

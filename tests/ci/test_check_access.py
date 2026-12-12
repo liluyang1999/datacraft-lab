@@ -25,15 +25,34 @@ def handler(faults):
         def log_message(self, format, *args):  # the base class's names; requests are not logged
             pass
 
-        def reply(self, status):
+        def reply(self, status, body=None):
+            payload = b"" if body is None else json.dumps(body).encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Length", "0")
+            self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
+            self.wfile.write(payload)
 
         def do_GET(self):
             presented = self.headers.get("Authorization")
             if self.path == "/health":
                 self.reply(401 if "health needs a token" in faults and presented != f"Bearer {TOKEN}" else 200)
+            elif self.path == "/status":
+                if presented != f"Bearer {TOKEN}" and "open status" not in faults:
+                    self.reply(401)
+                else:
+                    self.reply(200, {"activeRuns": [], "runs": {"active": 0, "started": 2,
+                                                                 "succeeded": 1, "failed": 0 if "skew" in faults else 1}})
+            elif self.path.startswith("/api/v2/") and presented == "Bearer session":
+                if self.path == "/api/v2/pools?limit=50&order_by=name":
+                    self.reply(200, {"pools": None if "bad pools" in faults else []})
+                elif self.path == "/api/v2/importErrors?limit=50&order_by=-timestamp":
+                    self.reply(200, {"import_errors": []})
+                elif self.path == ("/api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date"
+                                   "&state=running&state=queued&state=scheduled&state=deferred"
+                                   "&state=up_for_retry&state=up_for_reschedule&state=restarting"):
+                    self.reply(422 if "bad filter" in faults else 200, {"task_instances": []})
+                else:
+                    self.reply(404)
             elif self.path == "/jobs":
                 allowed = (presented == f"Bearer {TOKEN}" or "open api" in faults
                            or ("any token" in faults and presented is not None))
@@ -46,7 +65,8 @@ def handler(faults):
             if self.path != "/auth/token":
                 self.reply(404)
             elif body == {"username": USER, "password": PASSWORD} or "any password" in faults:
-                self.reply(403 if "admin locked out" in faults else 201)
+                self.reply(403 if "admin locked out" in faults else 201,
+                           {} if "no session" in faults else {"access_token": "session"})
             else:
                 self.reply(401)
 
@@ -124,6 +144,16 @@ class CheckAccessTests(unittest.TestCase):
     def assert_no_credential(self, result):
         for secret in (PASSWORD, TOKEN):
             self.assertNotIn(secret, result.stdout + result.stderr)
+
+    def test_monitor_checks_the_filtered_lists_and_one_consistent_protected_snapshot(self):
+        for fault, reason in (("", ""), ("bad pools", "pools"), ("bad filter", "taskInstances"),
+                              ("open status", "/status"), ("skew", "/status"), ("no session", "access token")):
+            with self.subTest(fault=fault), stack(fault) as url:
+                result = run_check("--monitor", "--env-file", str(self.env_file), "--airflow", url, "--api", url)
+                self.assertEqual(1 if fault else 0, result.returncode, result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertNotIn("Bearer session", result.stdout + result.stderr)
+                self.assert_no_credential(result)
 
     def test_a_stack_that_answers_only_its_credentials_passes(self):
         with stack() as url:

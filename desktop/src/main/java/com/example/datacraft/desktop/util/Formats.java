@@ -29,22 +29,27 @@ public final class Formats {
   public static String compactMetric(String key, String value) {
     if (key.equals("rows") || key.equals("columns") || key.equals("expectedRows")) {
       try {
-        long count = Long.parseLong(value);
-        double magnitude = Math.abs((double) count);
-        if (magnitude >= 1_000_000_000_000L) {
-          return String.format(Locale.ROOT, "%.2e", (double) count);
-        }
-        if (magnitude >= 100_000_000) {
-          return String.format(Locale.ROOT, "%.1f 亿", count / 100_000_000.0);
-        }
-        if (magnitude >= 10_000) {
-          return String.format(Locale.ROOT, "%.1f 万", count / 10_000.0);
-        }
+        return compactCount(Long.parseLong(value));
       } catch (NumberFormatException notANumber) {
         return value;
       }
     }
     return metric(key, value);
+  }
+
+  /** A bounded figure for cards and meters. Keep the exact count available in details. */
+  public static String compactCount(long count) {
+    double magnitude = Math.abs((double) count);
+    if (magnitude >= 1_000_000_000_000L) {
+      return String.format(Locale.ROOT, "%.2e", (double) count);
+    }
+    if (magnitude >= 100_000_000) {
+      return String.format(Locale.ROOT, "%.1f 亿", count / 100_000_000.0);
+    }
+    if (magnitude >= 10_000) {
+      return String.format(Locale.ROOT, "%.1f 万", count / 10_000.0);
+    }
+    return thousands(count);
   }
 
   /** {@code 23 ms}: a round-trip time. */

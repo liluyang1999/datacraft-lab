@@ -281,5 +281,6 @@ AOT 缓存（JDK 25 的 JEP 483/514）记录启动时加载与链接的类，省
 
 界面测试 `MainWindowTest.theFxThreadDoesNotStallOnceWarm` 在预热后启用 `FxWatchdog`：切换视图时记录到
 超过 50 ms、切换主题时超过 100 ms 的停顿即失败；`aLogOfFifteenHundredLinesScrollsWithoutStalls` 对 1500 行
-日志逐页遍历、逐条检查顺序和完整性，并做同样的停顿检查。打包每轮记录全部 20 次启动（见 [循环记录](loop/log.md)），任一次超预算都会失败，CI 保存完整 JSON。
+日志逐页遍历、逐条检查顺序和完整性，并做同样的停顿检查。打包每轮记录全部 24 次启动（见 [循环记录](loop/log.md)），任一次超预算都会失败，CI 保存完整 JSON。
+自 2026-12-12 起，复用配置包括监控页的浅色和深色两种状态。此前的 20 次历史数据保留原口径。
 监测线程每次采样前重新确认 FX 线程仍未回答，避免把监测线程自身被系统延后调度误报成界面停顿。

@@ -495,7 +495,9 @@ with "Invalid DATACRAFT_API_TOKEN: API token must be 32 to 512 characters from A
   the catalogue has and how busy the server is. Its `activeRuns` list job names and start times
   only, never parameters, which may hold paths. A run is counted as started when it takes its place,
   as succeeded or failed when its job returns (a thrown `Error` counts as failed), and as rejected
-  when it gets the 503.
+  when it gets the 503. The list and counters describe one instant. `runs.active` equals the
+  length of `activeRuns`, and `started = active + succeeded + failed`. Rejected requests are
+  counted separately. Elapsed times and uptime cannot be negative.
 - `/health` and unknown routes outside `/jobs` and `/status` need no token: health checks carry
   none.
 - The server compares SHA-256 digests of the presented and the configured token, so the comparison

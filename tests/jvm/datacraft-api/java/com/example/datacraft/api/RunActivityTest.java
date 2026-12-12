@@ -14,6 +14,7 @@ class RunActivityTest {
   /** A clock that moves only when told to. */
   private static final class StepClock extends Clock {
     private Instant now = Instant.parse("2026-11-20T00:00:00Z");
+    private Runnable onRead = () -> {};
 
     void advance(Duration step) {
       now = now.plus(step);
@@ -31,8 +32,19 @@ class RunActivityTest {
 
     @Override
     public Instant instant() {
+      onRead.run();
       return now;
     }
+  }
+
+  @Test
+  void aCompletionAtTheSamplingBoundaryCannotBeBothActiveAndFinished() {
+    StepClock clock = new StepClock();
+    RunActivity activity = new RunActivity(clock);
+    long id = activity.begin("echo");
+    clock.onRead = () -> activity.end(id, true);
+    RunActivity.Snapshot sample = activity.snapshot();
+    assertEquals(sample.started(), sample.succeeded() + sample.failed() + sample.active().size());
   }
 
   @Test

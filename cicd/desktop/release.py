@@ -4,7 +4,7 @@
    :datacraft-desktop -am clean package; tests skipped: CI's test stage and the developer's verify
    run them). Clean, so no output of an earlier version can end up in the installer.
 2. cicd/desktop/package_desktop.py builds the app image with its own runtime and AOT cache and
-   checks twenty starts against the start-up budget.
+   checks fresh starts and every saved view in both themes against the start-up budget.
 3. cicd/desktop/build_installer.py compiles deploy/windows/installer.iss into dist/Setup.exe and
    prints its path, version and SHA-256.
 
@@ -22,6 +22,7 @@ status.
 """
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import platform
@@ -91,6 +92,14 @@ def outputs(environment, root=ROOT):
     if match is None:
         print("::error::dist/Setup.exe.sha256 holds no SHA-256 of Setup.exe")
         return 1
+    installer = root / "dist" / "Setup.exe"
+    if not installer.is_file() or installer.stat().st_size == 0:
+        print("::error::dist/Setup.exe is missing or empty")
+        return 1
+    with installer.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != match.group(1):
+            print("::error::dist/Setup.exe differs from its recorded SHA-256")
+            return 1
     artifact = (f"{environment.get('ARTIFACT_PREFIX', 'build')}-DatacraftLab-{version}-windows-x64"
                 f"-run{environment.get('GITHUB_RUN_NUMBER', '0')}"
                 f"-attempt{environment.get('GITHUB_RUN_ATTEMPT', '0')}")

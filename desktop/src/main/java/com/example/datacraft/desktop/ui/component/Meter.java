@@ -19,7 +19,7 @@ public final class Meter extends Region {
   static final double GAP = 3;
 
   /** One part: how many units and the CSS class of its fill. */
-  public record Part(int units, String style) {
+  public record Part(long units, String style) {
     public Part {
       units = Math.max(0, units);
     }
@@ -78,7 +78,7 @@ public final class Meter extends Region {
 
   /** The style of cell {@code index}: the part it falls into, or free. */
   String styleOf(int index) {
-    int end = 0;
+    long end = 0;
     for (Part part : parts) {
       end += part.units();
       if (index < end) {
@@ -114,7 +114,7 @@ public final class Meter extends Region {
     track.setHeight(height);
     track.setArcWidth(height);
     track.setArcHeight(height);
-    int units = parts.stream().mapToInt(Part::units).sum();
+    long units = parts.stream().mapToLong(Part::units).sum();
     // Unlimited (total below 0): the parts share the bar among themselves.
     double scale = total > 0 ? (double) Math.min(units, total) / Math.max(units, 1) : 1;
     double denominator = total > 0 ? total : Math.max(units, 1);
