@@ -97,15 +97,24 @@ public final class EngineClient {
                           Duration.ofMillis(Math.max(0, run.path("elapsedMillis").asLong(0)))));
                 }
               }
+              long total = counter(runs, "started");
+              long succeeded = counter(runs, "succeeded");
+              long failed = counter(runs, "failed");
+              if (count(runs, "active") != active.size()
+                  || active.size() > limit
+                  || succeeded > total
+                  || total - succeeded - active.size() != failed) {
+                throw new ApiException(ApiError.PROTOCOL, 200, "inconsistent engine run counts");
+              }
               return new Status(
                   body.path("version").asText(""),
                   started,
                   Duration.ofMillis(counter(body, "uptimeMillis")),
                   count(body, "jobs"),
                   limit,
-                  counter(runs, "started"),
-                  counter(runs, "succeeded"),
-                  counter(runs, "failed"),
+                  total,
+                  succeeded,
+                  failed,
                   counter(runs, "rejected"),
                   active);
             });

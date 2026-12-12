@@ -143,6 +143,18 @@ notice "Compose stack verified" "Generated secrets, the admin login and the API 
   "${#dags[@]} DAGs are registered from the image; datacraft_engine_jobs ran through the scheduler," \
   "the Execution API and LocalExecutor; the metadata backup restores into a separate database."
 
+# Keep the optional aggregate database separate from Airflow metadata, even on this disposable server.
+# shellcheck disable=SC2016
+"${compose[@]}" exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" -T template0 -E UTF8 datacraft'
+snapshot_sql() {
+  # shellcheck disable=SC2016
+  "${compose[@]}" exec -T postgres sh -c 'psql -X -w -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d datacraft "$@"' sh "$@"
+}
+snapshot_sql < deploy/postgres/V001__engine_snapshots.sql
+snapshot_sql < deploy/postgres/V001__engine_snapshots.sql
+snapshot_sql < tests/smoke/postgres_contract.sql
+[[ "$(snapshot_sql -c 'SELECT count(*) FROM datacraft.engine_snapshots')" == 0 ]] || fail "Snapshot rollback failed."
+
 # The desktop triggers additional runs. Keep the single-run restore assertion above independent.
 # Read only the three generated values as data. Never source .env or put credentials on argv.
 (
@@ -160,3 +172,12 @@ notice "Compose stack verified" "Generated secrets, the admin login and the API 
   dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -f desktop/pom.xml -Pe2e clean test
 )
 python3 -B cicd/build/check_test_counts.py --project desktop-compose
+
+# Only the HTTP engine records the desktop's echo. The scheduled DAG uses its own CLI process.
+# psql reads the script from a file and the JSON record from stdin.
+"${compose[@]}" cp deploy/postgres/record.sql postgres:/tmp/record.sql
+python3 -B cicd/images/check_access.py --snapshot --env-file "$env_file" --api "http://$engine_address" \
+  | snapshot_sql -v source=compose -f /tmp/record.sql
+[[ "$(snapshot_sql -c 'SELECT count(*) FROM datacraft.engine_snapshots WHERE succeeded > 0')" == 1 ]] ||
+  fail "Expected the completed engine run in the snapshot."
+notice "PostgreSQL snapshot verified" "Schema replay, rollback and authenticated aggregate import passed."

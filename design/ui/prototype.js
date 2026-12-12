@@ -10,6 +10,8 @@ const GLYPHS = {
   activity: "M2.6 10h3.6l2-5.2 3.8 10.4 2-5.2h3.4",
   settings: "M3.5 6h13 M3.5 14h13 M7.5 3.8v4.4 M12.5 11.8v4.4",
   refresh: "M15.6 8.2A6 6 0 1 0 16 11.6 M16 4.2v4h-4",
+  folder: "M3 6h5l1.6 1.8H17v7.6H3Z",
+  trash: "M4.8 6.4h10.4 M8 6.4V4.4h4v2 M6.4 6.4l0.8 9.2h5.6l0.8-9.2",
   sidebar: "M3.6 4.4h12.8v11.2H3.6Z M8 4.4v11.2",
   engine: "M10 2.8l6.2 3.6v7.2L10 17.2l-6.2-3.6V6.4Z M3.8 6.4L10 10l6.2-3.6 M10 10v7.2",
   airflow: "M10 10C10 6.6 11.4 3.4 14.6 3.4 14.6 6.6 12.8 9 10 10Z M10 10C13.4 10 16.6 11.4 16.6 14.6 13.4 14.6 11 12.8 10 10Z M10 10C10 13.4 8.6 16.6 5.4 16.6 5.4 13.4 7.2 11 10 10Z M10 10C6.6 10 3.4 8.6 3.4 5.4 6.6 5.4 9 7.2 10 10Z",
@@ -48,7 +50,8 @@ const JOBS = [
   ["row-count", "spark"], ["spark-version", "spark"], ["echo", "builtin"], ["noop", "builtin"],
 ];
 
-const state = { view: "monitor", theme: "light", sample: "attention", compact: false };
+const state = { view: "monitor", theme: "light", sample: "attention", compact: false, cleared: false };
+const cacheSummary = () => state.cleared ? "运行 0 · 活动 0" : "运行 12 · 活动 36";
 
 const icon = (name, cls = "glyph") =>
   `<svg class="${cls}" viewBox="0 0 20 20" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${GLYPHS[name]}"/></svg>`;
@@ -265,14 +268,23 @@ function settings() {
     <div class="section">${heading("link", "连接")}<div class="form">
       <span class="secondary">名称</span><span class="input value">本机部署</span>
       <span class="secondary">引擎地址</span><span class="input value latin">http://127.0.0.1:8088</span>
-      <span class="secondary">引擎令牌</span><span class="input value">●●●●●●●●●●●●●●●●</span>
+      <span class="secondary">引擎令牌</span><span class="input value">●●●●●●</span>
       <span class="secondary">Airflow 地址</span><span class="input value latin">http://127.0.0.1:8080</span></div></div>
     <div class="section">${heading("sun", "外观")}<div class="theme-previews">
       ${preview("浅色", "#12304A", "#EDF2F6", state.theme === "light")}${preview("深色", "#0A1F30", "#0E1822", state.theme === "dark")}
       ${preview("跟随系统", "#12304A", "linear-gradient(135deg,#EDF2F6 50%,#0E1822 50%)", false)}</div></div>
     <div class="section">${heading("database", "本机数据")}<div class="form">
-      <span class="secondary">位置</span><span class="input value latin">C:\\Users\\you\\.datacraft</span>
-      <span class="secondary">占用</span><span class="metric latin">1.4 MB</span></div></div>
+      <span class="secondary">位置</span><div class="local-data">
+        <input class="input value latin" id="data-path" readonly aria-label="位置" value=".datacraft"
+          title="C:\\Users\\you\\.datacraft">
+        <button class="icon-button quiet-button" aria-label="示例文件夹" title="示例文件夹"
+          data-detail="C:\\Users\\you\\.datacraft">${icon("folder")}</button></div>
+      <span class="secondary">占用</span><div class="local-data"><span class="metric latin">1.4 MB</span>
+        <button class="icon-button quiet-button" id="refresh-cache" aria-label="刷新本机数据"
+          title="刷新本机数据（恢复样例）">${icon("refresh")}</button></div>
+      <span class="secondary">缓存</span><div class="local-data">
+        <span class="secondary" id="cache-counts" role="status">${cacheSummary()}</span>
+        <button class="quiet-button danger" id="clear-cache">${icon("trash")}清除缓存</button></div></div></div>
     <div class="section">${heading("info", "关于")}<div class="about">
       <svg class="app-icon" viewBox="0 0 48 48"><defs><linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#12304A"/><stop offset="1" stop-color="#0E4D5E"/></linearGradient></defs>
@@ -304,7 +316,27 @@ function render() {
     document.getElementById("detail-content").textContent = button.dataset.detail;
     document.getElementById("detail").showModal();
   }));
+  if (state.view === "settings") {
+    const path = document.getElementById("data-path");
+    path.addEventListener("focus", () => { path.value = path.title; });
+    path.addEventListener("blur", () => { path.value = path.defaultValue; });
+    document.getElementById("refresh-cache").addEventListener("click", () => updateCache(false));
+    document.getElementById("clear-cache").addEventListener("click", () => {
+      const dialog = document.getElementById("cache-confirm");
+      dialog.returnValue = "";
+      dialog.showModal();
+    });
+  }
 }
+
+function updateCache(cleared) {
+  state.cleared = cleared;
+  document.getElementById("cache-counts").textContent = cacheSummary();
+}
+
+document.getElementById("cache-confirm").addEventListener("close", (event) => {
+  if (event.target.returnValue === "clear") updateCache(true);
+});
 
 function sync() {
   document.querySelectorAll(".stage-bar button").forEach((button) => {

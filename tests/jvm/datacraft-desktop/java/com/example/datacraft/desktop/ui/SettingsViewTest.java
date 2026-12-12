@@ -67,6 +67,40 @@ class SettingsViewTest {
   }
 
   @Test
+  void aLongDataDirectoryKeepsItsFullAccessiblePathAndAShortPreview() {
+    Path location = home.resolve("数艺工坊".repeat(12));
+    withView(
+        location,
+        (root, model) -> {
+          TextField field = assertInstanceOf(TextField.class, labeled(root, "位置"));
+          assertTrue(field.getText().endsWith("…"));
+          assertTrue(field.getText().codePointCount(0, field.getText().length()) <= 32);
+          assertEquals(location.toString(), field.getTooltip().getText());
+          assertEquals(
+              location.toString(), field.queryAccessibleAttribute(AccessibleAttribute.TEXT));
+          assertFalse(field.isEditable());
+        });
+  }
+
+  @Test
+  void cacheControlsAreDiscoverableWithTheKeyboard() {
+    withView(
+        root -> {
+          var buttons = FxTesting.find(root, Button.class);
+          assertTrue(
+              buttons.stream()
+                  .anyMatch(
+                      button ->
+                          "刷新本机数据".equals(button.getAccessibleText())
+                              && button.isFocusTraversable()));
+          assertTrue(
+              buttons.stream()
+                  .anyMatch(
+                      button -> "清除缓存".equals(button.getText()) && button.isFocusTraversable()));
+        });
+  }
+
+  @Test
   void aLongConnectionNameFitsItsListAndRetainsItsFullTooltip() {
     withView(
         (root, model) -> {
@@ -102,8 +136,7 @@ class SettingsViewTest {
                       context.profiles(),
                       context.session(),
                       context.preferences(),
-                      context.activity(),
-                      context.recentRuns(),
+                      context.store().cache(),
                       context.paths(),
                       context.vault().description(),
                       Fx.UI));
@@ -175,7 +208,12 @@ class SettingsViewTest {
   }
 
   private void withView(java.util.function.BiConsumer<Parent, SettingsModel> check) {
-    try (AppContext context = AppContext.open(new AppPaths(home))) {
+    withView(home, check);
+  }
+
+  private void withView(
+      Path directory, java.util.function.BiConsumer<Parent, SettingsModel> check) {
+    try (AppContext context = AppContext.open(new AppPaths(directory))) {
       FxTesting.onFx(
           () -> {
             SettingsModel model =
@@ -183,8 +221,7 @@ class SettingsViewTest {
                     context.profiles(),
                     context.session(),
                     context.preferences(),
-                    context.activity(),
-                    context.recentRuns(),
+                    context.store().cache(),
                     context.paths(),
                     context.vault().description(),
                     Fx.UI);

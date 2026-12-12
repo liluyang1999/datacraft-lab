@@ -34,6 +34,11 @@ spark-warehouse/
 **/.env
 **/.env.*
 !deploy/compose/.env.example
+**/.pg_service.conf*
+**/pg_service.conf*
+**/.pgpass*
+**/pgpass*
+deploy/postgres/
 
 # Local assistant state, including nested git worktrees (full source copies).
 .claude/

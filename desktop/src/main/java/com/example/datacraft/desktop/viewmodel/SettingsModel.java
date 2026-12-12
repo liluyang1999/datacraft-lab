@@ -2,12 +2,11 @@ package com.example.datacraft.desktop.viewmodel;
 
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.app.Preferences;
-import com.example.datacraft.desktop.service.ActivityLog;
 import com.example.datacraft.desktop.service.ProfileService;
 import com.example.datacraft.desktop.service.ProfileService.TestResult;
 import com.example.datacraft.desktop.service.Session;
+import com.example.datacraft.desktop.store.LocalCache;
 import com.example.datacraft.desktop.store.Profile;
-import com.example.datacraft.desktop.store.RecentRunRepository;
 import com.example.datacraft.desktop.util.Formats;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -42,8 +41,7 @@ public final class SettingsModel {
 
   private final ProfileService service;
   private final Preferences preferences;
-  private final ActivityLog activity;
-  private final RecentRunRepository recentRuns;
+  private final LocalCache cache;
   private final AppPaths paths;
   private final String vaultDescription;
   private final Executor ui;
@@ -66,7 +64,11 @@ public final class SettingsModel {
   private final BooleanProperty reducedMotion;
   private final ObjectProperty<Preferences.Refresh> refresh;
   private final IntegerProperty runTimeout;
-  private final StringProperty dataSize = new SimpleStringProperty("");
+  private final StringProperty dataSize = new SimpleStringProperty("—");
+  private final StringProperty cacheSummary = new SimpleStringProperty("—");
+  private final BooleanProperty clearing = new SimpleBooleanProperty();
+  private CompletableFuture<Void> pendingClear;
+  private long dataGeneration;
 
   /** A new connection is being typed in: reloading the list must not replace the form. */
   private boolean creating;
@@ -83,15 +85,13 @@ public final class SettingsModel {
       ProfileService service,
       Session session,
       Preferences preferences,
-      ActivityLog activity,
-      RecentRunRepository recentRuns,
+      LocalCache cache,
       AppPaths paths,
       String vaultDescription,
       Executor ui) {
     this.service = service;
     this.preferences = preferences;
-    this.activity = activity;
-    this.recentRuns = recentRuns;
+    this.cache = cache;
     this.paths = paths;
     this.vaultDescription = vaultDescription;
     this.ui = ui;
@@ -154,7 +154,7 @@ public final class SettingsModel {
                             .ifPresentOrElse(this::edit, this::newProfile);
                       }
                     }));
-    updateDataSize();
+    refreshLocalData();
   }
 
   /** Fills the form with a profile; its secrets are opened in the background. */
@@ -373,21 +373,53 @@ public final class SettingsModel {
 
   /** Deletes the cached runs and the activity record; settings and profiles stay. */
   public CompletableFuture<Void> clearCache() {
-    return recentRuns
-        .clear()
-        .thenCompose(ignored -> activity.clear())
-        .thenRun(() -> ui.execute(this::updateDataSize));
+    if (pendingClear != null) {
+      return pendingClear;
+    }
+    var request = cache.clear();
+    pendingClear = request;
+    clearing.set(true);
+    request.whenCompleteAsync(
+        (ignored, failure) -> {
+          pendingClear = null;
+          clearing.set(false);
+          refreshLocalData();
+        },
+        ui);
+    return request;
   }
 
-  public void updateDataSize() {
+  public void refreshLocalData() {
+    long generation = ++dataGeneration;
+    cache
+        .counts()
+        .whenCompleteAsync(
+            (counts, failure) -> {
+              if (generation == dataGeneration) {
+                cacheSummary.set(
+                    failure == null
+                        ? "运行 "
+                            + Formats.compactCount(counts.runs())
+                            + "  ·  活动 "
+                            + Formats.compactCount(counts.activity())
+                        : "暂不可用");
+              }
+            },
+            ui);
     CompletableFuture.supplyAsync(() -> size(paths.home()), Thread::startVirtualThread)
-        .thenAccept(bytes -> ui.execute(() -> dataSize.set(Formats.bytes(bytes))));
+        .whenCompleteAsync(
+            (bytes, failure) -> {
+              if (generation == dataGeneration) {
+                dataSize.set(failure == null && bytes >= 0 ? Formats.bytes(bytes) : "—");
+              }
+            },
+            ui);
   }
 
   private static long size(Path directory) {
     try (Stream<Path> files = Files.walk(directory)) {
       return files
-          .filter(Files::isRegularFile)
+          .filter(file -> Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
           .mapToLong(
               file -> {
                 try {
@@ -398,7 +430,7 @@ public final class SettingsModel {
               })
           .sum();
     } catch (IOException | UncheckedIOException unreadable) {
-      return 0;
+      return -1;
     }
   }
 
@@ -480,6 +512,14 @@ public final class SettingsModel {
 
   public ReadOnlyStringProperty dataSize() {
     return dataSize;
+  }
+
+  public ReadOnlyStringProperty cacheSummary() {
+    return cacheSummary;
+  }
+
+  public ReadOnlyBooleanProperty clearing() {
+    return clearing;
   }
 
   public Path dataLocation() {

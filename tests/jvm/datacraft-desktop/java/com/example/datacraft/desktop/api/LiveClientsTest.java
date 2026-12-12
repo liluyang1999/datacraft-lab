@@ -49,7 +49,7 @@ class LiveClientsTest {
                     200,
                     "{\"status\":\"UP\",\"service\":\"datacraft-api\",\"version\":\"2.3.4\","
                         + "\"startedAt\":\"2026-11-20T07:00:00Z\",\"uptimeMillis\":10800000,"
-                        + "\"jobs\":7,\"maxConcurrentRuns\":4,\"runs\":{\"active\":2,\"started\":9,"
+                        + "\"jobs\":7,\"maxConcurrentRuns\":4,\"runs\":{\"active\":2,\"started\":8,"
                         + "\"succeeded\":5,\"failed\":1,\"rejected\":3},\"activeRuns\":["
                         + "{\"job\":\"csv-profile\",\"startedAt\":\"2026-11-20T09:59:50Z\","
                         + "\"elapsedMillis\":10000},{\"job\":\"\",\"elapsedMillis\":1},"
@@ -65,7 +65,7 @@ class LiveClientsTest {
     assertEquals(7, status.jobs());
     assertEquals(4, status.maxConcurrentRuns());
     assertEquals(
-        List.of(9L, 5L, 1L, 3L),
+        List.of(8L, 5L, 1L, 3L),
         List.of(status.started(), status.succeeded(), status.failed(), status.rejected()));
     // A run without a job name is dropped; a negative elapsed time becomes zero.
     assertEquals(2, status.active().size());
@@ -78,6 +78,31 @@ class LiveClientsTest {
         org.junit.jupiter.api.Assertions.assertThrows(
             CompletionException.class, () -> anonymous.status().join());
     assertEquals(ApiError.UNAUTHORIZED, ApiException.of(refused).orElseThrow().error());
+  }
+
+  @Test
+  void impossibleEngineTotalsAreProtocolErrorsEvenAtLongLimits() {
+    EngineClient engine = new EngineClient(transport, server.uri(), Optional.of(TOKEN));
+    String body =
+        """
+        {"startedAt":"2026-11-20T07:00:00Z","uptimeMillis":1,"jobs":1,"maxConcurrentRuns":1,
+         "runs":{"active":0,"started":1,"succeeded":1,"failed":0,"rejected":0},"activeRuns":[]}
+        """;
+    for (String invalid :
+        List.of(
+            body.replace("\"active\":0", "\"active\":1"),
+            body.replace("\"started\":1", "\"started\":0"),
+            body.replace("\"failed\":0", "\"failed\":9223372036854775807"),
+            body.replace("[]", "[{\"job\":\"echo\"}]"),
+            body.replace("\"active\":0", "\"active\":2")
+                .replace("\"started\":1", "\"started\":3")
+                .replace("[]", "[{\"job\":\"echo\"},{\"job\":\"noop\"}]"))) {
+      server.on("GET /status", 200, invalid);
+      CompletionException failure =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              CompletionException.class, () -> engine.status().join());
+      assertEquals(ApiError.PROTOCOL, ApiException.of(failure).orElseThrow().error());
+    }
   }
 
   @Test

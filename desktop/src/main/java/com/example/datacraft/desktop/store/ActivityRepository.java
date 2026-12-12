@@ -39,6 +39,10 @@ public final class ActivityRepository {
   }
 
   public CompletableFuture<Void> add(Entry entry) {
+    return add(entry, () -> {});
+  }
+
+  public CompletableFuture<Void> add(Entry entry, Runnable committed) {
     return store.transaction(
         connection -> {
           try (PreparedStatement statement =
@@ -58,7 +62,8 @@ public final class ActivityRepository {
             trim.executeUpdate();
           }
           return null;
-        });
+        },
+        committed);
   }
 
   /** The newest entries, newest first. */
@@ -87,12 +92,10 @@ public final class ActivityRepository {
   }
 
   public CompletableFuture<Void> clear() {
-    return store.transaction(
-        connection -> {
-          try (PreparedStatement statement = connection.prepareStatement("DELETE FROM activity")) {
-            statement.executeUpdate();
-          }
-          return null;
-        });
+    return store.cache().clearActivity();
+  }
+
+  public void onCleared(Runnable listener) {
+    store.cache().onActivityCleared(listener);
   }
 }

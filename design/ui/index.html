@@ -41,6 +41,16 @@
         <pre id="detail-content" tabindex="0"></pre>
     </form>
 </dialog>
+<dialog id="cache-confirm" aria-labelledby="cache-title" aria-describedby="cache-description">
+    <form method="dialog">
+        <h2 id="cache-title">清除缓存</h2>
+        <p id="cache-description">仅清除样例中的最近运行与活动记录。连接、预设与设置保留。</p>
+        <div class="cache-actions">
+            <button class="quiet-button" value="cancel" autofocus>取消</button>
+            <button class="quiet-button danger" value="clear">清除</button>
+        </div>
+    </form>
+</dialog>
 <script src="prototype.js"></script>
 </body>
 </html>

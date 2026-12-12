@@ -609,6 +609,15 @@ class DocsConsistencyTests(unittest.TestCase):
                 rows = re.findall(r"^\| `(datacraft-[a-z]+)` \| (\d+) \| (\d+) \|", read(name), re.MULTILINE)
                 self.assertEqual(expected, {module: (first, second) for module, first, second in rows})
 
+    def test_native_desktop_floors_match_the_release_and_design_guides(self):
+        script = read("cicd/build/check_test_counts.py")
+        linux, windows = re.findall(r'^DESKTOP(?:_WINDOWS)?_FLOORS = \{"datacraft-desktop": (\d+)\}$',
+                                    script, re.MULTILINE)
+        for guide in ("docs/guides/development.md", "design/build-and-quality.md"):
+            with self.subTest(guide=guide):
+                self.assertIn(f"{linux} on Linux and {windows} on Windows", read(guide))
+        self.assertIn(f"Linux 至少 {linux} 项，Windows 至少 {windows} 项", read("docs/desktop/testing.md"))
+
     def test_dags_job_constraints_follow_its_python(self):
         job = "\n".join(workflow_job(read(CI_WORKFLOW), "airflow"))
         self.assertTrue(job, f"{CI_WORKFLOW} has no airflow job")

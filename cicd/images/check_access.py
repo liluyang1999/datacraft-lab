@@ -5,20 +5,23 @@
   --api URL      the engine API: /health answers without a token (200); /jobs is refused without
                  the token and with another token (401), and listed with the token (200)
   --monitor      probe the desktop's filtered Airflow lists and authenticated engine snapshot
+  --snapshot     emit one validated aggregate from /status on stdout for an explicit import
 
 The credentials are AIRFLOW_ADMIN_USERNAME, AIRFLOW_ADMIN_PASSWORD and DATACRAFT_API_TOKEN. They come
 from --env-file (KEY=value lines, as deployment_env.py writes them) or, without it, from the
 environment, which is how the check runs inside a container that received the stack's .env.
 Nothing this script prints holds a credential.
 
-Usage: python3 -B cicd/images/check_access.py [--env-file FILE] [--airflow URL] [--api URL] [--monitor]
+Usage: python3 -B cicd/images/check_access.py [--env-file FILE] [--airflow URL] [--api URL] [--monitor | --snapshot]
 Exit status: 0 when every check holds; 1 with one line per check that does not; 2 when nothing was
 asked for, the env file cannot be read or a credential the checks need is missing.
 """
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -72,18 +75,40 @@ def answer(url, token=None, body=None):
     return request_json(url, token, body)[0]
 
 
+def engine_snapshot(api, values):
+    """Keep only aggregate fields from a single authenticated engine observation."""
+    observed = datetime.now(timezone.utc).isoformat()
+    status, snapshot = request_json(api + "/status", token=values["DATACRAFT_API_TOKEN"], read=True)
+    runs, active = snapshot.get("runs"), snapshot.get("activeRuns")
+    started = snapshot.get("startedAt")
+    counters = ("started", "succeeded", "failed", "active", "rejected")
+    if (status != 200 or not isinstance(runs, dict) or not isinstance(active, list)
+            or not all(type(runs.get(key)) is int and 0 <= runs[key] < 2**63 for key in counters)
+            or not all(type(snapshot.get(key)) is int and 0 <= snapshot[key] < 2**31
+                       for key in ("jobs", "maxConcurrentRuns"))
+            or snapshot["maxConcurrentRuns"] == 0 or len(active) > snapshot["maxConcurrentRuns"]
+            or len(active) != runs["active"] or runs["started"] != len(active) + runs["succeeded"] + runs["failed"]
+            or not isinstance(started, str)
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z", started)):
+        return None, f"engine /status returned an incomplete or inconsistent snapshot (HTTP {status})"
+    try:
+        datetime.fromisoformat(started.replace("Z", "+00:00"))
+    except ValueError:
+        return None, "engine /status returned an invalid start time"
+    return {
+        "observedAt": observed, "startedAt": started, "jobs": snapshot["jobs"],
+        "maxConcurrentRuns": snapshot["maxConcurrentRuns"], **{key: runs[key] for key in counters},
+    }, None
+
+
 def monitor_failures(airflow, api, values):
     """Use the desktop's exact queries, including the repeated task state filter."""
     failures = []
     if answer(api + "/status") != 401:
         failures.append("engine /status did not reject anonymous access")
-    status, snapshot = request_json(api + "/status", token=values["DATACRAFT_API_TOKEN"], read=True)
-    runs, active = snapshot.get("runs"), snapshot.get("activeRuns")
-    if (status != 200 or not isinstance(runs, dict) or not isinstance(active, list)
-            or not all(type(runs.get(key)) is int and runs[key] >= 0
-                       for key in ("started", "succeeded", "failed", "active"))
-            or len(active) != runs["active"] or runs["started"] != len(active) + runs["succeeded"] + runs["failed"]):
-        failures.append(f"engine /status returned an incomplete or inconsistent snapshot (HTTP {status})")
+    _, failure = engine_snapshot(api, values)
+    if failure:
+        failures.append(failure)
     status, login = request_json(airflow + "/auth/token", read=True, body={
         "username": values["AIRFLOW_ADMIN_USERNAME"], "password": values["AIRFLOW_ADMIN_PASSWORD"]})
     token = login.get("access_token")
@@ -132,7 +157,10 @@ def main(argv=None):
     parser.add_argument("--airflow", metavar="URL", help="base URL of the Airflow API server")
     parser.add_argument("--api", metavar="URL", help="base URL of the engine API")
     parser.add_argument("--monitor", action="store_true", help="also verify the desktop monitor routes")
+    parser.add_argument("--snapshot", action="store_true", help="emit only the engine aggregate JSON on stdout")
     args = parser.parse_args(argv)
+    if args.snapshot and (not args.api or args.airflow or args.monitor):
+        parser.error("--snapshot requires --api alone")
     if args.monitor and not (args.airflow and args.api):
         parser.error("--monitor requires --airflow and --api")
     checks = [(args.airflow, airflow_failures, ("AIRFLOW_ADMIN_USERNAME", "AIRFLOW_ADMIN_PASSWORD")),
@@ -149,6 +177,13 @@ def main(argv=None):
     if missing:
         print(f"no value for {', '.join(missing)}", file=sys.stderr)
         return 2
+    if args.snapshot:
+        record, failure = engine_snapshot(args.api.rstrip("/"), values)
+        if failure:
+            print(failure, file=sys.stderr)
+            return 1
+        print(json.dumps(record, separators=(",", ":")))
+        return 0
     failures = [failure for url, check, _ in checks for failure in check(url, values)]
     if args.monitor and not failures:
         failures.extend(monitor_failures(args.airflow.rstrip("/"), args.api.rstrip("/"), values))

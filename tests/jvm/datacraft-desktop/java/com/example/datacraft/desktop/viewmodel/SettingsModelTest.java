@@ -52,8 +52,7 @@ class SettingsModelTest {
             context.profiles(),
             context.session(),
             context.preferences(),
-            context.activity(),
-            context.recentRuns(),
+            context.store().cache(),
             context.paths(),
             "test",
             ui);

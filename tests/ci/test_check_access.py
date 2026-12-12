@@ -40,8 +40,13 @@ def handler(faults):
                 if presented != f"Bearer {TOKEN}" and "open status" not in faults:
                     self.reply(401)
                 else:
-                    self.reply(200, {"activeRuns": [], "runs": {"active": 0, "started": 2,
-                                                                 "succeeded": 1, "failed": 0 if "skew" in faults else 1}})
+                    self.reply(200, {
+                        "startedAt": "2026-10-28T23:59:59.123456789Z", "service": "private",
+                        "jobs": 2, "maxConcurrentRuns": 0 if "zero capacity" in faults else 4,
+                        "activeRuns": [{"job": "private-job"}],
+                        "runs": {"active": 1, "started": 3, "succeeded": 1, "failed": 0 if "skew" in faults else 1,
+                                 "rejected": True if "boolean" in faults else 2**63 if "overflow" in faults else 0},
+                    })
             elif self.path.startswith("/api/v2/") and presented == "Bearer session":
                 if self.path == "/api/v2/pools?limit=50&order_by=name":
                     self.reply(200, {"pools": None if "bad pools" in faults else []})
@@ -147,6 +152,7 @@ class CheckAccessTests(unittest.TestCase):
 
     def test_monitor_checks_the_filtered_lists_and_one_consistent_protected_snapshot(self):
         for fault, reason in (("", ""), ("bad pools", "pools"), ("bad filter", "taskInstances"),
+                              ("zero capacity", "/status"), ("boolean", "/status"), ("overflow", "/status"),
                               ("open status", "/status"), ("skew", "/status"), ("no session", "access token")):
             with self.subTest(fault=fault), stack(fault) as url:
                 result = run_check("--monitor", "--env-file", str(self.env_file), "--airflow", url, "--api", url)
@@ -154,6 +160,24 @@ class CheckAccessTests(unittest.TestCase):
                 self.assertIn(reason, result.stderr)
                 self.assertNotIn("Bearer session", result.stdout + result.stderr)
                 self.assert_no_credential(result)
+
+    def test_snapshot_is_one_allowlisted_record_and_invalid_data_produces_no_output(self):
+        for fault in ("", "skew", "boolean", "overflow", "zero capacity"):
+            with self.subTest(fault=fault), stack(fault) as url:
+                result = run_check("--snapshot", "--env-file", str(self.env_file), "--api", url)
+                self.assertEqual(1 if fault else 0, result.returncode, result.stderr)
+                if fault:
+                    self.assertEqual("", result.stdout)
+                    continue
+                self.assertEqual(1, len(result.stdout.splitlines()))
+                record = json.loads(result.stdout)
+                self.assertTrue(record.pop("observedAt").endswith("+00:00"))
+                self.assertEqual({
+                    "startedAt": "2026-10-28T23:59:59.123456789Z", "jobs": 2, "maxConcurrentRuns": 4,
+                    "active": 1, "started": 3, "succeeded": 1, "failed": 1, "rejected": 0,
+                }, record)
+                for private in (USER, PASSWORD, TOKEN, "private"):
+                    self.assertNotIn(private, result.stdout + result.stderr)
 
     def test_a_stack_that_answers_only_its_credentials_passes(self):
         with stack() as url:

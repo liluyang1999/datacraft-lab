@@ -269,6 +269,15 @@ Steps, sizing, upgrades, backup and restore are in the deployment guide
 ([docs/guides/deployment.md](../docs/guides/deployment.md), Chinese); the reasons behind the
 topology and the cloud platform choice are decisions 5 to 7 in [decisions.md](decisions.md).
 
+### Optional engine snapshots
+
+The HTTP engine owns the live counters. An operator may pipe a single validated observation
+from `cicd/images/check_access.py --snapshot` to a separate PostgreSQL 18 `datacraft` database.
+The database accepts newer observations per source in one conditional upsert. It stores typed
+aggregates only. A failed export leaves the last accepted row intact. There is no polling service,
+automatic upload or startup dependency. Airflow owns its metadata database and the desktop owns
+its SQLite cache. See the [migration and service profiles](../docs/guides/postgresql.md).
+
 ## Package convention
 
 All JVM code uses base package `com.example.datacraft` plus the module name (`.common`, `.config`,

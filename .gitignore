@@ -37,6 +37,11 @@
 # Copies of it, such as .env.bak or .env.2026-10-07, hold the same secrets.
 **/.env.*
 !**/.env.example
+.pg_service.conf*
+pg_service.conf*
+!deploy/postgres/pg_service.conf.example
+.pgpass*
+pgpass*
 
 ### Python (Airflow DAG tooling and tests) ###
 .venv/

@@ -1,0 +1,16 @@
+# Use a private copy outside the repository. Supply the role and password via libpq.
+[datacraft-local]
+host=127.0.0.1
+port=5432
+dbname=datacraft
+connect_timeout=5
+application_name=datacraft-snapshot
+
+[datacraft-cloud]
+host=postgres.example.invalid
+port=5432
+dbname=datacraft
+connect_timeout=5
+application_name=datacraft-snapshot
+sslmode=verify-full
+sslrootcert=/replace/with/provider-ca.pem

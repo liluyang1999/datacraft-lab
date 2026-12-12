@@ -138,6 +138,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(script.index("dropdb"), script.index("-Pe2e clean test"))
         self.assertIn("unset DATACRAFT_E2E_DATA_DIR", script)
 
+    def test_compose_imports_the_api_run_after_the_desktop_has_exercised_it(self):
+        # The scheduled DAG invokes the CLI. Only the desktop exercises the HTTP run counters.
+        script = without_comments((CICD / "images/smoke-compose.sh").read_text(encoding="utf-8"))
+        self.assertEqual(2, script.count("snapshot_sql < deploy/postgres/V001__engine_snapshots.sql"))
+        self.assertLess(script.index("postgres_contract.sql"), script.index("check_access.py --snapshot"))
+        self.assertLess(script.index("--project desktop-compose"), script.index("check_access.py --snapshot"))
+        self.assertIn("snapshot_sql -v source=compose -f /tmp/record.sql", script)
+        self.assertIn("WHERE succeeded > 0", script)
+
     def test_windows_jobs_set_up_python_before_any_wrapped_command(self):
         # Windows nonblocking pipe descriptors require Python 3.12+. Use the same explicit
         # Python 3.13 line as the other CI jobs, rather than the hosted runner's default PATH.

@@ -55,6 +55,7 @@ public final class LocalStore implements AutoCloseable {
   private final Path file;
   private final ExecutorService thread;
   private final Connection connection;
+  private final LocalCache cache = new LocalCache(this);
 
   private LocalStore(Path file, ExecutorService thread, Connection connection) {
     this.file = file;
@@ -149,16 +150,21 @@ public final class LocalStore implements AutoCloseable {
 
   /** Runs work in one transaction on the store's thread. */
   public <T> CompletableFuture<T> transaction(Work<T> work) {
+    return transaction(work, () -> {});
+  }
+
+  /** Notify on the same queue after commit and cleanup, before the next mutation can start. */
+  <T> CompletableFuture<T> transaction(Work<T> work, Runnable committed) {
     return submit(
         connection -> {
           connection.setAutoCommit(false);
           Throwable failure = null;
           boolean settled = false;
+          T result;
           try {
-            T result = work.run(connection);
+            result = work.run(connection);
             connection.commit();
             settled = true;
-            return result;
           } catch (SQLException | RuntimeException | Error exception) {
             // Restoring auto-commit commits an unfinished transaction. Roll back errors too,
             // while preserving the original failure if the connection cannot roll back.
@@ -191,7 +197,13 @@ public final class LocalStore implements AutoCloseable {
               failure.addSuppressed(cleanupFailure);
             }
           }
+          committed.run();
+          return result;
         });
+  }
+
+  public LocalCache cache() {
+    return cache;
   }
 
   public Path file() {

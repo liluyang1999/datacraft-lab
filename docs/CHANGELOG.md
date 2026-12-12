@@ -9,8 +9,18 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ## [Unreleased]
 
+### Added
+
+- An opt-in [PostgreSQL snapshot service](guides/postgresql.md) stores the latest engine counters
+  per source. The desktop keeps its local SQLite store and requires no database connection.
+- Settings displays local run and activity counts with a keyboard-accessible refresh action.
+  The directory preview reveals the full path on focus or hover.
+
 ### Fixed
 
+- Clearing the local cache commits both tables together, preserves both on rollback and refreshes
+  open views only after commit. Concurrent requests share one operation. The monitor rejects
+  inconsistent engine totals and active counts above capacity.
 - Engine activity and counters now describe one instant. Desktop alerts follow the same health
   sample as the badges, warn on partial data and stay paused during minimised profile switches.
 - Monitor cards keep large counts compact. Keyboard-accessible details expose exact figures,

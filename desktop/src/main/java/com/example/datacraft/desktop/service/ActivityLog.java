@@ -18,7 +18,6 @@ public final class ActivityLog {
   private final ActivityRepository repository;
   private final Clock clock;
   private final List<Consumer<Entry>> listeners = new CopyOnWriteArrayList<>();
-  private final List<Runnable> clearListeners = new CopyOnWriteArrayList<>();
 
   public ActivityLog(ActivityRepository repository, Clock clock) {
     this.repository = repository;
@@ -32,8 +31,7 @@ public final class ActivityLog {
   public synchronized void record(Level level, Source source, String text, String detail) {
     Entry entry = new Entry(clock.instant(), level, source, text, detail == null ? "" : detail);
     repository
-        .add(entry)
-        .thenRun(() -> listeners.forEach(listener -> listener.accept(entry)))
+        .add(entry, () -> publish(entry))
         .exceptionally(
             failure -> {
               LOG.log(System.Logger.Level.WARNING, "An activity entry was not stored", failure);
@@ -41,12 +39,22 @@ public final class ActivityLog {
             });
   }
 
+  private void publish(Entry entry) {
+    for (var listener : listeners) {
+      try {
+        listener.accept(entry);
+      } catch (RuntimeException failure) {
+        LOG.log(System.Logger.Level.WARNING, "Activity listener failed after commit", failure);
+      }
+    }
+  }
+
   public CompletableFuture<List<Entry>> recent(int limit) {
     return repository.list(limit);
   }
 
   public synchronized CompletableFuture<Void> clear() {
-    return repository.clear().thenRun(() -> clearListeners.forEach(Runnable::run));
+    return repository.clear();
   }
 
   /**
@@ -57,6 +65,6 @@ public final class ActivityLog {
   }
 
   public void onCleared(Runnable listener) {
-    clearListeners.add(listener);
+    repository.onCleared(listener);
   }
 }

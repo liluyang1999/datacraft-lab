@@ -62,6 +62,8 @@ class DockerignoreTests(unittest.TestCase):
     def test_local_state_is_excluded(self):
         cli = "modules/interfaces/datacraft-cli"
         for path in ("backups/airflow-20260925T000000Z.dump", ".env", f"{cli}/.env",
+                     "deploy/postgres/record.sql", ".pgpass", "pgpass.conf", f"{cli}/.pg_service.conf",
+                     "pg_service.conf", "cfg/pg_service.conf.bak", "cfg/.pg_service.conf.private",
                      "deploy/compose/.env", "deploy/compose/.env.bak", ".env.2026-10-07",
                      f"{cli}/.env.local", f"{cli}/build.log", f"{cli}/datacraft-cli.iml",
                      "warehouse/t/part-0.parquet", "spark-warehouse/x",
@@ -79,7 +81,8 @@ class DockerignoreTests(unittest.TestCase):
 
     def test_git_ignores_env_file_copies_but_tracks_the_template(self):
         paths = ["deploy/compose/.env", "deploy/compose/.env.bak", ".env.2026-10-07",
-                 "deploy/compose/.env.example"]
+                 "pgpass.conf", ".pgpass", "cfg/pg_service.conf.bak", "cfg/.pg_service.conf.private",
+                 "deploy/compose/.env.example", "deploy/postgres/pg_service.conf.example"]
         try:
             # NUL-separated bytes: text mode on Windows would append a carriage return.
             result = subprocess.run(["git", "check-ignore", "--no-index", "-z", "--stdin"],
@@ -89,7 +92,7 @@ class DockerignoreTests(unittest.TestCase):
             self.skipTest("git is not available")
         self.assertIn(result.returncode, (0, 1), result.stderr.decode(errors="replace"))
         ignored = [name for name in result.stdout.decode().split("\0") if name]
-        self.assertEqual(paths[:3], ignored)
+        self.assertEqual(paths[:-2], ignored)
 
     def test_every_path_a_dockerfile_copies_is_in_the_build_context(self):
         # A moved module or a newly ignored directory would otherwise fail only inside `docker build`.

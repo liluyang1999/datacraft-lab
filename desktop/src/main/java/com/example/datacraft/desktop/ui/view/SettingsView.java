@@ -370,7 +370,16 @@ public final class SettingsView implements View {
   }
 
   private Node localData(Dialogs dialogs, Toasts toasts, Consumer<java.nio.file.Path> openFolder) {
-    TextField location = new TextField(model.dataLocation().toString());
+    String path = model.dataLocation().toString();
+    TextField location = new TextField();
+    location.setAccessibleText(path);
+    location.setTooltip(new javafx.scene.control.Tooltip(path));
+    var name = model.dataLocation().getFileName();
+    String folder = Formats.preview(name == null ? path : name.toString(), 32);
+    location.setText(folder);
+    location
+        .focusedProperty()
+        .addListener((obs, was, focused) -> location.setText(focused ? path : folder));
     location.setEditable(false);
     location.getStyleClass().add("latin");
     Button open =
@@ -378,6 +387,11 @@ public final class SettingsView implements View {
             Icons.of(Glyph.FOLDER), "打开文件夹", () -> openFolder.accept(model.dataLocation()));
     Label size = Controls.label("", "figure-small", "latin");
     size.textProperty().bind(model.dataSize());
+    Label counts = Controls.label("", "secondary");
+    counts.textProperty().bind(model.cacheSummary());
+    Button refresh =
+        Controls.iconButton(Icons.of(Glyph.REFRESH, 16), "刷新本机数据", model::refreshLocalData);
+    refresh.disableProperty().bind(model.clearing());
     Button clear =
         Controls.button(
             "清除缓存",
@@ -385,18 +399,28 @@ public final class SettingsView implements View {
               if (dialogs.confirm("清除缓存", "删除本机缓存的最近运行与活动记录？连接配置、预设与设置保留。", "清除")) {
                 model
                     .clearCache()
-                    .thenRun(
-                        () -> javafx.application.Platform.runLater(() -> toasts.success("已清除缓存")));
+                    .whenComplete(
+                        (ignored, failure) ->
+                            javafx.application.Platform.runLater(
+                                () -> {
+                                  if (failure == null) {
+                                    toasts.success("已清除缓存");
+                                  } else {
+                                    toasts.failure("清除失败，请重试");
+                                  }
+                                }));
               }
             },
             "danger");
     clear.setGraphic(Icons.of(Glyph.TRASH, 16));
+    clear.disableProperty().bind(model.clearing());
     GridPane grid = settingsGrid();
     HBox locationRow =
         Controls.row(8, location, open, Controls.info("这里只保存设置、连接配置、参数预设与缓存，不保存任何业务数据。"));
     HBox.setHgrow(location, Priority.ALWAYS);
     grid.addRow(0, Controls.labelFor("位置", location, "field-label"), locationRow);
-    grid.addRow(1, fieldLabel("占用"), Controls.row(12, size, clear));
+    grid.addRow(1, fieldLabel("占用"), Controls.row(8, size, refresh));
+    grid.addRow(2, fieldLabel("缓存"), Controls.row(12, counts, clear));
     return new VBox(16, OverviewView.heading(Glyph.DATABASE, "本机数据"), grid);
   }
 

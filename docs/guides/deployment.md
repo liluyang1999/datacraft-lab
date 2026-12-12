@@ -7,6 +7,9 @@
 [design/data-contracts.md](../../design/data-contracts.md)，架构见
 [design/architecture.md](../../design/architecture.md)，历次改动见 [CHANGELOG](../CHANGELOG.md)。
 
+监控汇总可以按需接入[独立的 PostgreSQL 服务](postgresql.md)。下文的 `POSTGRES_DB` 只管理
+Airflow 元数据。备份、还原这套元数据不会覆盖独立的 `datacraft` 库。
+
 ## 1. 起步方案
 
 **按主机数量选择部署方式：**只有一台主机，用 Docker Compose（第 2 至 5 节）；有两台或更多主机，用

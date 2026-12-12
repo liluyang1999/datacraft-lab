@@ -789,6 +789,48 @@ class MainWindowTest {
       go(destination);
       settle();
       snapshot(scene(), destination.id() + "-compact-light");
+      if (destination == Destination.SETTINGS) {
+        onFx(
+            () -> {
+              var page =
+                  find(root, javafx.scene.control.ScrollPane.class).stream()
+                      .filter(
+                          scroll -> scroll.getContent().getStyleClass().contains("view-content"))
+                      .filter(FxTesting::visible)
+                      .findFirst()
+                      .orElseThrow();
+              page.setVvalue(page.getVmax());
+            });
+        settle();
+        waitUntil(
+            "cache counts visible",
+            () ->
+                find(root, Label.class).stream()
+                    .anyMatch(
+                        label ->
+                            FxTesting.visible(label)
+                                && label.getText() != null
+                                && label.getText().startsWith("运行 ")
+                                && label.getText().contains("活动 ")));
+        onFx(
+            () -> {
+              var actions =
+                  find(root, Button.class).stream()
+                      .filter(FxTesting::visible)
+                      .filter(
+                          button ->
+                              "清除缓存".equals(button.getText())
+                                  || "刷新本机数据".equals(button.getAccessibleText()))
+                      .toList();
+              assertEquals(2, actions.size());
+              for (Button action : actions) {
+                var bounds = action.localToScene(action.getBoundsInLocal());
+                assertTrue(bounds.getMinY() >= 0 && bounds.getMaxY() <= compactScene.getHeight());
+                assertTrue(action.getWidth() + 1 >= action.prefWidth(-1));
+              }
+            });
+        snapshot(scene(), "settings-cache-compact-light");
+      }
       onFx(
           () -> {
             for (Label label : find(root, Label.class)) {
