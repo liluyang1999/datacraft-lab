@@ -147,6 +147,8 @@ def refused(setup, work, step, extra=()):
 
 def check_shortcut(layout, program):
     """Inspect the link as Windows sees it, rather than checking only for a .lnk file."""
+    if sys.platform != "win32":
+        raise Failed("Windows shortcut inspection requires Windows")
     script = r"""
 $ErrorActionPreference = 'Stop'
 $shortcut = $env:DATACRAFT_TEST_SHORTCUT
