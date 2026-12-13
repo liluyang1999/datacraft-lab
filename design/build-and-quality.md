@@ -407,8 +407,12 @@ laptop experiments without `spark-submit`. CI checks the shaded jar in the `buil
   `distributionSha256Sum`; a mismatch stops with "Failed to validate Maven distribution SHA-256".
   The pinned value was computed from a download whose SHA-512 matched the one published on both
   Maven Central and downloads.apache.org.
-- The wrapper gate fetches one HTTPS ZIP from the pinned Central URL with bounded transport
-  retries. It checks the SHA-256 independently before serving just that file over loopback to
+- The wrapper gate caches the original ZIP on hosted CI with
+  [actions/cache v6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0) keyed on the
+  Wrapper properties. On a miss it fetches the pinned HTTPS Central URL with bounded transport
+  retries. Only a confirmed HTTP 429 after those retries permits the same ZIP from the
+  [Apache archive](https://archive.apache.org/dist/maven/maven-3/). Every source, including
+  a cache hit, must pass the pinned SHA-256 before serving just that file over loopback to
   two unmodified Wrapper runs with separate empty homes. A wrong pin must fail on the Wrapper
   diagnostic. The correct pin must launch the expected Maven version. The ordinary build
   continues to use the repository URL and the normal Maven cache.

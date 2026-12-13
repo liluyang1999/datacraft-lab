@@ -125,6 +125,16 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(wrapper, commands[0].split())
                 self.assertIn("verify", commands[0].split())
 
+    def test_backend_caches_only_the_distribution_and_always_runs_the_gate(self):
+        workflow = without_comments((WORKFLOWS / "test.yml").read_text(encoding="utf-8"))
+        backend = workflow.split("  backend:\n")[1].split("  airflow:\n")[0]
+        probe = backend.split("run: bash cicd/build/check-maven-wrapper.sh")[0]
+        self.assertIn("uses: actions/cache@", probe)
+        self.assertIn("path: ${{ runner.temp }}/datacraft-wrapper/distribution.zip", probe)
+        self.assertIn("hashFiles('.mvn/wrapper/maven-wrapper.properties')", probe)
+        self.assertIn('DATACRAFT_CI_CACHE_WRAPPER: "true"', probe)
+        self.assertNotIn("if:", probe.split("uses: actions/cache@")[1])
+
     def test_backend_and_image_builder_share_a_separate_maven_key(self):
         tests = without_comments((WORKFLOWS / "test.yml").read_text(encoding="utf-8"))
         build = without_comments((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))

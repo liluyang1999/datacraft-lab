@@ -45,7 +45,16 @@ jobs:
             modules/**/pom.xml
             .mvn/**
 
+      # Cache only the ZIP. Both probes still download it to independent empty Wrapper homes.
+      - name: Cache the original Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/datacraft-wrapper/distribution.zip
+          key: wrapper-zip-v1-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Maven Wrapper verifies the Maven distribution
+        env:
+          DATACRAFT_CI_CACHE_WRAPPER: "true"
         run: bash cicd/build/check-maven-wrapper.sh
 
       # Full gate: Spotless format check, Checkstyle, Enforcer, unit tests, shaded package.

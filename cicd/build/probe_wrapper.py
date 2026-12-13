@@ -1,4 +1,4 @@
-"""Verify one pinned Central ZIP, then exercise the real Wrapper on two empty homes."""
+"""Verify a pinned distribution ZIP, then exercise the real Wrapper on two empty homes."""
 
 from hashlib import file_digest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 PROPERTIES = Path(".mvn/wrapper/maven-wrapper.properties")
 REJECTION = "Failed to validate Maven distribution SHA-256"
 WRONG_PIN = "0" * 64
+MAX_BYTES = 33554432
 
 
 def property_value(contents: str, key: str) -> str:
@@ -23,20 +24,40 @@ def property_value(contents: str, key: str) -> str:
     return values[0]
 
 
-def fetch(url: str, pin: str, archive: Path) -> None:
-    # Use a regular file for stdout so curl can discard a partial transfer before retrying.
-    with archive.open("wb") as target:
-        result = subprocess.run(
-            ["curl", "--disable", "--fail", "--show-error", "--silent", "--proto", "=https",
-             "--connect-timeout", "10", "--max-time", "90", "--max-filesize", "33554432",
-             "--retry", "2", "--retry-max-time", "120", "--retry-delay", "5", url],
-            stdout=target, timeout=220, check=False,
-        )
-    if result.returncode:
-        raise SystemExit(f"distribution download failed (curl exit {result.returncode})")
+def download(url: str, archive: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["curl", "--disable", "--fail", "--show-error", "--silent", "--proto", "=https",
+         "--connect-timeout", "10", "--max-time", "90", "--max-filesize", str(MAX_BYTES),
+         "--retry", "2", "--retry-max-time", "120", "--retry-delay", "5",
+         "--output", str(archive), "--write-out", "%{http_code}", url],
+        stdout=subprocess.PIPE, text=True, timeout=220, check=False,
+    )
+
+
+def fetch(url: str, version: str, pin: str, archive: Path) -> None:
+    cached = None
+    if os.environ.get("DATACRAFT_CI_CACHE_WRAPPER") == "true":
+        cached = Path(os.environ["RUNNER_TEMP"]) / "datacraft-wrapper/distribution.zip"
+    if cached is not None and (cached.exists() or cached.is_symlink()):
+        if cached.is_symlink() or not cached.is_file() or cached.stat().st_size > MAX_BYTES:
+            raise SystemExit("invalid cached distribution file")
+        shutil.copyfile(cached, archive)
+        print("Rechecking the cached distribution ZIP")
+    else:
+        result = download(url, archive)
+        if result.returncode == 22 and result.stdout.strip() == "429":
+            print("Central returned HTTP 429. Trying the pinned version at the Apache archive.")
+            result = download(f"https://archive.apache.org/dist/maven/maven-3/{version}/binaries/"
+                              f"apache-maven-{version}-bin.zip", archive)
+        if result.returncode or result.stdout.strip() != "200":
+            raise SystemExit(f"distribution download failed (curl exit {result.returncode})")
     with archive.open("rb") as source:
         if file_digest(source, "sha256").hexdigest() != pin:
             raise SystemExit("distribution does not match the pinned SHA-256")
+    if cached is not None and not cached.exists():
+        cached.parent.mkdir(exist_ok=True)
+        with cached.open("xb") as target, archive.open("rb") as source:
+            shutil.copyfileobj(source, target)
 
 
 def serve(archive: Path, path: str) -> HTTPServer:
@@ -92,7 +113,7 @@ def main() -> None:
     with TemporaryDirectory(prefix="mvnw-probe-") as temporary:
         work = Path(temporary)
         archive = work / "distribution.zip"
-        fetch(url, pin, archive)
+        fetch(url, match[1], pin, archive)
         shutil.copy2("mvnw", work)
         shutil.copytree(".mvn", work / ".mvn")
         with serve(archive, urlsplit(url).path) as server:

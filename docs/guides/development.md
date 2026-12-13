@@ -365,10 +365,13 @@ overrides the jar path.
 `check-image-build.sh` also needs Python 3 (`PYTHON` selects the interpreter) and builds offline
 from the local Maven repository; it needs no Docker, so it shows on any workstation whether the
 builder image would still compile.
-`check-maven-wrapper.sh` needs Python, curl, unzip, a JDK and network access to Maven Central.
-It obtains one pinned ZIP, checks its digest and exercises both the rejected and accepted downloads
-through a loopback server. A transport error cannot satisfy the negative check. The server and
-two temporary Maven homes are discarded on exit.
+`check-maven-wrapper.sh` needs Python, curl, unzip and a JDK. A cold run fetches the pinned ZIP
+from Maven Central. Only a final HTTP 429 permits trying the same version in the official Apache
+archive. The backend workflow caches just that ZIP under the runner's temporary directory, keyed
+on the Wrapper properties. Every run checks its digest and exercises both the rejected and accepted
+downloads through a loopback server. A wrong digest stops the job even on a cache hit. A transport
+error cannot satisfy the negative check. The server and two temporary Maven homes are discarded
+on exit. Normal Wrapper builds keep their configured repository.
 
 Linux Maven verification, packaging and the container's Maven package step share
 `deploy/scripts/retry-central-429.sh`. A failed command gets one retry with `-U` only on a Maven artifact

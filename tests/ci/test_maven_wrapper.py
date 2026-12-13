@@ -42,9 +42,22 @@ class WrapperTests(unittest.TestCase):
         self.tool("curl", f"""case "$*" in
   *127.0.0.1*) exec /usr/bin/curl "$@" ;;
 esac
-echo fetched >> "$TRACE"
-if [ "$MODE" = failed ]; then exit 22; fi
-cat "$ZIP_INPUT"
+case "$*" in
+  *https://archive.apache.org/dist/maven/maven-3/{version}/binaries/apache-maven-{version}-bin.zip*)
+    echo archive >> "$TRACE"
+    if [ "$MODE" = double ]; then echo 503; exit 22; fi
+    ;;
+  *https://repo.maven.apache.org/*)
+    echo fetched >> "$TRACE"
+    case "$MODE" in
+      failed) echo 403; exit 22 ;;
+      throttled|double) echo 429; exit 22 ;;
+    esac
+    ;;
+  *) exit 7 ;;
+esac
+while [ "$1" != --output ] && [ "$#" -gt 0 ]; do shift; done
+if [ "$#" -gt 1 ]; then cp "$ZIP_INPUT" "$2"; echo 200; else cat "$ZIP_INPUT"; fi
 """)
         self.tool("wget", """case "$*" in
   *127.0.0.1*) exec /usr/bin/wget "$@" ;;
@@ -61,11 +74,12 @@ chmod +x "$4"/apache-maven-*/bin/mvn
         path.write_text("#!/bin/sh\n" + source, encoding="utf-8")
         path.chmod(0o700)
 
-    def run_gate(self, mode="ok"):
+    def run_gate(self, mode="ok", cache=False):
         env = dict(os.environ, RUNNER_TEMP=str(self.work), TRACE=str(self.trace),
                    ZIP_INPUT=str(self.archive), MODE=mode, PATH=f"{self.work}:{os.environ['PATH']}")
         for name in ("MVNW_USERNAME", "MVNW_PASSWORD", "MVNW_REPOURL"):
             env.pop(name, None)
+        env["DATACRAFT_CI_CACHE_WRAPPER"] = str(cache).lower()
         return subprocess.run(["bash", str(GATE)], cwd=self.work, env=env, capture_output=True,
                               text=True, timeout=25)
 
@@ -81,6 +95,39 @@ chmod +x "$4"/apache-maven-*/bin/mvn
         self.assertNotEqual(0, result.returncode)
         self.assertIn("distribution download failed", result.stdout + result.stderr)
         self.assertNotIn("Failed to validate Maven distribution SHA-256", result.stdout)
+        self.assertEqual(["fetched"], self.trace.read_text().splitlines())
+
+    def test_only_throttling_uses_the_exact_apache_archive_and_rechecks_both_pins(self):
+        result = self.run_gate("throttled")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(["fetched", "archive", "invoked"], self.trace.read_text().splitlines())
+        self.assertIn("429", result.stdout + result.stderr)
+        self.assertIn("Failed to validate Maven distribution SHA-256", result.stdout)
+
+    def test_throttling_then_archive_failure_or_wrong_digest_is_fatal(self):
+        for mode in ("double", "throttled"):
+            with self.subTest(mode=mode):
+                self.trace.write_text("")
+                self.archive.write_bytes(b"wrong ZIP")
+                result = self.run_gate(mode, cache=True)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual(["fetched", "archive"], self.trace.read_text().splitlines())
+                self.assertFalse((self.work / "datacraft-wrapper/distribution.zip").exists())
+
+    def test_cache_hit_rechecks_digest_and_runs_both_probes_without_network(self):
+        cold = self.run_gate(cache=True)
+        self.assertEqual(0, cold.returncode, cold.stdout + cold.stderr)
+        warm = self.run_gate("failed", cache=True)
+        self.assertEqual(0, warm.returncode, warm.stdout + warm.stderr)
+        self.assertIn("Failed to validate Maven distribution SHA-256", warm.stdout)
+        self.assertEqual(["fetched", "invoked", "invoked"], self.trace.read_text().splitlines())
+        saved = self.work / "datacraft-wrapper/distribution.zip"
+        saved.write_bytes(b"corrupt")
+        invalid = self.run_gate(cache=True)
+        self.assertNotEqual(0, invalid.returncode)
+        self.assertIn("does not match the pinned SHA-256", invalid.stdout + invalid.stderr)
+        self.assertEqual(b"corrupt", saved.read_bytes())
+        self.assertEqual(["fetched", "invoked", "invoked"], self.trace.read_text().splitlines())
 
     def test_bad_artifact_never_reaches_the_wrapper(self):
         self.archive.write_bytes(b"not the pinned archive")
