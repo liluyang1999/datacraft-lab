@@ -208,7 +208,7 @@ jobs:
       # no JavaFX warning, no stalled FX thread once warm), then the jar.
       - name: Verify the desktop console on a virtual display
         if: runner.os == 'Linux'
-        run: dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -Pdesktop -pl :datacraft-desktop -am verify
+        run: bash cicd/desktop/retry-central-429.sh dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -Dstyle.color=never -Pdesktop -pl :datacraft-desktop -am verify
 
       - name: Verify the desktop console and native UIA lifecycle on Windows
         if: runner.os == 'Windows'
