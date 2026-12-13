@@ -50,8 +50,8 @@
 | `tasks(dag)` | `GET /api/v2/dags/{dag_id}/tasks` → `{"tasks":[{"task_id","task_display_name","downstream_task_ids","operator_name"…}]}` | DAG 的形状：任务与下游任务，画成流水线视图的图；每个 DAG 每个连接只读一次 |
 | `trigger(dag, conf, note)` | `POST /api/v2/dags/{dag_id}/dagRuns` `{"logical_date":null,"conf":{…},"note":…}` | 触发一次运行 |
 | `taskInstances(dag, run)` | `GET /api/v2/dags/{dag_id}/dagRuns/{run_id}/taskInstances` | 任务状态 |
-| `importErrors()` | `GET /api/v2/importErrors?limit=50&order_by=-timestamp` | 无法解析的 DAG 文件：文件名、时间与堆栈（监控视图） |
-| `pools()` | `GET /api/v2/pools?limit=50&order_by=name` | 资源池的槽位：总数、运行、排队、已调度、延后、空闲；`slots` 为 -1 表示不限 |
+| `importErrors()` | `GET /api/v2/importErrors?limit=50&order_by=-timestamp` | 首屏与可见总数，含解析失败的文件、时间与堆栈 |
+| `pools()` | `GET /api/v2/pools?limit=50&order_by=name` | 首屏与可见总数，含总数、运行、排队、已调度、延后和空闲槽位，`slots` 为 -1 表示不限 |
 | `activeTasks()` | `GET /api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date&state=running&state=queued&state=scheduled&state=deferred&state=up_for_retry&state=up_for_reschedule&state=restarting` | 当前连接可见的任务首屏与 total_entries（`~` 表示任意 DAG 与运行） |
 | `log(dag, run, task, map_index, try, token)` | `GET …/taskInstances/{task_id}/logs/{try_number}?full_content=false[&map_index=…][&token=…]`，`Accept: application/json` | 分段读取日志，`continuation_token` 取下一段；映射任务带上 `map_index` |
 

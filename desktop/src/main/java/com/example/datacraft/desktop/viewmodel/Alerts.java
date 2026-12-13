@@ -1,8 +1,8 @@
 package com.example.datacraft.desktop.viewmodel;
 
 import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
-import com.example.datacraft.desktop.api.AirflowModels.ActiveTaskPage;
 import com.example.datacraft.desktop.api.AirflowModels.ImportError;
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.AirflowModels.Pool;
 import com.example.datacraft.desktop.api.EngineModels.Status;
 import com.example.datacraft.desktop.service.BackendStatus;
@@ -128,7 +128,9 @@ public final class Alerts {
     }
   }
 
-  private static void importErrors(List<Alert> alerts, List<ImportError> errors) {
+  private static void importErrors(List<Alert> alerts, MonitorPage<ImportError> page) {
+    coverage(alerts, page, "import", "导入错误");
+    List<ImportError> errors = page.rows();
     if (errors.isEmpty()) {
       return;
     }
@@ -137,14 +139,15 @@ public final class Alerts {
         new Alert(
             "import-errors",
             Level.FAILED,
-            errors.size() + " 个 DAG 文件无法解析",
+            (page.complete() ? "" : "已显示 ") + errors.size() + " 个 DAG 文件无法解析",
             String.join("\n", files),
             Target.MONITOR,
             Optional.empty()));
   }
 
-  private static void pools(List<Alert> alerts, List<Pool> pools) {
-    for (Pool pool : pools) {
+  private static void pools(List<Alert> alerts, MonitorPage<Pool> page) {
+    coverage(alerts, page, "pool", "资源池");
+    for (Pool pool : page.rows()) {
       if (pool.exhausted()) {
         alerts.add(
             new Alert(
@@ -164,22 +167,31 @@ public final class Alerts {
     }
   }
 
-  private static void taskAlerts(List<Alert> alerts, ActiveTaskPage page) {
-    boolean complete = page.complete();
-    if (!complete) {
-      String scope =
-          page.totalEntries().isPresent()
-              ? "显示 " + page.rows().size() + " / " + page.totalEntries().getAsLong() + " 个可见任务"
-              : "已读取 " + page.rows().size() + " 个任务，Airflow 未提供有效总数";
+  static String coverageDetail(MonitorPage<?> page) {
+    if (page.complete()) {
+      return "";
+    }
+    return page.totalEntries().isPresent()
+        ? "显示 " + page.rows().size() + " / " + page.totalEntries().getAsLong() + " 条，未显示的条目可能还有异常。"
+        : "已读取 " + page.rows().size() + " 条，Airflow 未提供有效总数。";
+  }
+
+  private static void coverage(List<Alert> alerts, MonitorPage<?> page, String key, String title) {
+    if (!page.complete()) {
       alerts.add(
           new Alert(
-              "task-coverage",
+              key + "-coverage",
               Level.WARNING,
-              "任务覆盖不完整",
-              scope + "；未显示的任务可能仍在等待重试。",
+              title + "覆盖不完整",
+              coverageDetail(page),
               Target.MONITOR,
               Optional.empty()));
     }
+  }
+
+  private static void taskAlerts(List<Alert> alerts, MonitorPage<ActiveTask> page) {
+    coverage(alerts, page, "task", "任务");
+    boolean complete = page.complete();
     List<ActiveTask> tasks = page.rows();
     List<ActiveTask> retrying =
         tasks.stream().filter(task -> "up_for_retry".equals(task.state())).toList();

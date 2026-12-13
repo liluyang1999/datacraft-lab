@@ -9,6 +9,20 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-14
+
+Development build. No tag or public release.
+
+### Fixed
+
+- The monitor identifies partial or unknown coverage of pools, active tasks and import errors.
+  Each section preserves its last valid rows during a failed refresh, with stale data marked.
+  A missing total can no longer show a successful empty-state message.
+- The Maven Wrapper gate distinguishes a failed Central transfer from an actual checksum
+  rejection and verifies that a fresh download with the right digest starts Maven.
+- The Windows installer gate checks the logged refusal reason, the newly launched application,
+  and an upgrade from the previous build followed by an attempt to install that older package.
+
 ### Added
 
 - Desktop action controls now have short, paint-only press feedback. Reduced motion keeps the

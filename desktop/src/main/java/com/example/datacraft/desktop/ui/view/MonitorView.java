@@ -472,10 +472,13 @@ public final class MonitorView implements View {
             10,
             heading,
             problem(model.tasksProblem(), "任务状态未更新"),
+            problem(model.taskCoverage(), "任务覆盖不完整"),
             rows,
             idle(
                 "没有正在运行或等待的任务",
-                Bindings.isEmpty(model.tasks()).and(model.tasksProblem().isEmpty())));
+                Bindings.isEmpty(model.tasks())
+                    .and(model.tasksProblem().isEmpty())
+                    .and(model.taskCoverage().isEmpty())));
     section.setAccessibleText(TASKS);
     return section;
   }
@@ -540,8 +543,13 @@ public final class MonitorView implements View {
             10,
             OverviewView.heading(Glyph.ALL, POOLS),
             problem(model.poolsProblem(), "资源池未更新"),
+            problem(model.poolCoverage(), "资源池覆盖不完整"),
             rows,
-            idle("没有资源池", Bindings.isEmpty(model.pools()).and(model.poolsProblem().isEmpty())));
+            idle(
+                "没有资源池",
+                Bindings.isEmpty(model.pools())
+                    .and(model.poolsProblem().isEmpty())
+                    .and(model.poolCoverage().isEmpty())));
     section.setAccessibleText(POOLS);
     return section;
   }
@@ -629,9 +637,17 @@ public final class MonitorView implements View {
         .bind(
             Bindings.isEmpty(model.importErrors())
                 .and(model.loaded())
+                .and(model.importCoverage().isEmpty())
                 .and(model.importProblem().isEmpty()));
     clean.managedProperty().bind(clean.visibleProperty());
-    VBox section = new VBox(10, heading, problem(model.importProblem(), "导入错误未更新"), rows, clean);
+    VBox section =
+        new VBox(
+            10,
+            heading,
+            problem(model.importProblem(), "导入错误未更新"),
+            problem(model.importCoverage(), "导入错误覆盖不完整"),
+            rows,
+            clean);
     section.setAccessibleText(IMPORT_ERRORS);
     return section;
   }

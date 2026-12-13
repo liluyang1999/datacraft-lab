@@ -13,6 +13,7 @@ import com.example.datacraft.desktop.service.MonitorService.Part;
 import com.example.datacraft.desktop.service.Poller;
 import com.example.datacraft.desktop.service.Session;
 import com.example.datacraft.desktop.service.Ticker;
+import com.example.datacraft.desktop.util.Formats;
 import com.example.datacraft.desktop.util.Lists;
 import com.example.datacraft.desktop.viewmodel.Alerts.Alert;
 import java.time.Clock;
@@ -73,6 +74,9 @@ public final class MonitorModel implements Visibility {
   private final ObservableList<ActiveTask> tasks = FXCollections.observableArrayList();
   private final StringProperty tasksProblem = new SimpleStringProperty("");
   private final StringProperty taskCount = new SimpleStringProperty("");
+  private final StringProperty taskCoverage = new SimpleStringProperty("");
+  private final StringProperty poolCoverage = new SimpleStringProperty("");
+  private final StringProperty importCoverage = new SimpleStringProperty("");
   private final ObservableList<Pool> pools = FXCollections.observableArrayList();
   private final StringProperty poolsProblem = new SimpleStringProperty("");
   private final ObservableList<ImportError> importErrors = FXCollections.observableArrayList();
@@ -183,6 +187,9 @@ public final class MonitorModel implements Visibility {
     tasks.clear();
     tasksProblem.set("");
     taskCount.set("");
+    taskCoverage.set("");
+    poolCoverage.set("");
+    importCoverage.set("");
     pools.clear();
     poolsProblem.set("");
     importErrors.clear();
@@ -225,15 +232,18 @@ public final class MonitorModel implements Visibility {
               int shown = page.rows().size();
               taskCount.set(
                   page.totalEntries().isPresent() && !page.complete()
-                      ? shown + " / " + page.totalEntries().getAsLong()
+                      ? shown + " / " + Formats.compactCount(page.totalEntries().getAsLong())
                       : shown == 0 ? "" : Integer.toString(shown));
             });
+    taskCoverage.set(live.tasks().value().map(Alerts::coverageDetail).orElse(""));
+    poolCoverage.set(live.pools().value().map(Alerts::coverageDetail).orElse(""));
+    importCoverage.set(live.importErrors().value().map(Alerts::coverageDetail).orElse(""));
     tasksProblem.set(live.tasks().problem());
-    live.pools().value().ifPresent(fresh -> Lists.reconcile(pools, fresh, Pool::name));
+    live.pools().value().ifPresent(fresh -> Lists.reconcile(pools, fresh.rows(), Pool::name));
     poolsProblem.set(live.pools().problem());
     live.importErrors()
         .value()
-        .ifPresent(fresh -> Lists.reconcile(importErrors, fresh, ImportError::id));
+        .ifPresent(fresh -> Lists.reconcile(importErrors, fresh.rows(), ImportError::id));
     importProblem.set(live.importErrors().problem());
     latest = Optional.of(live);
     if (!versionRequested && live.tasks().present()) {
@@ -331,6 +341,18 @@ public final class MonitorModel implements Visibility {
 
   public ReadOnlyStringProperty taskCount() {
     return taskCount;
+  }
+
+  public ReadOnlyStringProperty taskCoverage() {
+    return taskCoverage;
+  }
+
+  public ReadOnlyStringProperty poolCoverage() {
+    return poolCoverage;
+  }
+
+  public ReadOnlyStringProperty importCoverage() {
+    return importCoverage;
   }
 
   public ReadOnlyStringProperty tasksProblem() {

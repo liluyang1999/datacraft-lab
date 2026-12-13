@@ -127,6 +127,74 @@ class MonitorModelTest {
   }
 
   @Test
+  void anEmptyOrTruncatedPageIsNotProofOfHealthAndFailuresKeepOnlyTheLastValidRows() {
+    String pools = "GET /api/v2/pools";
+    String errors = "GET /api/v2/importErrors";
+    String tasks = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
+    backends.airflow.on(
+        pools,
+        200,
+        """
+        {"pools":[{"name":"busy","slots":1,"open_slots":0,"queued_slots":2}],"total_entries":2}
+        """);
+    backends.airflow.on(
+        errors,
+        200,
+        """
+        {"import_errors":[]}
+        """);
+    backends.airflow.on(tasks, 200, FakeBackends.activeTaskPage(1, "9223372036854775807"));
+    model.apply(context.live().live().join());
+    var keys = model.alerts().stream().map(Alerts.Alert::key).toList();
+    assertTrue(
+        keys.containsAll(List.of("pool-coverage", "import-coverage", "task-coverage", "pool:busy")),
+        keys.toString());
+    assertTrue(model.taskCount().get().length() < 16);
+    assertTrue(model.alerts().stream().anyMatch(a -> a.detail().contains("9223372036854775807")));
+
+    backends.airflow.on(
+        pools,
+        200,
+        """
+        {"pools":[{"name":"a"},{"name":"a"}],"total_entries":2}
+        """);
+    backends.airflow.on(errors, 503, "{}");
+    backends.airflow.on(
+        tasks, 200, FakeBackends.activeTaskPage(2, "2").replace("queued_1", "queued_0"));
+    model.apply(context.live().live().join());
+    assertEquals("busy", model.pools().getFirst().name());
+    assertEquals(1, model.tasks().size());
+    assertFalse(model.poolsProblem().get().isEmpty());
+    assertFalse(model.tasksProblem().get().isEmpty());
+    assertFalse(model.importProblem().get().isEmpty());
+    assertEquals(List.of("incomplete"), model.alerts().stream().map(Alerts.Alert::key).toList());
+
+    backends.airflow.on(pools, 200, "{\"pools\":[],\"total_entries\":0}");
+    backends.airflow.on(errors, 200, "{\"import_errors\":[],\"total_entries\":0}");
+    backends.airflow.on(tasks, 200, FakeBackends.activeTaskPage(0, "0"));
+    model.apply(context.live().live().join());
+    assertTrue(model.alerts().isEmpty());
+    assertTrue(model.pools().isEmpty());
+    assertTrue(model.tasks().isEmpty());
+  }
+
+  @Test
+  void overLimitOrMissingKeysCannotReplaceAGoodSampleWithAnAllClear() {
+    String tasks = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
+    model.apply(context.live().live().join());
+    for (String invalid :
+        List.of(
+            FakeBackends.activeTaskPage(51, "51"),
+            FakeBackends.activeTaskPage(1, "1").replace("manual__1", ""),
+            "{\"task_instances\":[{}],\"total_entries\":0}")) {
+      backends.airflow.on(tasks, 200, invalid);
+      model.apply(context.live().live().join());
+      assertFalse(model.alerts().isEmpty());
+      assertFalse(model.tasksProblem().get().isEmpty());
+    }
+  }
+
+  @Test
   void cappedTaskCoverageIsVisibleAndNeverClaimsAnAllClear() {
     String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
     for (int size : List.of(49, 50)) {

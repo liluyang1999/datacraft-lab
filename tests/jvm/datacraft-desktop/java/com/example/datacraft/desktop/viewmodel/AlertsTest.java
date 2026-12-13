@@ -3,8 +3,8 @@ package com.example.datacraft.desktop.viewmodel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
-import com.example.datacraft.desktop.api.AirflowModels.ActiveTaskPage;
 import com.example.datacraft.desktop.api.AirflowModels.ImportError;
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.AirflowModels.Pool;
 import com.example.datacraft.desktop.api.EngineModels.Status;
 import com.example.datacraft.desktop.service.BackendStatus;
@@ -42,10 +42,10 @@ class AlertsTest {
       List<ImportError> errors, List<Pool> pools, List<ActiveTask> tasks, Status status) {
     return new Live(
         new Part<>(Optional.of(status), "", false),
+        new Part<>(Optional.of(new MonitorPage<>(tasks, OptionalLong.of(tasks.size()))), "", false),
+        new Part<>(Optional.of(new MonitorPage<>(pools, OptionalLong.of(pools.size()))), "", false),
         new Part<>(
-            Optional.of(new ActiveTaskPage(tasks, OptionalLong.of(tasks.size()))), "", false),
-        new Part<>(Optional.of(pools), "", false),
-        new Part<>(Optional.of(errors), "", false));
+            Optional.of(new MonitorPage<>(errors, OptionalLong.of(errors.size()))), "", false));
   }
 
   private static List<String> keys(List<Alert> alerts) {

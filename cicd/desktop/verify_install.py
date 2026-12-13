@@ -12,11 +12,12 @@ without administrator rights and without touching a real installation.
 3.  The installed app starts (--smoke) with a temporary data folder and reaches its first frame.
 4.  While the installed app runs, Setup refuses and the program stays as it was.
 5.  Setup refuses relocation; running it again repairs a missing launcher in place.
-6.  With a higher version registered (the key's DisplayVersion raised, then restored), Setup refuses
-    to downgrade and changes nothing.
+6.  A malformed DisplayVersion and a simulated higher version are refused separately.
 7.  The uninstaller removes the folder, the shortcut and the key, and leaves the data folder the app
     used (settings and caches in the profile survive an uninstall).
 8.  A silent install into a chosen folder (/DIR) registers that folder, and 9. uninstalls cleanly.
+10. On clean hosted Windows only, install a separately built predecessor, upgrade in place,
+    reopen the same test profile, refuse the old installer, verify and uninstall.
 
 Every data folder is a new temporary directory, never the user's ~/.datacraft. A JSON report of the
 steps is written to desktop/target/installer/lifecycle.json (or --report). Standard library only.
@@ -32,6 +33,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -40,6 +42,8 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
 import version as version_source  # noqa: E402  (the single version source, cicd/release)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_installer as builder  # noqa: E402
 
 PRODUCT = "数艺工坊"
 PROGRAM = "DatacraftLab.exe"
@@ -126,7 +130,8 @@ def run_setup(setup, log, extra=()):
 
 def setup_log(log):
     try:
-        return Path(log).read_text(encoding="utf-8", errors="replace")[-4000:]
+        raw = Path(log).read_bytes()
+        return raw.decode("utf-16" if raw.startswith(b"\xff\xfe") else "utf-8-sig", errors="replace")
     except OSError:
         return "(no setup log)"
 
@@ -135,14 +140,15 @@ def install(setup, work, step, extra=()):
     log = work / f"{step}.log"
     code = run_setup(setup, log, extra)
     if code != 0:
-        raise Failed(f"{step}: Setup exited {code}\n{setup_log(log)}")
+        raise Failed(f"{step}: Setup exited {code}\n{setup_log(log)[-4000:]}")
 
 
-def refused(setup, work, step, extra=()):
+def refused(setup, work, step, extra=(), *, reason):
     log = work / f"{step}.log"
     code = run_setup(setup, log, extra)
-    if code == 0:
-        raise Failed(f"{step}: Setup should have refused but exited 0\n{setup_log(log)}")
+    text = setup_log(log)
+    if code == 0 or reason not in text:
+        raise Failed(f"{step}: expected refusal {reason!r}, got exit {code}\n{text[-2000:]}")
     return code
 
 
@@ -176,11 +182,11 @@ $metadata | ConvertTo-Json -Compress
         raise Failed(f"Windows did not return shortcut metadata: {result.stdout!r}") from problem
 
 
-def check_shortcut(layout, program):
+def check_shortcut(layout, program, shortcut=None):
     """Verify target, working directory, embedded icon, arguments and shell identity."""
     if sys.platform != "win32":
         raise Failed("Windows shortcut inspection requires Windows")
-    link = read_shortcut(layout.shortcut)
+    link = read_shortcut(shortcut or layout.shortcut)
     if (not same_path(link.get("target", ""), program)
             or not same_path(link.get("work", ""), program.parent)
             or not same_path(link.get("icon", ""), program) or link.get("icon_index") != 0
@@ -212,6 +218,11 @@ def check_installed(layout, directory, version):
     if not same_path(values.get("InstallLocation", ""), directory):
         raise Failed(f"InstallLocation is {values.get('InstallLocation')!r}, expected {directory}")
     program = directory / PROGRAM
+    icon = values.get("DisplayIcon", "").removesuffix(",0").strip('"')
+    if not same_path(icon, program):
+        raise Failed("uninstall DisplayIcon does not reference the installed launcher")
+    if builder.image_version(directory) != version:
+        raise Failed("installed launcher points to the wrong version")
     jar = directory / "app" / f"datacraft-desktop-{version}.jar"
     runtime = directory / "runtime"
     for path in (program, jar, runtime, directory / "unins000.exe"):
@@ -251,10 +262,11 @@ def app_environment(home):
 
 
 def smoke(layout, program, home):
+    log = home / "logs" / "desktop-0.log"
+    offset = log.stat().st_size if log.is_file() else 0
     completed = subprocess.run([str(program), "--smoke"], env=app_environment(home),
                                capture_output=True, timeout=SMOKE_TIMEOUT)
-    log = home / "logs" / "desktop-0.log"
-    text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+    text = log.read_bytes()[offset:].decode("utf-8", errors="replace") if log.is_file() else ""
     if completed.returncode != 0 or "first frame" not in text or f"Windows shell identity: {layout.identity}" not in text:
         raise Failed(f"the installed app did not start cleanly (exit {completed.returncode}):\n"
                      f"{text[-3000:]}")
@@ -290,8 +302,10 @@ def refuses_while_running(layout, setup, program, home, work):
             if time.monotonic() > deadline:
                 raise Failed(f"the installed app did not take {layout.identity} within {SMOKE_TIMEOUT} s")
             time.sleep(0.5)
-        code = refused(setup, work, "4-running")
-        if program.stat().st_mtime_ns != before:
+        if layout.machine:
+            check_window_icons(app, deadline)
+        code = refused(setup, work, "4-running", reason="数艺工坊正在运行")
+        if app.poll() is not None or not mutex_held(layout.identity) or program.stat().st_mtime_ns != before:
             raise Failed("Setup refused but replaced the program of the running app")
         return code
     finally:
@@ -299,7 +313,91 @@ def refuses_while_running(layout, setup, program, home, work):
         app.wait(timeout=60)
 
 
-def verify(setup, fixture=None, report=None, root=None):
+def check_window_icons(app, deadline):
+    """Inspect the live JavaFX window on the clean runner without moving focus or pinning it."""
+    assert sys.platform == "win32"
+    from ctypes import wintypes
+
+    user = ctypes.windll.user32
+    find = user.FindWindowW
+    find.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
+    find.restype = wintypes.HWND
+    send = user.SendMessageTimeoutW
+    send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                     wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t))
+    user.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    while app.poll() is None and time.monotonic() < deadline:
+        window = find(None, PRODUCT)
+        pid = wintypes.DWORD()
+        if window and user.IsWindowVisible(window):
+            user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+            if pid.value != app.pid:
+                raise Failed("unexpected owner of the product window")
+            icon = ctypes.c_size_t()
+            # WM_GETICON for ICON_SMALL and ICON_BIG, bounded if the UI thread stalls.
+            if all(send(window, 0x007F, kind, 0, 2, 1000, ctypes.byref(icon)) and icon.value
+                   for kind in (0, 1)):
+                return
+        time.sleep(0.2)
+    raise Failed("no visible product window with both icon handles")
+
+
+def require_upgrade(env, previous, current):
+    if (env.get("GITHUB_ACTIONS") != "true" or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or env.get("RUNNER_OS") != "Windows"):
+        raise Failed("two-package verification requires clean hosted Windows")
+    if tuple(map(int, previous.split("."))) >= tuple(map(int, current.split("."))):
+        raise Failed("the predecessor must be strictly older than the current package")
+
+
+def checked_digest(setup):
+    digest = builder.sha256(setup)
+    if setup.with_suffix(".exe.sha256").read_text(encoding="ascii").strip() != f"{digest}  Setup.exe":
+        raise Failed("the installer does not match its checksum")
+    return digest
+
+
+def check_upgrade(layout, setup, version, previous, old, work, home):
+    directory = layout.default_dir
+    install(previous, work, "10-predecessor")
+    smoke(layout, check_installed(layout, directory, old), home)
+    database = home / "datacraft.db"
+    if not database.is_file():
+        raise Failed("no predecessor profile")
+    # Synthetic data in a test-only profile. A fresh empty replacement must not pass.
+    token = uuid.uuid4().hex
+    connection = sqlite3.connect(database)
+    try:
+        with connection:
+            connection.execute("CREATE TABLE upgrade_probe (token TEXT PRIMARY KEY)")
+            connection.execute("INSERT INTO upgrade_probe VALUES (?)", (token,))
+    finally:
+        connection.close()
+    install(setup, work, "10-upgrade")
+    program = check_installed(layout, directory, version)
+    smoke(layout, program, home)
+    files = [program, directory / "app" / "DatacraftLab.cfg",
+             directory / "app" / f"datacraft-desktop-{version}.jar"]
+    before = [builder.sha256(path) for path in files]
+    code = refused(previous, work, "10-downgrade",
+                   reason=f"已安装更新的数艺工坊 {version}，本安装程序是 {old}，不会降级")
+    check_installed(layout, directory, version)
+    if [builder.sha256(path) for path in files] != before:
+        raise Failed("downgrade changed the installed application")
+    smoke(layout, program, home)
+    uninstall(layout, directory, "10-uninstall")
+    connection = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
+    try:
+        if (connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+                or connection.execute("SELECT token FROM upgrade_probe").fetchall() != [(token,)]):
+            raise Failed("the original test profile was not preserved")
+    finally:
+        connection.close()
+    return {"from": old, "to": version, "older_setup_exit": code, "profile_preserved": True}
+
+
+def verify(setup, fixture=None, report=None, root=None, previous_root=None):
     if sys.platform != "win32":
         raise Failed("the installer lifecycle runs on Windows")
     root = Path(root or Path(__file__).resolve().parents[2])
@@ -311,6 +409,25 @@ def verify(setup, fixture=None, report=None, root=None):
     setup = Path(setup).resolve()
     if not setup.is_file():
         raise Failed(f"no installer at {setup}")
+    report = Path(report or root / "desktop" / "target" / "installer" / "lifecycle.json")
+    report.parent.mkdir(parents=True, exist_ok=True)
+    evidence = {}
+    desktop_link = None
+    previous = None
+    old = ""
+    if previous_root:
+        if fixture:
+            raise Failed("a fixture cannot stand in for a two-package upgrade")
+        previous_root = Path(previous_root).resolve()
+        old = version_source.product_version(previous_root)
+        require_upgrade(os.environ, old, version)
+        previous = previous_root / "dist" / "Setup.exe"
+        evidence.update(sha256=checked_digest(setup), previous_sha256=checked_digest(previous))
+        shutil.copyfile(previous_root / "desktop/target/package/startup.json",
+                        report.parent / "previous-startup.json")
+        desktop_link = Path(os.environ["PUBLIC"]) / "Desktop" / layout.shortcut.name
+        if desktop_link.exists():
+            raise Failed("desktop shortcut already exists")
     steps = []
     work = Path(tempfile.mkdtemp(prefix="datacraft-install-"))
     homes = Path(tempfile.mkdtemp(prefix="datacraft-install-home-"))
@@ -327,7 +444,7 @@ def verify(setup, fixture=None, report=None, root=None):
         foreign.mkdir()
         sentinel = foreign / "untouched.txt"
         sentinel.write_bytes(b"foreign")
-        refused(setup, work, "1-foreign-folder", [f"/DIR={foreign}"])
+        refused(setup, work, "1-foreign-folder", [f"/DIR={foreign}"], reason="所选文件夹已有文件")
         if sentinel.read_bytes() != b"foreign" or registry(layout) is not None:
             raise Failed("refusing a foreign directory changed it or created a registration")
         # Directory junctions do not require developer mode or administrator rights.
@@ -344,7 +461,7 @@ def verify(setup, fixture=None, report=None, root=None):
         if junction.returncode != 0 or not link.is_junction():
             raise Failed("could not create the isolated directory junction")
         try:
-            refused(setup, work, "1-redirected-folder", [f"/DIR={link}"])
+            refused(setup, work, "1-redirected-folder", [f"/DIR={link}"], reason="不含链接或重定向")
             if any(target.iterdir()) or registry(layout) is not None:
                 raise Failed("refusing a junction wrote across it or created a registration")
         finally:
@@ -354,6 +471,8 @@ def verify(setup, fixture=None, report=None, root=None):
         install(setup, work, "2-install")
         owned = layout.default_dir
         program = check_installed(layout, layout.default_dir, version)
+        if desktop_link and desktop_link.exists():
+            raise Failed("the unchecked desktop shortcut was created")
         steps.append(f"2 installed {version} into {layout.default_dir}")
 
         home = homes / "smoke"
@@ -363,7 +482,7 @@ def verify(setup, fixture=None, report=None, root=None):
         code = refuses_while_running(layout, setup, program, homes / "running", work)
         steps.append(f"4 Setup refused while the app ran (exit {code})")
 
-        refused(setup, work, "5-refuse-relocation", [f"/DIR={custom}"])
+        refused(setup, work, "5-refuse-relocation", [f"/DIR={custom}"], reason="须使用已登记的原安装位置")
         if custom.exists():
             raise Failed("refusing relocation created the requested new directory")
         user_file = layout.default_dir / "app" / "unmanaged-test-marker.txt"
@@ -377,27 +496,41 @@ def verify(setup, fixture=None, report=None, root=None):
         check_installed(layout, layout.default_dir, version)
         steps.append("5 refused relocation and repaired missing launcher in place without deleting unrelated file")
 
-        set_registered_version(layout, "65535.0.0")
+        smoke(layout, program, home)
+        set_registered_version(layout, "invalid")
         try:
             before = program.stat().st_mtime_ns
-            code = refused(setup, work, "6-downgrade")
+            refused(setup, work, "6-invalid", reason="无法核实已安装版本")
+            set_registered_version(layout, "65535.0.0")
+            code = refused(setup, work, "6-simulated", reason="已安装更新的数艺工坊 65535.0.0")
             if program.stat().st_mtime_ns != before:
                 raise Failed("Setup refused the downgrade but replaced the program")
         finally:
             set_registered_version(layout, version)
-        steps.append(f"6 Setup refused corrupt registration and downgrade (exit {code})")
+        steps.append(f"6 refused malformed and simulated higher registrations (exit {code})")
 
         uninstall(layout, layout.default_dir, "7-uninstall")
         if not (home / "datacraft.db").is_file():
             raise Failed("the uninstall removed the app's data folder")
         steps.append("7 uninstalled; the data folder is kept")
 
-        install(setup, work, "8-install-chosen", [f"/DIR={custom}"])
+        options = [f"/DIR={custom}"]
+        if desktop_link:
+            options.append("/TASKS=desktopicon")
+        install(setup, work, "8-install-chosen", options)
         owned = custom
-        check_installed(layout, custom, version)
+        program = check_installed(layout, custom, version)
+        if desktop_link:
+            check_shortcut(layout, program, desktop_link)
+        smoke(layout, program, homes / "custom")
         steps.append(f"8 installed into the chosen folder {custom}")
         uninstall(layout, custom, "9-uninstall-chosen")
+        if desktop_link and desktop_link.exists():
+            raise Failed("uninstall left the desktop shortcut behind")
         steps.append("9 uninstalled from the chosen folder")
+        if previous:
+            evidence["upgrade"] = check_upgrade(layout, setup, version, previous, old, work, homes / "upgrade")
+            steps.append(f"10 installed {old}, upgraded to {version}, refused {old}, reopened and uninstalled")
     except Failed:
         print("\n".join(f"passed: {step}" for step in steps))
         raise
@@ -418,9 +551,7 @@ def verify(setup, fixture=None, report=None, root=None):
                 layout.default_dir.parent.rmdir()
             except OSError:
                 pass
-    result = {"installer": str(setup), "version": version, "fixture": fixture, "steps": steps}
-    report = Path(report or root / "desktop" / "target" / "installer" / "lifecycle.json")
-    report.parent.mkdir(parents=True, exist_ok=True)
+    result = {"installer": setup.name, "version": version, "fixture": fixture, "steps": steps, **evidence}
     report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("\n".join(f"passed: {step}" for step in steps))
     return result
@@ -431,14 +562,16 @@ def main(argv=None):
     parser.add_argument("--installer", default="dist/Setup.exe")
     parser.add_argument("--fixture", help="the per-user test installer of this identity")
     parser.add_argument("--report", help="where the JSON report goes")
+    parser.add_argument("--previous-root", help="hosted Windows only: separately built previous checkout")
     arguments = parser.parse_args(argv)
     setup = arguments.installer
     if arguments.fixture and arguments.installer == "dist/Setup.exe":
         setup = (Path(__file__).resolve().parents[2] / "desktop" / "target" / "installer-fixture"
                  / "Setup.exe")
     try:
-        verify(setup, arguments.fixture, arguments.report)
-    except (Failed, version_source.InvalidVersion, OSError, subprocess.TimeoutExpired) as problem:
+        verify(setup, arguments.fixture, arguments.report, previous_root=arguments.previous_root)
+    except (Failed, builder.Failed, builder.Missing, sqlite3.Error, version_source.InvalidVersion,
+            OSError, subprocess.TimeoutExpired) as problem:
         print(f"::error::{problem}")
         return 1
     return 0

@@ -148,7 +148,9 @@ class LiveClientsTest {
             + "\"filename\":\"/opt/airflow/dags/broken_dag.py\",\"bundle_name\":\"dags-folder\","
             + "\"stack_trace\":\"Traceback\\nSyntaxError: invalid syntax\"}],\"total_entries\":1}");
 
-    List<ImportError> errors = client.importErrors().join();
+    var page = client.importErrors().join();
+    assertTrue(page.complete());
+    List<ImportError> errors = page.rows();
 
     assertEquals(1, errors.size());
     assertEquals("broken_dag.py", errors.getFirst().shortName());
@@ -173,7 +175,9 @@ class LiveClientsTest {
             + "{\"name\":\"unlimited\",\"slots\":-1,\"running_slots\":3,\"queued_slots\":0,"
             + "\"scheduled_slots\":0,\"deferred_slots\":1,\"open_slots\":-1}],\"total_entries\":2}");
 
-    List<Pool> pools = client.pools().join();
+    var page = client.pools().join();
+    assertTrue(page.complete());
+    List<Pool> pools = page.rows();
 
     assertEquals(new Pool("default_pool", 4, 4, 2, 1, 0, 0), pools.get(0));
     assertTrue(pools.get(0).exhausted());

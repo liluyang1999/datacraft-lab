@@ -152,8 +152,19 @@ jobs:
       - name: Build the Windows installer from build.bat
         run: ./build.bat
 
-      - name: Install, refuse, repair, uninstall and reinstall to a chosen folder
-        run: python -B cicd/desktop/verify_install.py --installer dist/Setup.exe
+      # Rebuild the actual predecessor from this repository. Never edit either version in place.
+      - name: Check out the previous Windows installer source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 6badeaae17d59fae88153422863b65528a914f9d
+          path: previous
+          persist-credentials: false
+
+      - name: Build the previous Windows installer with its own entry point
+        run: ./previous/build.bat
+
+      - name: Install, refuse, repair, change folder, upgrade and refuse the actual older package
+        run: python -B cicd/desktop/verify_install.py --installer dist/Setup.exe --previous-root previous
 
       - name: Name the verified installer and its checksum
         id: release
@@ -178,6 +189,7 @@ jobs:
           name: desktop-installer-evidence
           path: |
             desktop/target/installer/lifecycle.json
+            desktop/target/installer/previous-startup.json
             desktop/target/package/startup.json
             desktop/target/package/javafx-natives.json
           if-no-files-found: ignore

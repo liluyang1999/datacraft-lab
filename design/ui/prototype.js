@@ -95,7 +95,7 @@ function sidebar() {
         ${["ok", "ok", "run", "ok", "light"].map((tone, index) =>
           `<rect class="${tone}" x="${5.76 + index * 4.5}" y="9.6" width="2.5" height="12.8" rx="0.8"/>`).join("")}
       </svg>
-      <div class="text"><div class="name">数艺工坊</div><div class="version latin">v1.0.0</div></div>
+      <div class="text"><div class="name">数艺工坊</div><div class="version latin">v1.0.1</div></div>
     </div>
     <nav class="nav">${items}</nav>
     <div class="grow"></div>
@@ -239,7 +239,7 @@ function monitor() {
   return `
     <div class="section">${heading("bell", "需要关注", alerts.length ? `<span class="count">${alerts.length}</span>` : "")}${alertRows}</div>
     <div class="tiles two">
-      <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v1.0.0</span>
+      <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v1.0.1</span>
         ${details("引擎运行详情", `同时运行  ${attention ? 4 : 1} / 4\n开始  ${attention ? 45 : 42}\n成功  38\n失败  3\n拒绝  ${attention ? 2 : 0}`)}</div>
         <div><span class="figure latin">${attention ? "4 / 4" : "1 / 4"}</span> <span class="caption">同时运行</span></div>
         ${cells(attention ? 4 : 1, 4)}
@@ -299,8 +299,8 @@ function settings() {
         <rect width="48" height="48" rx="10.5" fill="url(#plate)"/>
         ${["#4CC2B2", "#4CC2B2", "#5DB2E6", "#4CC2B2", "#E6EEF5"].map((colour, index) =>
           `<rect x="${8.64 + index * 6.53}" y="14.4" width="4.13" height="19.2" rx="1.2" fill="${colour}"/>`).join("")}</svg>
-      <div><div class="metric">数艺工坊</div><div class="secondary latin">版本 1.0.0</div></div></div>
-      <div class="form"><span class="secondary">引擎 API</span><span class="latin">1.0.0</span><span class="secondary">Airflow</span><span class="latin">3.3.2</span></div></div>`;
+      <div><div class="metric">数艺工坊</div><div class="secondary latin">版本 1.0.1</div></div></div>
+      <div class="form"><span class="secondary">引擎 API</span><span class="latin">1.0.1</span><span class="secondary">Airflow</span><span class="latin">3.3.2</span></div></div>`;
 }
 
 const RENDER = { overview, jobs, pipelines, monitor, activity, settings };

@@ -262,6 +262,35 @@ class MainWindowTest {
   }
 
   @Test
+  void theNativeMonitorOnlyShowsEmptySuccessWhenEveryRelevantPageIsComplete() {
+    String pools = "GET /api/v2/pools";
+    String errors = "GET /api/v2/importErrors";
+    backends.airflow.on(pools, 200, "{\"pools\":[],\"total_entries\":1}");
+    backends.airflow.on(errors, 200, "{\"import_errors\":[]}");
+    Parent root = root();
+    go(Destination.MONITOR);
+    waitUntil(
+        "both sections flag partial coverage",
+        () -> showsPrefix(root, "资源池覆盖不完整") && showsPrefix(root, "导入错误覆盖不完整"));
+    onFx(
+        () -> {
+          assertFalse(shows(root, "所有 DAG 文件都能解析"));
+          assertFalse(shows(root, "没有资源池"));
+          assertFalse(shows(root, "一切正常"));
+        });
+    backends.airflow.on(errors, 503, "{}");
+    backends.airflow.on(pools, 200, "{\"pools\":[],\"total_entries\":0}");
+    refreshMonitor(root);
+    waitUntil(
+        "pool recovery independent of failed import errors",
+        () -> shows(root, "没有资源池") && showsPrefix(root, "导入错误未更新"));
+    onFx(() -> assertFalse(shows(root, "所有 DAG 文件都能解析")));
+    backends.airflow.on(errors, 200, "{\"import_errors\":[],\"total_entries\":0}");
+    refreshMonitor(root);
+    waitUntil("no errors confirmed", () -> shows(root, "所有 DAG 文件都能解析") && shows(root, "一切正常"));
+  }
+
+  @Test
   void theNativeMonitorShowsPartialCoverageThenFailureThenRecovery() {
     String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
     backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, "51"));
@@ -807,6 +836,15 @@ class MainWindowTest {
   void allViewsKeepActionsWithinASmallScaledWorkArea() {
     Parent root = root();
     Scene compactScene = scene();
+    String scale = System.getProperty("datacraft.requireScale");
+    if (scale != null) {
+      double expected = Double.parseDouble(scale);
+      onFx(
+          () -> {
+            assertEquals(expected, stage.getOutputScaleX(), 0.001);
+            assertEquals(expected, stage.getOutputScaleY(), 0.001);
+          });
+    }
     onFx(
         () -> {
           stage.setMinWidth(800);

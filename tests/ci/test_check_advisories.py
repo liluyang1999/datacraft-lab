@@ -254,7 +254,7 @@ class AdvisoryMatchingTests(unittest.TestCase):
         fixed = [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "46.0.1"}]}]
         window = [{"type": "ECOSYSTEM", "events": [{"introduced": "4.0.0"}, {"fixed": "4.1.3"}]}]
         last = [{"type": "ECOSYSTEM", "events": [{"introduced": "2"}, {"last_affected": "2.5.0"}]}]
-        twice = [{"type": "ECOSYSTEM", "events": [{"introduced": "1.0.1"}, {"fixed": "1.2.0"},
+        twice = [{"type": "ECOSYSTEM", "events": [{"introduced": "1.0.4"}, {"fixed": "1.2.0"},
                                                     {"introduced": "2.0.0"}, {"fixed": "2.0.3"}]}]
         cases = [
             (fixed, {"45.0.7": True, "v45": True, "46.0.1": False, "46.1": False, "41": True}),
@@ -262,7 +262,7 @@ class AdvisoryMatchingTests(unittest.TestCase):
             (last, {"1.9": False, "2.5.0": True, "2.5.1": False}),
             (twice, {"1.1.0": True, "1.2.0": False, "1.9.0": False, "2.0.2": True, "2.0.3": False}),
             (window + fixed, {"45.0.7": True, "46.0.1": False}),
-            ([], {"1.0.1": False}),
+            ([], {"1.0.4": False}),
         ]
         for ranges, expectations in cases:
             for version, expected in expectations.items():

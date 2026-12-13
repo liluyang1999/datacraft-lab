@@ -24,7 +24,7 @@ whether it is started from the command line, through the JSON HTTP API, or by an
   `~/.datacraft`. `build.bat` builds its Windows installer `dist/Setup.exe`; see
   [the desktop documents](desktop/README.md). Its interface follows the
   [UI design baseline](../design/ui/README.md).
-- **One version**: 1.0.0, written once as the root `pom.xml` `revision` and read by every module,
+- **One version**: 1.0.1, written once as the root `pom.xml` `revision` and read by every module,
   the CLI, the engine API, the desktop, its installer and CI ([versioning](versioning.md),
   [changelog](CHANGELOG.md)). One CI/CD entry runs check, test and build on every push, and a
   deploy stage only by hand on `main`.
@@ -151,6 +151,7 @@ Swarm, is in Chinese: [guides/deployment.md](guides/deployment.md).
 | [reports/evaluation-report.html](reports/evaluation-report.html) | Chinese | Consolidated evaluation report: architecture, quality evidence, security, the cloud platform decision with its cost model and calculator, scores and risks |
 | [reports/review-2026-10-29.md](reports/review-2026-10-29.md) | Chinese | Cross-module review: API authentication boundary, transaction atomicity, asynchronous UI ownership, current validation and cleanup evidence |
 | [reports/review-2026-11-06.md](reports/review-2026-11-06.md) | Chinese | Naming gates, shared parameter editing, cache synchronization, resource cancellation, SFTP and redirect boundaries, current validation and delivery evidence |
+| [reports/review-2026-12-14.md](reports/review-2026-12-14.md) | Chinese | 1.0.1 development build, Wrapper verification, Airflow coverage and Windows upgrade evidence |
 | [reports/review-2026-11-20.md](reports/review-2026-11-20.md) | Chinese | 1.0.0: the single version, the Windows installer and its lifecycle, the staged CI/CD, the UI design baseline, the live monitor and `GET /status`, with the verification evidence |
 | [reports/pricing-evidence.md](reports/pricing-evidence.md) | Chinese | Sources and calculations behind the cloud prices |
 | [CHANGELOG.md](CHANGELOG.md) | English | Changes per product version, from 1.0.0, then the development history before it |

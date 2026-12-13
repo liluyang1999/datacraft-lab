@@ -220,6 +220,11 @@ jobs:
       - name: Assert the desktop suite executed its tests
         run: python -B cicd/build/check_test_counts.py --project desktop
 
+      # Exercise the native window at fractional scale after counting the unfiltered suite.
+      - name: Check the Windows compact layout at 125 percent
+        if: matrix.os == 'windows-2025'
+        run: ./mvnw.cmd -B -ntp -Pdesktop -pl :datacraft-desktop -am test "-Dtest=MainWindowTest#allViewsKeepActionsWithinASmallScaledWorkArea" -Dglass.win.uiScale=1.25 -Ddatacraft.requireScale=1.25
+
       - name: Upload the UI snapshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

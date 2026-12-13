@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / "cicd" / "release"))
@@ -34,6 +35,48 @@ SINGLE_INSTANCE = (REPOSITORY / "desktop/src/main/java/com/example/datacraft/des
 
 
 class InstallerSourceTests(unittest.TestCase):
+    def test_refusal_must_have_the_expected_reason(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(lifecycle, "run_setup", return_value=1):
+            work = Path(temp)
+            log = work / "test.log"
+            log.write_text("download error", encoding="utf-8")
+            with self.assertRaises(lifecycle.Failed):
+                lifecycle.refused(None, work, "test", reason="不会降级")
+            log.write_text("不会降级" + "x" * 6000, encoding="utf-8-sig")
+            self.assertEqual(1, lifecycle.refused(None, work, "test", reason="不会降级"))
+
+    def test_upgrade_requires_a_distinct_older_build_and_hosted_windows(self):
+        env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Windows"}
+        with self.assertRaises(lifecycle.Failed):
+            lifecycle.require_upgrade({}, "2.3.9", "2.3.10")
+        for version in ("2.3.10", "2.4.0"):
+            with self.assertRaises(lifecycle.Failed):
+                lifecycle.require_upgrade(env, version, "2.3.10")
+        lifecycle.require_upgrade(env, "2.3.9", "2.3.10")
+
+    def test_a_changed_installer_cannot_be_used_in_the_upgrade(self):
+        with tempfile.TemporaryDirectory() as temp:
+            setup = Path(temp) / "Setup.exe"
+            setup.write_bytes(b"original")
+            digest = builder.sha256(setup)
+            setup.with_suffix(".exe.sha256").write_text(f"{digest}  Setup.exe\n", encoding="ascii")
+            self.assertEqual(digest, lifecycle.checked_digest(setup))
+            setup.write_bytes(b"changed")
+            with self.assertRaises(lifecycle.Failed):
+                lifecycle.checked_digest(setup)
+
+    def test_a_stale_first_frame_does_not_validate_a_second_launch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            layout = lifecycle.Layout()
+            (home / "logs").mkdir()
+            (home / "logs/desktop-0.log").write_text(
+                f"first frame\nWindows shell identity: {layout.identity}\n", encoding="utf-8")
+            success = subprocess.CompletedProcess([], 0)
+            with patch.object(lifecycle.subprocess, "run", return_value=success):
+                with self.assertRaises(lifecycle.Failed):
+                    lifecycle.smoke(layout, home / "test.exe", home)
+
     def test_the_installer_takes_its_version_and_payload_from_the_build_only(self):
         for name in ("AppVersion", "AppImage", "SetupIcon", "OutDir", "ChineseMessages"):
             with self.subTest(define=name):

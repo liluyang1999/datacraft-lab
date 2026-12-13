@@ -167,8 +167,8 @@ public final class AirflowModels {
   }
 
   /** One bounded monitor page and the visible total reported by Airflow for this identity. */
-  public record ActiveTaskPage(List<ActiveTask> rows, OptionalLong totalEntries) {
-    public ActiveTaskPage {
+  public record MonitorPage<T>(List<T> rows, OptionalLong totalEntries) {
+    public MonitorPage {
       rows = List.copyOf(rows);
       if (totalEntries.isPresent() && totalEntries.getAsLong() < rows.size()) {
         totalEntries = OptionalLong.empty();

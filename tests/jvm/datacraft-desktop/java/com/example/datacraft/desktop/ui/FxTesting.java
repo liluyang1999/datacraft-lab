@@ -221,6 +221,9 @@ final class FxTesting {
         .getPixelReader()
         .getPixels(0, 0, width, height, PixelFormat.getIntArgbInstance(), pixels, 0, width);
     Path directory = Path.of(System.getProperty("basedir", "."), "target", "ui-snapshots");
+    if (System.getProperty("datacraft.requireScale") != null) {
+      directory = directory.resolve("scaled");
+    }
     try {
       Files.createDirectories(directory);
       Path file = directory.resolve(name + ".png");

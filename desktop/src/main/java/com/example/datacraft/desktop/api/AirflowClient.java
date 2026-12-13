@@ -1,13 +1,13 @@
 package com.example.datacraft.desktop.api;
 
 import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
-import com.example.datacraft.desktop.api.AirflowModels.ActiveTaskPage;
 import com.example.datacraft.desktop.api.AirflowModels.Component;
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
 import com.example.datacraft.desktop.api.AirflowModels.DagRun;
 import com.example.datacraft.desktop.api.AirflowModels.Health;
 import com.example.datacraft.desktop.api.AirflowModels.ImportError;
 import com.example.datacraft.desktop.api.AirflowModels.LogChunk;
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.AirflowModels.Pool;
 import com.example.datacraft.desktop.api.AirflowModels.Task;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
@@ -25,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -275,34 +276,44 @@ public final class AirflowClient {
   }
 
   /** The DAG files that fail to parse, newest first. */
-  public CompletableFuture<List<ImportError>> importErrors() {
+  public CompletableFuture<MonitorPage<ImportError>> importErrors() {
     return authorized(
         "GET",
         "/api/v2/importErrors?limit=" + LIVE_LIMIT + "&order_by=-timestamp",
         null,
         body -> {
           List<ImportError> errors = new ArrayList<>();
-          for (JsonNode error : array(body, "import_errors")) {
+          for (JsonNode error : monitorRows(body, "import_errors")) {
+            JsonNode id = error.path("import_error_id");
+            if (!id.isIntegralNumber()
+                || !id.canConvertToLong()
+                || id.asLong() <= 0
+                || text(error, "filename").isBlank()) {
+              throw malformedPage();
+            }
             errors.add(
                 new ImportError(
-                    error.path("import_error_id").asLong(0),
+                    id.asLong(),
                     text(error, "filename"),
                     instant(error, "timestamp"),
                     text(error, "stack_trace")));
           }
-          return List.copyOf(errors);
+          return monitorPage(body, errors, ImportError::id);
         });
   }
 
-  /** Every pool with its slot counts. */
-  public CompletableFuture<List<Pool>> pools() {
+  /** The first page of pools with their slot counts. */
+  public CompletableFuture<MonitorPage<Pool>> pools() {
     return authorized(
         "GET",
         "/api/v2/pools?limit=" + LIVE_LIMIT + "&order_by=name",
         null,
         body -> {
           List<Pool> pools = new ArrayList<>();
-          for (JsonNode pool : array(body, "pools")) {
+          for (JsonNode pool : monitorRows(body, "pools")) {
+            if (text(pool, "name").isBlank()) {
+              throw malformedPage();
+            }
             pools.add(
                 new Pool(
                     text(pool, "name"),
@@ -313,7 +324,7 @@ public final class AirflowClient {
                     pool.path("deferred_slots").asInt(0),
                     pool.path("open_slots").asInt(0)));
           }
-          return List.copyOf(pools);
+          return monitorPage(body, pools, Pool::name);
         });
   }
 
@@ -322,7 +333,7 @@ public final class AirflowClient {
    * for retry or reschedule), in Airflow's descending start-date order, at most {@link #LIVE_LIMIT}
    * rows. The visible total counts all matching instances, not just the first page.
    */
-  public CompletableFuture<ActiveTaskPage> activeTasks() {
+  public CompletableFuture<MonitorPage<ActiveTask>> activeTasks() {
     StringBuilder path =
         new StringBuilder("/api/v2/dags/~/dagRuns/~/taskInstances?limit=")
             .append(LIVE_LIMIT)
@@ -336,10 +347,21 @@ public final class AirflowClient {
         null,
         body -> {
           List<ActiveTask> tasks = new ArrayList<>();
-          for (JsonNode task : array(body, "task_instances")) {
-            String taskId = task.path("task_id").asText("");
-            if (taskId.isEmpty()) {
+          JsonNode rows = monitorRows(body, "task_instances");
+          for (JsonNode task : rows) {
+            String taskId = text(task, "task_id");
+            if (taskId.isBlank()) {
               continue;
+            }
+            JsonNode index = task.path("map_index");
+            if (text(task, "dag_id").isBlank()
+                || text(task, "dag_run_id").isBlank()
+                || !ACTIVE_STATES.contains(text(task, "state"))
+                || (!index.isMissingNode()
+                    && (!index.isIntegralNumber()
+                        || !index.canConvertToInt()
+                        || index.asInt() < -1))) {
+              throw malformedPage();
             }
             tasks.add(
                 new ActiveTask(
@@ -354,13 +376,41 @@ public final class AirflowClient {
                     instant(task, "start_date"),
                     instant(task, "queued_when")));
           }
-          JsonNode total = body.path("total_entries");
-          OptionalLong visibleTotal =
-              total.isIntegralNumber() && total.canConvertToLong()
-                  ? OptionalLong.of(total.asLong())
-                  : OptionalLong.empty();
-          return new ActiveTaskPage(tasks, visibleTotal);
+          MonitorPage<ActiveTask> page = monitorPage(body, tasks, ActiveTask::key);
+          // Keep useful rows from older servers with placeholders only if coverage stays explicit.
+          if (rows.size() > tasks.size() && (tasks.isEmpty() || page.complete())) {
+            throw malformedPage();
+          }
+          return page;
         });
+  }
+
+  private static ApiException malformedPage() {
+    return new ApiException(ApiError.PROTOCOL, 200, "invalid Airflow monitor page");
+  }
+
+  private static JsonNode monitorRows(JsonNode body, String field) {
+    JsonNode rows = array(body, field);
+    if (rows.size() > LIVE_LIMIT) {
+      throw malformedPage();
+    }
+    return rows;
+  }
+
+  private static <T, K> MonitorPage<T> monitorPage(
+      JsonNode body, List<T> rows, Function<T, K> key) {
+    var seen = new HashSet<K>();
+    for (T row : rows) {
+      if (!seen.add(key.apply(row))) {
+        throw malformedPage();
+      }
+    }
+    JsonNode total = body.path("total_entries");
+    OptionalLong visibleTotal =
+        total.isIntegralNumber() && total.canConvertToLong()
+            ? OptionalLong.of(total.asLong())
+            : OptionalLong.empty();
+    return new MonitorPage<>(rows, visibleTotal);
   }
 
   /** One part of a task's log; pass the returned {@code next} to read on. */
@@ -563,7 +613,7 @@ public final class AirflowClient {
     return line.append(event).toString();
   }
 
-  private static Iterable<JsonNode> array(JsonNode body, String field) {
+  private static JsonNode array(JsonNode body, String field) {
     JsonNode node = body.path(field);
     if (!node.isArray()) {
       throw new ApiException(ApiError.PROTOCOL, 200, "the answer has no \"" + field + "\" array");

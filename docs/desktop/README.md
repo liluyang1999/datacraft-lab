@@ -30,6 +30,8 @@ SQLite 会复用空闲页，文件大小可能保持不变。
 
 监控页的引擎与资源池卡片用短数字展示负载，选择 ⓘ 可查看并复制精确值。部分读取失败时，
 “需要关注”会标出未更新的区域，原数据保留到下次成功刷新。切换连接会清空旧数据。
+任务、资源池、导入错误分别显示当前账号可见的前 50 项。总数不明或结果超过一页时，
+点“覆盖不完整”查看范围。此时仍会列出已看到的异常，空列表也不会显示正常结论。
 
 ## 运行
 
@@ -88,9 +90,9 @@ Airflow 用户名与口令是其中的 `AIRFLOW_ADMIN_USERNAME` 与 `AIRFLOW_ADM
 JavaFX 窗口继续使用应用图标；不会自动固定任务栏。验证器使用临时数据目录，检查注册作用域和实际快捷方式元数据，
 不代表已经人工核对 Explorer 任务栏中的大小、缩放和视觉表现。
 
-CI 的 build 阶段从 `build.bat` 构建安装包，再完整验证一遍：默认目录安装、启动、运行中拒绝安装、修复、
-拒绝降级、卸载并保留数据目录、自选目录安装与卸载（`cicd/desktop/verify_install.py`）。没有管理员权限时，
-可用每用户的测试变体在本机走同样的流程，见[开发指南](../guides/development.md#desktop-release-buildbat-runbat-and-the-installer-lifecycle)。
+CI 在隔离 Windows 上用 `build.bat` 分别构建前一版本和当前版本，验证默认与自选目录、运行中拒绝安装、
+原位修复、升级、旧安装包拒绝降级、启动和卸载后保留测试数据。每用户测试变体只检查本身的安装流程。
+跨版本、公共桌面和机器级注册表检查仅在托管环境进行，见[开发指南](../guides/development.md#desktop-release-buildbat-runbat-and-the-installer-lifecycle)。
 
 ## 打包
 

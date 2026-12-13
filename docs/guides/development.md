@@ -365,8 +365,10 @@ overrides the jar path.
 `check-image-build.sh` also needs Python 3 (`PYTHON` selects the interpreter) and builds offline
 from the local Maven repository; it needs no Docker, so it shows on any workstation whether the
 builder image would still compile.
-`check-maven-wrapper.sh` needs network access, because the wrapper downloads Maven before it
-rejects the checksum. `cicd/airflow/install-airflow.sh` installs into the current Python
+`check-maven-wrapper.sh` needs Python, curl, unzip, a JDK and network access to Maven Central.
+It obtains one pinned ZIP, checks its digest and exercises both the rejected and accepted downloads
+through a loopback server. A transport error cannot satisfy the negative check. The server and
+two temporary Maven homes are discarded on exit. `cicd/airflow/install-airflow.sh` installs into the current Python
 environment, so run it inside a virtual environment. `cicd/stacks/check-stack-files.sh` needs
 Docker, and refuses to run while `deploy/compose/.env` exists because that file may hold real
 secrets.
@@ -383,12 +385,16 @@ runs. `run.bat` starts the console from the sources (`./mvnw -f desktop/pom.xml 
 `cicd/desktop/verify_install.py` walks the installer through its lifecycle: a clean machine; a
 silent install into `C:\Program Files\DatacraftLab` with its uninstall key (name 数艺工坊,
 publisher, the source version, location) and Start menu shortcut; the installed app reaching its
-first frame with a temporary data folder; Setup refusing while that app runs; a repair; a refused
-downgrade (a higher version registered for the moment); an uninstall that removes the folder, the
-shortcut and the key and keeps the data folder; then an install into a chosen folder and its
-uninstall. CI runs it elevated on the installer job. Without administrator rights, build and walk
-the per-user fixture variant instead, which has its own identity, folder and key and leaves nothing
-behind (the running-app check needs the machine installer):
+first frame with a temporary data folder, refusal while running, repair in place, malformed and
+simulated higher registrations, uninstall with data retention, and a chosen-folder round trip.
+Each refusal requires the expected message in its own Setup log. A launch must add fresh log lines.
+
+Only the isolated Windows installer job supplies `--previous-root previous`. It rebuilds both
+checkouts through their own `build.bat`, checks both hashes and verifies the optional desktop
+shortcut, live window icon handles and actual older → current → refused older sequence.
+It reopens a synthetic SQLite profile, checks the registered version and active classpath and
+verifies the profile after uninstall. This does not exercise taskbar pinning or a system reboot.
+For per-user checks, use the separate fixture identity, folder and key on a disposable test profile.
 
 ```powershell
 python -B cicd/desktop/build_installer.py --fixture local
