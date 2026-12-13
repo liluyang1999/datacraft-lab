@@ -32,6 +32,14 @@ class FormatsTest {
   }
 
   @Test
+  void identifiersKeepBothEndsAcrossUnicodeBoundaries() {
+    assertEquals("12345678901234567", Formats.identifierPreview("12345678901234567"));
+    assertEquals("1234567😀…🍎abcdefg", Formats.identifierPreview("1234567😀89🍎abcdefg"));
+    assertEquals("a b", Formats.identifierPreview(" a\r\nb "));
+    assertEquals("", Formats.identifierPreview(null));
+  }
+
+  @Test
   void compactMetricsOnlyAbbreviateKnownCounts() {
     assertEquals("1.2 万", Formats.compactMetric("rows", "12000"));
     assertEquals("1.2 亿", Formats.compactMetric("expectedRows", "120000000"));

@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import statistics
+import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
@@ -410,6 +411,94 @@ def write_icon(directory, windows=None):
     return path
 
 
+def utf8_manifest(original: bytes) -> bytes:
+    """Add per-process UTF-8 to the JDK's manifest without rewriting its DPI or trust settings."""
+    setting = "{urn:schemas-microsoft-com:asm.v3}windowsSettings"
+    code_page = "{http://schemas.microsoft.com/SMI/2019/WindowsSettings}activeCodePage"
+    try:
+        root = ET.fromstring(original)
+    except ET.ParseError as error:
+        raise Failed("Invalid Windows launcher manifest") from error
+    settings = root.findall(".//" + setting)
+    if len(settings) != 1:
+        raise Failed("Expected one Windows launcher settings block")
+    pages = [node for node in root.iter() if node.tag.split("}")[-1] == "activeCodePage"]
+    if pages:
+        if len(pages) == 1 and settings[0].find(code_page) is pages[0] and pages[0].text == "UTF-8":
+            return original
+        raise Failed("Conflicting Windows launcher code page")
+    # Keep existing namespace prefixes and every other byte intact.
+    addition = b'<activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>'
+    updated, count = re.subn(rb"(?=</(?:[\w.-]+:)?windowsSettings\s*>)", addition, original)
+    if count != 1 or ET.fromstring(updated).find(f".//{setting}/{code_page}") is None:
+        raise Failed("Cannot safely update the Windows launcher manifest")
+    return updated
+
+
+def configure_windows_launcher(launcher: Path) -> None:
+    """Update RT_MANIFEST #1 on the freshly generated launcher before AOT training or signing."""
+    assert sys.platform == "win32"
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    manifest, resource_id = 24, 1
+    callback = c.WINFUNCTYPE(w.BOOL, w.HMODULE, c.c_void_p, c.c_void_p, w.WORD, w.LPARAM)
+
+    def api(name, result, *args):
+        fn = getattr(kernel, name)
+        fn.argtypes, fn.restype = args, result
+        return fn
+
+    def require(result):
+        if not result:
+            raise c.WinError(c.get_last_error())
+        return result
+
+    def read():
+        load = api("LoadLibraryExW", w.HMODULE, w.LPCWSTR, w.HANDLE, w.DWORD)
+        unload = api("FreeLibrary", w.BOOL, w.HMODULE)
+        languages = api("EnumResourceLanguagesW", w.BOOL, w.HMODULE, c.c_void_p, c.c_void_p, callback, w.LPARAM)
+        find = api("FindResourceExW", w.HANDLE, w.HMODULE, c.c_void_p, c.c_void_p, w.WORD)
+        size = api("SizeofResource", w.DWORD, w.HMODULE, w.HANDLE)
+        resource = api("LoadResource", w.HANDLE, w.HMODULE, w.HANDLE)
+        lock = api("LockResource", c.c_void_p, w.HANDLE)
+        ids = []
+
+        @callback
+        def collect(_module, _kind, _name, language, _parameter):
+            ids.append(language)
+            return True
+
+        module = require(load(str(launcher.resolve()), None, 2))  # LOAD_LIBRARY_AS_DATAFILE
+        try:
+            require(languages(module, manifest, resource_id, collect, 0))
+            if len(ids) != 1:
+                raise Failed("Expected one launcher manifest language")
+            entry = require(find(module, manifest, resource_id, ids[0]))
+            data = require(lock(require(resource(module, entry))))
+            return ids[0], c.string_at(data, require(size(module, entry)))
+        finally:
+            require(unload(module))
+
+    language, original = read()
+    updated = utf8_manifest(original)
+    if updated == original:
+        return
+    begin = api("BeginUpdateResourceW", w.HANDLE, w.LPCWSTR, w.BOOL)
+    write = api("UpdateResourceW", w.BOOL, w.HANDLE, c.c_void_p, c.c_void_p, w.WORD, c.c_char_p, w.DWORD)
+    end = api("EndUpdateResourceW", w.BOOL, w.HANDLE, w.BOOL)
+    handle = require(begin(str(launcher), False))
+    commit = False
+    try:
+        require(write(handle, manifest, resource_id, language, updated, len(updated)))
+        commit = True
+    finally:
+        require(end(handle, not commit))
+    if read() != (language, updated):
+        raise Failed("Windows launcher manifest verification failed")
+
+
 def layout(image):
     """(launcher, cfg file) of a jpackage app image on this platform."""
     if os.name == "nt":
@@ -606,6 +695,9 @@ def package(root, skip_aot, startup_samples=STARTUP_SAMPLES, startup_budget_ms=1
     launcher, cfg = layout(image)
     if not launcher.is_file() or not cfg.is_file():
         raise Failed(f"jpackage did not produce {launcher} and {cfg}")
+    if sys.platform == "win32":
+        launcher.chmod(launcher.stat().st_mode | stat.S_IWUSR)
+        configure_windows_launcher(launcher)
     runtime = image / ("runtime" if os.name == "nt" else "lib/runtime")
     if sys.platform == "darwin":
         runtime = image / "Contents/runtime/Contents/Home"

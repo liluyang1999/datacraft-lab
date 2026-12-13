@@ -1405,6 +1405,8 @@
 /* Paint only: no translated hit area, layout change, or animation per allocated table row. */
 .button:pressed,
 .button:armed,
+.button.quiet:pressed,
+.button.quiet:armed,
 .toggle-button:pressed,
 .toggle-button:armed,
 .menu-button:pressed,
@@ -1520,6 +1522,21 @@
 .root:high-contrast .toggle-button:hover,
 .root:high-contrast .menu-button:hover {
     -fx-border-color: -dc-focus;
+}
+
+.root:high-contrast .button:pressed,
+.root:high-contrast .button:armed,
+.root:high-contrast .toggle-button:pressed,
+.root:high-contrast .toggle-button:armed,
+.root:high-contrast .menu-button:pressed,
+.root:high-contrast .menu-button:showing {
+    -fx-background-color: -dc-pressed-top;
+    -fx-text-fill: -dc-text;
+}
+
+.root:high-contrast .button.primary:pressed .icon,
+.root:high-contrast .button.primary:armed .icon {
+    -fx-stroke: -dc-text;
 }
 
 .root:high-contrast .button:disabled,

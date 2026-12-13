@@ -487,13 +487,13 @@ public final class JobsView implements View {
     Label name = Controls.compactLabel(label, "caption");
     name.setPrefWidth(96);
     name.setMaxWidth(96);
-    Label text = Controls.compactLabel(Formats.preview(value, 96), "mono");
+    Label text = Controls.compactLabel(Formats.identifierPreview(value), "mono");
     text.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
     HBox.setHgrow(text, Priority.ALWAYS);
     Button copy =
         Controls.iconButton(
             Icons.of(Glyph.COPY, 16),
-            "复制指标原值",
+            "复制 " + Formats.preview(label, 16) + " 原值",
             () -> {
               ClipboardContent content = new ClipboardContent();
               content.putString(value);

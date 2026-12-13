@@ -4,6 +4,7 @@ import static com.example.datacraft.desktop.ui.FxTesting.onFx;
 import static com.example.datacraft.desktop.ui.ThemeContrastTest.minimum;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.ui.theme.Fonts;
@@ -56,17 +57,30 @@ class ThemeReadabilityTest {
             root.layout();
             var bounds = button.getLayoutBounds();
             button.pseudoClassStateChanged(PseudoClass.getPseudoClass("focus-visible"), true);
+            button.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), true);
+            root.applyCss();
+            var hovered = button.getBackground().getFills().getFirst().getFill();
             button.arm();
             root.applyCss();
             root.layout();
+            var armed = button.getBackground().getFills().getFirst().getFill();
+            assertNotEquals(hovered, armed, "keyboard press must remain visible under hover");
             assertEquals(bounds, button.getLayoutBounds());
             var stroke = button.getBorder().getStrokes().getFirst();
             assertTrue(stroke.getWidths().getTop() >= 2);
             assertEquals(1.0, assertInstanceOf(Color.class, stroke.getTopStroke()).getOpacity());
             root.pseudoClassStateChanged(PseudoClass.getPseudoClass("high-contrast"), true);
             root.applyCss();
-            assertInstanceOf(Color.class, button.getBackground().getFills().getFirst().getFill());
+            Color pressed =
+                assertInstanceOf(
+                    Color.class, button.getBackground().getFills().getFirst().getFill());
             button.disarm();
+            root.applyCss();
+            assertNotEquals(
+                pressed,
+                button.getBackground().getFills().getFirst().getFill(),
+                "solid high contrast actions also need distinct press feedback");
+            button.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), false);
             button.pseudoClassStateChanged(PseudoClass.getPseudoClass("focus-visible"), false);
             root.pseudoClassStateChanged(PseudoClass.getPseudoClass("high-contrast"), false);
           }

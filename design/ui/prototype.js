@@ -152,6 +152,7 @@ function overview() {
 }
 
 function jobs() {
+  const digest = "9f2c4e1a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a";
   return `<div class="split">
     <div class="job-list"><div class="filters"><div class="input">名称或说明</div><div class="input value">类型　全部 ▾</div></div>
       ${JOBS.map(([name, kind], index) => `<div class="job${index === 0 ? " selected" : ""}">${icon(kind === "builtin" ? "builtin" : kind, `glyph ${kind}`)}<span class="latin">${name}</span></div>`).join("")}
@@ -172,6 +173,9 @@ function jobs() {
         <div><div class="text-success">成功</div><div class="metric latin">1.2 s</div></div></div>
       <div class="metrics">${[["1.2 万", "行数"], ["6", "列数"], ["1.8 MB", "大小"]].map(([value, label]) =>
         `<div class="metric-tile"><div class="figure latin">${value}</div><div class="caption">${label}</div></div>`).join("")}</div>
+      <div class="row"><span class="caption">SHA-256</span>
+        <span class="grow mono">${digest.slice(0, 8)}…${digest.slice(-8)}</span>
+        <button class="quiet-button" aria-label="结果指标" data-detail="rows = 12480&#10;columns = 6&#10;sha256 = ${digest}">指标详情</button></div>
       ${heading("activity", "最近运行")}${bars("ssssfssss", false, 20)}
     </div></div>`;
 }

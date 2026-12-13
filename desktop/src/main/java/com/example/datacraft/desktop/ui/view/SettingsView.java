@@ -375,7 +375,7 @@ public final class SettingsView implements View {
     location.setAccessibleText(path);
     location.setTooltip(new javafx.scene.control.Tooltip(path));
     var name = model.dataLocation().getFileName();
-    String folder = Formats.preview(name == null ? path : name.toString(), 32);
+    String folder = Formats.identifierPreview(name == null ? path : name.toString());
     location.setText(folder);
     location
         .focusedProperty()

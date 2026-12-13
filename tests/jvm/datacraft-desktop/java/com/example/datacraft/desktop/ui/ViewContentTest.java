@@ -92,12 +92,15 @@ class ViewContentTest {
   @Test
   void aShortMetricWithAnUnknownLongKeyCannotWidenItsCard() {
     String key = "自定义指标名称".repeat(100);
+    String digest = "0123456789abcdef".repeat(4);
     backends.engine.on(
         "POST /jobs/echo/runs",
         200,
         "{\"jobName\":\"echo\",\"status\":\"SUCCEEDED\",\"message\":\"ok\",\"metrics\":{\""
             + key
-            + "\":\"42\",\"rows\":\"9223372036854775807\"}}");
+            + "\":\"42\",\"rows\":\"9223372036854775807\",\"sha256\":\""
+            + digest
+            + "\"}}");
     JobsModel model =
         onFx(
             () ->
@@ -130,12 +133,20 @@ class ViewContentTest {
                   .findFirst()
                   .orElseThrow();
           assertTrue(caption.getWidth() <= 180, "one metric caption must remain a compact card");
+          assertTrue(FxTesting.shows(root, "01234567…89abcdef"));
+          assertTrue(
+              FxTesting.find(root, Label.class).stream()
+                  .noneMatch(label -> digest.equals(label.getText())));
+          assertTrue(
+              FxTesting.find(root, Button.class).stream()
+                  .anyMatch(button -> "复制 SHA-256 原值".equals(button.getAccessibleText())));
           Button details =
               FxTesting.find(root, Button.class).stream()
                   .filter(button -> "指标详情".equals(button.getText()))
                   .findFirst()
                   .orElseThrow();
           String complete = openedDetail(details);
+          assertTrue(complete.contains("sha256 = " + digest));
           assertTrue(complete.contains(key + " = 42"));
           assertTrue(
               complete.contains("rows = 9223372036854775807"),

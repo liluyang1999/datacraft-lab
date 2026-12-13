@@ -315,7 +315,8 @@ button.quiet-button.danger:hover { background: var(--dc-failed-wash); }
 button, select {
     transition: background-color var(--dc-motion-press) ease-out, box-shadow var(--dc-motion-press) ease-out;
 }
-button:enabled:active, select:enabled:active {
+button:enabled:active, select:enabled:active,
+button.quiet-button.danger:enabled:active {
     background: linear-gradient(to bottom, var(--dc-pressed-top), var(--dc-pressed-bottom));
     box-shadow: inset 0 1px var(--dc-glass-rim);
 }
@@ -343,7 +344,11 @@ button.primary:enabled:active {
     button:focus-visible, select:focus-visible, input:focus-visible, .nav button:focus-visible {
         outline: 2px solid Highlight;
     }
-    button:active, [aria-pressed="true"], [aria-current="page"] {
+    button:enabled:active, [aria-pressed="true"], [aria-current="page"] {
         border-color: Highlight;
+    }
+    button:enabled:active {
+        outline: 2px solid Highlight;
+        outline-offset: -3px;
     }
 }

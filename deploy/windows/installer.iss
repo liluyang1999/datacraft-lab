@@ -258,9 +258,21 @@ end;
 { Keep a registered installation in place, including repairs of a missing launcher.
   Reject redirected paths before Setup has any opportunity to write to them. }
 function FolderProblem(Directory: String): String;
-var Existing: String;
+var Existing: String; Index: Integer;
 begin
   Result := '';
+  { The Windows class path is semicolon-separated. JDK 25 also escapes supplementary
+    characters as separate surrogates when constructing a file URL for each JAR. }
+  if Pos(';', Directory) <> 0 then begin
+    Result := '启动路径不能包含分号，请选择其他文件夹。';
+    Exit;
+  end;
+  for Index := 1 to Length(Directory) do begin
+    if (Ord(Directory[Index]) >= $D800) and (Ord(Directory[Index]) <= $DFFF) then begin
+      Result := '启动路径含有暂不支持的字符，请选择不含表情符号等扩展字符的文件夹。';
+      Exit;
+    end;
+  end;
   if (Length(Directory) < 4) or (Copy(Directory, 2, 2) <> ':\') or
      UnsafeDirectory(Directory) or ContainsReparsePoint(Directory) then begin
     Result := '请选择本地磁盘上不含链接或重定向的安装文件夹。';

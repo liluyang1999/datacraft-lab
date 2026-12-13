@@ -10,7 +10,7 @@ without administrator rights and without touching a real installation.
     runtime, one Start menu shortcut and one uninstall key whose name, publisher, version (the
     single version source) and location are right.
 3.  The installed app starts (--smoke) with a temporary data folder and reaches its first frame.
-4.  While the installed app runs, Setup refuses and the program stays as it was.
+4.  While the installed app runs, both Setup and Uninstall refuse. The program stays as it was.
 5.  Setup refuses relocation; running it again repairs a missing launcher in place.
 6.  A malformed DisplayVersion and a simulated higher version are refused separately.
 7.  The uninstaller removes the folder, the shortcut and the key, and leaves the data folder the app
@@ -268,8 +268,13 @@ def smoke(layout, program, home):
                                capture_output=True, timeout=SMOKE_TIMEOUT)
     text = log.read_bytes()[offset:].decode("utf-8", errors="replace") if log.is_file() else ""
     if completed.returncode != 0 or "first frame" not in text or f"Windows shell identity: {layout.identity}" not in text:
-        raise Failed(f"the installed app did not start cleanly (exit {completed.returncode}):\n"
-                     f"{text[-3000:]}")
+        # Only report known diagnostic categories. JVM output may contain paths or environment data.
+        reason = "no fresh first frame or shell identity"
+        if b"could not find java.dll" in (completed.stderr or b""):
+            reason = "launcher could not find java.dll"
+        elif b"ClassNotFoundException" in (completed.stderr or b""):
+            reason = "launcher could not load the application class"
+        raise Failed(f"the installed app did not start cleanly (exit {completed.returncode}): {reason}")
 
 
 def mutex_held(identity):
@@ -288,6 +293,15 @@ def mutex_held(identity):
     return False
 
 
+def refuse_running_uninstall(directory, work):
+    log = work / "4-running-uninstall.log"
+    result = subprocess.run([str(directory / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES",
+                             "/NORESTART", f"/LOG={log}"], capture_output=True, timeout=SETUP_TIMEOUT)
+    if not result.returncode or "数艺工坊正在运行" not in setup_log(log):
+        raise Failed(f"expected running-app refusal from uninstaller, got exit {result.returncode}")
+    return result.returncode
+
+
 def refuses_while_running(layout, setup, program, home, work):
     if mutex_held(layout.identity):
         raise Failed(f"another process already holds {layout.identity}: close 数艺工坊 before this check")
@@ -304,10 +318,11 @@ def refuses_while_running(layout, setup, program, home, work):
             time.sleep(0.5)
         window = check_window_icons(app, program, deadline)
         code = refused(setup, work, "4-running", reason="数艺工坊正在运行")
+        uninstall_code = refuse_running_uninstall(program.parent, work)
         if app.poll() is not None or not mutex_held(layout.identity) or program.stat().st_mtime_ns != before:
-            raise Failed("Setup refused but replaced the program of the running app")
+            raise Failed("running application changed after an installer refusal")
         close_window(app, window)
-        return code
+        return code, uninstall_code
     finally:
         if app.poll() is None:
             app.terminate()
@@ -485,6 +500,11 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
         foreign.mkdir()
         sentinel = foreign / "untouched.txt"
         sentinel.write_bytes(b"foreign")
+        for suffix, name in (("a;b", "separator"), ("test-\U0001f5c3", "supplementary")):
+            unsupported = work / suffix
+            refused(setup, work, f"1-{name}", [f"/DIR={unsupported}"], reason="启动路径")
+            if unsupported.exists() or registry(layout) is not None:
+                raise Failed("an unsupported class path created an installation")
         refused(setup, work, "1-foreign-folder", [f"/DIR={foreign}"], reason="所选文件夹已有文件")
         if sentinel.read_bytes() != b"foreign" or registry(layout) is not None:
             raise Failed("refusing a foreign directory changed it or created a registration")
@@ -507,7 +527,7 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
                 raise Failed("refusing a junction wrote across it or created a registration")
         finally:
             link.rmdir()  # On Windows removes the junction, never its target.
-        steps.append("1 foreign non-empty and redirected directories refused without writes")
+        steps.append("1 foreign, redirected and unsupported class path directories refused without writes")
 
         install(setup, work, "2-install")
         owned = layout.default_dir
@@ -520,8 +540,9 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
         smoke(layout, program, home)
         steps.append("3 installed app reached its first frame with the expected Windows identity")
 
-        code = refuses_while_running(layout, setup, program, homes / "running", work)
-        steps.append(f"4 checked title, window icons and process identity, refused while running (exit {code}), closed")
+        code, removal = refuses_while_running(layout, setup, program, homes / "running", work)
+        check_installed(layout, layout.default_dir, version)
+        steps.append(f"4 checked title, icons, owner, blocked setup ({code}) and uninstall ({removal}), closed")
 
         refused(setup, work, "5-refuse-relocation", [f"/DIR={custom}"], reason="须使用已登记的原安装位置")
         if custom.exists():

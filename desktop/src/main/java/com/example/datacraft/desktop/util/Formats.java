@@ -35,10 +35,26 @@ public final class Formats {
     if (limit < 1) {
       throw new IllegalArgumentException("limit must be positive");
     }
-    String text = value == null ? "" : value.replaceAll("\\s+", " ").strip();
+    String text = singleLine(value);
     return text.codePointCount(0, text.length()) <= limit
         ? text
         : text.substring(0, text.offsetByCodePoints(0, limit - 1)) + "…";
+  }
+
+  /** Keep both ends of identifiers, digests and folder names, even in a wide window. */
+  public static String identifierPreview(String value) {
+    String text = singleLine(value);
+    int edge = 8;
+    if (text.codePointCount(0, text.length()) <= edge * 2 + 1) {
+      return text;
+    }
+    return text.substring(0, text.offsetByCodePoints(0, edge))
+        + "…"
+        + text.substring(text.offsetByCodePoints(text.length(), -edge));
+  }
+
+  private static String singleLine(String value) {
+    return value == null ? "" : value.replaceAll("\\s+", " ").strip();
   }
 
   /** Compact display for known count metrics; the original remains available in details. */

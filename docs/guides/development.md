@@ -395,7 +395,14 @@ silent install into `C:\Program Files\DatacraftLab` with its uninstall key (name
 publisher, the source version, location) and Start menu shortcut; the installed app reaching its
 first frame with a temporary data folder, refusal while running, repair in place, malformed and
 simulated higher registrations, uninstall with data retention, and a chosen-folder round trip.
-Each refusal requires the expected message in its own Setup log. A launch must add fresh log lines.
+Each refusal requires the expected message in its own log, including separate Setup and
+Uninstall attempts while the app is running. A launch must add fresh log lines.
+The Windows build adds a per-process UTF-8 declaration to the generated launcher's existing
+manifest before training, preserving elevation and DPI settings. This lets the runtime find
+java.dll in a Chinese path on Windows 10 1903 or later even with a different system code page.
+The custom path exercise includes Chinese and spaces. Setup checks for class path separators
+and supplementary Unicode characters before writing files. JDK 25 splits the former and
+encodes surrogate halves separately when constructing JAR URLs for the latter.
 
 Only the isolated Windows installer job supplies `--previous-root previous`. It rebuilds both
 checkouts through their own `build.bat`, checks both hashes and verifies the optional desktop

@@ -38,8 +38,10 @@ class GeneratedOutputTests(unittest.TestCase):
         css = (REPOSITORY / "design/ui/prototype.css").read_text(encoding="utf-8")
         self.assertIn("@media (forced-colors: active)", css)
         self.assertIn("select:focus-visible", css)
+        self.assertIn("button.quiet-button.danger:enabled:active", css)
         native = (REPOSITORY / design.BASE_CSS).read_text(encoding="utf-8")
-        for selector in (".button.quiet:focus-visible", ".nav-item:focus-visible",
+        for selector in (".button.quiet:focus-visible", ".button.quiet:armed",
+                         ".root:high-contrast .button:pressed", ".nav-item:focus-visible",
                          ".switch:focus-visible", ".root:high-contrast"):
             self.assertIn(selector, native)
 
@@ -74,6 +76,7 @@ class GeneratedOutputTests(unittest.TestCase):
                   for name, values in group["tokens"].items()} for index in (0, 1)]
         pairs = [("on-badge", "badge"), ("success-text", "success-wash"),
                  ("failed-text", "failed-wash"), ("warning-text", "warning-wash"),
+                 ("failed-text", "pressed-top"), ("failed-text", "pressed-bottom"),
                  ("text", "surface"), ("text-secondary", "bg-top")]
         for theme, colours in zip(("light", "dark"), table):
             for foreground, background in pairs:

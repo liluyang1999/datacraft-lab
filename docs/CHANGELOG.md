@@ -15,11 +15,17 @@ Development build. No tag or public release.
 
 ### Fixed
 
+- The Windows launcher requests UTF-8 for its own process to support Chinese installation
+  folders on machines using a different system code page. Setup explains unsupported paths
+  before writing the application. The installer gate checks both running-app refusals.
+- Quiet actions keep visible press feedback under the pointer and in high contrast.
 - Window icons keep their transparent edges and now use a pixel format the native JavaFX
   window accepts. The Windows package check reads both icon handles from the running window.
 - Keyboard focus stays visible on quiet actions and switches. System motion preferences pause
   live indicators without changing the saved option. Windows high contrast uses solid actions.
 - Job forms show the exact default size in MiB when possible and keep the byte value in help.
+- Long checksums and folder names keep both ends in compact previews. Details and copy
+  actions retain the original values.
 - CLI smoke checks accept Windows paths containing backslashes and now exercise repeated
   arguments, exact job parameter names and precedence against the packaged JAR.
 - The monitor identifies partial or unknown coverage of pools, active tasks and import errors.

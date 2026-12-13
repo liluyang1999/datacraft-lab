@@ -35,6 +35,18 @@ SINGLE_INSTANCE = (REPOSITORY / "desktop/src/main/java/com/example/datacraft/des
 
 
 class InstallerSourceTests(unittest.TestCase):
+    def test_unsupported_java_classpath_directories_are_rejected_before_install(self):
+        self.assertIn("Pos(';', Directory)", INSTALLER)
+        self.assertIn("Ord(Directory[Index])", INSTALLER)
+        self.assertIn("启动路径", INSTALLER)
+
+    def test_no_application_log_still_reports_the_runtime_load_failure_without_private_output(self):
+        result = subprocess.CompletedProcess([], 2, stderr=b"Error: could not find java.dll\nprivate data")
+        with tempfile.TemporaryDirectory() as temp, patch.object(lifecycle.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(lifecycle.Failed, "java.dll") as error:
+                lifecycle.smoke(lifecycle.Layout(), Path("app.exe"), Path(temp))
+            self.assertNotIn("private data", str(error.exception))
+
     def test_a_restarted_launcher_must_be_our_direct_child_at_the_installed_path(self):
         launcher = Path("installed/DatacraftLab.exe")
         for pid, parent, image, expected in (
@@ -56,6 +68,23 @@ class InstallerSourceTests(unittest.TestCase):
                 lifecycle.refused(None, work, "test", reason="不会降级")
             log.write_text("不会降级" + "x" * 6000, encoding="utf-8-sig")
             self.assertEqual(1, lifecycle.refused(None, work, "test", reason="不会降级"))
+
+    def test_running_uninstall_requires_its_own_nonzero_exit_and_message(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            for code, message in ((0, "数艺工坊正在运行"), (1, "文件损坏"), (1, "数艺工坊正在运行")):
+                def run(args, **kwargs):
+                    self.assertEqual(str(work / "unins000.exe"), args[0])
+                    log = next(arg[5:] for arg in args if arg.startswith("/LOG="))
+                    Path(log).write_text(message, encoding="utf-8")
+                    return subprocess.CompletedProcess(args, code)
+
+                with patch.object(lifecycle.subprocess, "run", side_effect=run):
+                    if code and message == "数艺工坊正在运行":
+                        self.assertEqual(1, lifecycle.refuse_running_uninstall(work, work))
+                    else:
+                        with self.assertRaises(lifecycle.Failed):
+                            lifecycle.refuse_running_uninstall(work, work)
 
     def test_upgrade_requires_a_distinct_older_build_and_hosted_windows(self):
         env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Windows"}

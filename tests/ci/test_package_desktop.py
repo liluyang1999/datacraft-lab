@@ -9,8 +9,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import shlex
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -35,6 +37,36 @@ def touch(path):
 
 
 class InputTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Win32 manifest resources")
+    def test_packaged_jdk_launcher_resource_can_be_updated_and_read_back(self):
+        java = shutil.which("java")
+        self.assertIsNotNone(java)
+        assert java is not None
+        with tempfile.TemporaryDirectory() as temp:
+            launcher = Path(temp) / "数艺工坊.exe"
+            shutil.copyfile(java, launcher)
+            packaging.configure_windows_launcher(launcher)
+            self.assertIn(b"activeCodePage", launcher.read_bytes())
+            digest = hashlib.sha256(launcher.read_bytes()).digest()
+            packaging.configure_windows_launcher(launcher)
+            self.assertEqual(digest, hashlib.sha256(launcher.read_bytes()).digest())
+
+    def test_windows_launcher_declares_utf8_without_replacing_dpi_or_elevation(self):
+        before = (
+            b'<assembly xmlns="urn:schemas-microsoft-com:asm.v1" xmlns:win="urn:schemas-microsoft-com:asm.v3">'
+            b'<win:trustInfo><requestedExecutionLevel level="asInvoker"/></win:trustInfo>'
+            b'<win:application><win:windowsSettings><dpiAwareness>PerMonitorV2</dpiAwareness>'
+            b'</win:windowsSettings></win:application></assembly>'
+        )
+        updated = packaging.utf8_manifest(before)
+        self.assertIn(b'xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8', updated)
+        self.assertEqual(before, re.sub(b"<activeCodePage [^>]+>UTF-8</activeCodePage>", b"", updated))
+        self.assertEqual(updated, packaging.utf8_manifest(updated))
+        for invalid in (b"<assembly/>", updated.replace(b"UTF-8", b"Legacy"), b"bad xml",
+                        before.replace(b"<win:windowsSettings>", b"<win:windowsSettings/><win:windowsSettings>")):
+            with self.subTest(invalid=invalid), self.assertRaises(packaging.Failed):
+                packaging.utf8_manifest(invalid)
+
     def test_compiler_policy_keeps_c2_for_non_windows_rendering(self):
         for system, level in (("Windows", 1), ("Linux", 4), ("Darwin", 4)):
             with self.subTest(system=system), mock.patch.object(packaging.platform, "system", return_value=system):

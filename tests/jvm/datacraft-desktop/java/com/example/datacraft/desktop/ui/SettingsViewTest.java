@@ -68,13 +68,13 @@ class SettingsViewTest {
 
   @Test
   void aLongDataDirectoryKeepsItsFullAccessiblePathAndAShortPreview() {
-    Path location = home.resolve("数艺工坊".repeat(12));
+    Path location = home.resolve("数艺工坊".repeat(12) + "新建文件夹😀");
     withView(
         location,
         (root, model) -> {
           TextField field = assertInstanceOf(TextField.class, labeled(root, "位置"));
-          assertTrue(field.getText().endsWith("…"));
-          assertTrue(field.getText().codePointCount(0, field.getText().length()) <= 32);
+          assertEquals("数艺工坊数艺工坊…工坊新建文件夹😀", field.getText());
+          assertEquals(17, field.getText().codePointCount(0, field.getText().length()));
           assertEquals(location.toString(), field.getTooltip().getText());
           assertEquals(
               location.toString(), field.queryAccessibleAttribute(AccessibleAttribute.TEXT));
