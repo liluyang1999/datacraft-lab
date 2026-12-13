@@ -52,11 +52,13 @@ public final class FakeBackends implements AutoCloseable {
   }
 
   public void healthyAirflow() {
-    airflow.on("GET /api/v2/monitor/health", 200, health("healthy"));
+    airflow.on(
+        "GET /api/v2/monitor/health", request -> StubServer.Answer.json(200, health("healthy")));
   }
 
   public void schedulerDown() {
-    airflow.on("GET /api/v2/monitor/health", 200, health("unhealthy"));
+    airflow.on(
+        "GET /api/v2/monitor/health", request -> StubServer.Answer.json(200, health("unhealthy")));
   }
 
   /** The project's jobs and DAGs with a run history, for views that should look lived in. */
@@ -344,14 +346,14 @@ public final class FakeBackends implements AutoCloseable {
   }
 
   private static String health(String scheduler) {
-    return "{\"metadatabase\":{\"status\":\"healthy\"},"
-        + "\"scheduler\":{\"status\":\""
-        + scheduler
-        + "\",\"latest_scheduler_heartbeat\":\""
-        + Instant.now().minusSeconds(3)
-        + "\"},"
-        + "\"triggerer\":{\"status\":\"healthy\",\"latest_triggerer_heartbeat\":\"2026-10-27T09:59:58+00:00\"},"
-        + "\"dag_processor\":{\"status\":\"healthy\",\"latest_dag_processor_heartbeat\":\"2026-10-27T09:59:58+00:00\"}}";
+    Instant beat = Instant.now().minusSeconds(3);
+    return """
+        {"metadatabase":{"status":"healthy"},
+         "scheduler":{"status":"%s","latest_scheduler_heartbeat":"%s"},
+         "triggerer":{"status":"healthy","latest_triggerer_heartbeat":"%s"},
+         "dag_processor":{"status":"healthy","latest_dag_processor_heartbeat":"%s"}}
+        """
+        .formatted(scheduler, beat, beat, beat);
   }
 
   static String jwt() {

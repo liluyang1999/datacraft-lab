@@ -116,7 +116,7 @@ def copy_context(root, destination):
 
 
 def maven_args(dockerfile_text):
-    """Arguments of the one `RUN mvn ... package ...` command in a Dockerfile, without `mvn`."""
+    """Extract the exact package arguments from the direct or guarded Maven invocation."""
     joined = re.sub(r"\\\r?\n", " ", dockerfile_text)
     commands = []
     for line in joined.splitlines():
@@ -124,6 +124,8 @@ def maven_args(dockerfile_text):
             continue
         for command in line[len("RUN "):].split("&&"):
             words = shlex.split(command)
+            if words[:2] == ["bash", "deploy/scripts/retry-central-429.sh"]:
+                words = words[2:]
             if words[:1] == ["mvn"] and "package" in words:
                 commands.append(words[1:])
     if len(commands) != 1:

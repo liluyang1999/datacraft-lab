@@ -291,6 +291,46 @@ class MainWindowTest {
   }
 
   @Test
+  void windowIconsUseBytePixelsAcceptedByTheNativeStage() {
+    onFx(
+        () -> {
+          window.loadIcons();
+          var icons = stage.getIcons();
+          assertTrue(icons.stream().anyMatch(image -> image.getWidth() == 32));
+          assertTrue(icons.stream().anyMatch(image -> image.getWidth() == 128));
+          for (var image : icons) {
+            var pixels = image.getPixelReader();
+            assertEquals(
+                javafx.scene.image.PixelFormat.Type.BYTE_BGRA_PRE,
+                pixels.getPixelFormat().getType());
+            assertEquals(0, pixels.getArgb(0, 0));
+            assertEquals(
+                255,
+                pixels.getArgb((int) image.getWidth() / 2, (int) image.getHeight() / 2) >>> 24);
+          }
+        });
+  }
+
+  @Test
+  void anOldHeartbeatCannotGiveTheMonitorAnAllClear() {
+    backends.airflow.on(
+        "GET /api/v2/monitor/health",
+        200,
+        """
+        {"metadatabase":{"status":"healthy"},
+         "scheduler":{"status":"healthy","latest_scheduler_heartbeat":"2000-01-01T00:00:00Z"},
+         "triggerer":{"status":"healthy","latest_triggerer_heartbeat":"2000-01-01T00:00:00Z"}}
+        """);
+    Parent root = root();
+    go(Destination.MONITOR);
+    context.monitor().refresh();
+    waitUntil("stale heartbeat", () -> shows(root, "心跳过期") && !shows(root, "一切正常"));
+    backends.healthyAirflow();
+    context.monitor().refresh();
+    waitUntil("heartbeat recovers", () -> !shows(root, "心跳过期") && shows(root, "一切正常"));
+  }
+
+  @Test
   void theNativeMonitorShowsPartialCoverageThenFailureThenRecovery() {
     String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
     backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, "51"));

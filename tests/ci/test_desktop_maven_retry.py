@@ -1,4 +1,4 @@
-"""A desktop Maven gate retries only real Maven Central download throttling."""
+"""The Maven gates retry only confirmed Maven Central download throttling."""
 import os
 from pathlib import Path
 import subprocess
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
-WRAPPER = REPO / "cicd" / "desktop" / "retry-central-429.sh"
+WRAPPER = REPO / "deploy" / "scripts" / "retry-central-429.sh"
 THROTTLED = (
     "[ERROR] org.example:artifact could not be resolved: Could not transfer artifact "
     "org.example:artifact:pom:1 from/to central (https://repo.maven.apache.org/maven2): "
@@ -60,6 +60,9 @@ class MavenRateLimitTests(unittest.TestCase):
     def test_application_429_other_repositories_and_other_errors_are_not_retried(self):
         for output in (
             "[ERROR] application test HTTP Status: 429",
+            THROTTLED + "\n[ERROR] Tests run: 10, Failures: 1, Errors: 0, Skipped: 0",
+            THROTTLED + "\n[ERROR] Checksum validation failed",
+            THROTTLED.replace("429", "4290"),
             THROTTLED.replace("repo.maven.apache.org", "example.test"),
             THROTTLED.replace("HTTP Status: 429", "HTTP Status: 404"),
         ):
@@ -67,6 +70,19 @@ class MavenRateLimitTests(unittest.TestCase):
                 result, calls = self.run_gate(output, first=5)
                 self.assertEqual(5, result.returncode)
                 self.assertEqual(["verify"], calls)
+
+    def test_package_builds_share_the_same_resolution_guard(self):
+        build = (REPO / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        image = (REPO / "deploy/docker/Dockerfile.build").read_text(encoding="utf-8")
+        self.assertIn("bash deploy/scripts/retry-central-429.sh ./mvnw ", build)
+        self.assertIn("RUN bash deploy/scripts/retry-central-429.sh mvn ", image)
+        self.assertLess(image.index("COPY .mvn/ .mvn/"), image.index("RUN bash deploy/scripts/"))
+        self.assertLess(image.index("COPY . ."), image.index("RUN bash deploy/scripts/"))
+
+    def test_the_packaging_error_has_a_location_after_the_status_code(self):
+        result, calls = self.run_gate(THROTTLED + " @ com.example:pom, line 20")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["verify", "verify -U"], calls)
 
     def test_success_does_not_retry_even_if_the_message_is_printed(self):
         result, calls = self.run_gate(THROTTLED, first=0)

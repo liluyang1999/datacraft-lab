@@ -330,11 +330,14 @@ public final class MonitorView implements View {
               .airflowHealth()
               .ifPresent(
                   value -> {
-                    database.update(value.metadatabase());
-                    scheduler.update(value.scheduler());
-                    triggerer.update(value.triggerer());
+                    Instant checkedAt = snapshot.airflow().checkedAt();
+                    database.showState(value.metadatabase(), "");
+                    scheduler.update(value.scheduler(), checkedAt);
+                    triggerer.update(value.triggerer(), checkedAt);
                     processor.setVisible(value.dagProcessor().isPresent());
-                    value.dagProcessor().ifPresent(processor::update);
+                    value
+                        .dagProcessor()
+                        .ifPresent(component -> processor.update(component, checkedAt));
                   });
         };
     status.snapshot().addListener((property, before, now) -> show.run());
@@ -357,13 +360,24 @@ public final class MonitorView implements View {
       getChildren().addAll(ring, Controls.label(name, ""), Controls.grow(), beat);
     }
 
-    void update(AirflowModels.Component component) {
+    void update(AirflowModels.Component component, Instant checkedAt) {
+      showState(component, ConnectionMonitor.heartbeatWarning(component.heartbeat(), checkedAt));
+    }
+
+    void showState(AirflowModels.Component component, String warning) {
       boolean healthy = component.healthy();
-      String state = healthy ? "正常" : "异常";
-      ring.set(healthy ? "success" : "failed", name + " " + state);
-      beat.setText(
-          component.heartbeat().map(at -> "心跳 " + Formats.ago(at, clock.instant())).orElse(state));
-      setAccessibleText(name + " " + state);
+      String state = !healthy ? "异常" : warning.isEmpty() ? "正常" : warning;
+      String tone = !healthy ? "failed" : warning.isEmpty() ? "success" : "warning";
+      ring.set(tone, name + " " + state);
+      String text =
+          healthy && warning.isEmpty()
+              ? component
+                  .heartbeat()
+                  .map(at -> "心跳 " + Formats.ago(at, clock.instant()))
+                  .orElse(state)
+              : state;
+      beat.setText(text);
+      setAccessibleText(name + " " + text);
     }
   }
 

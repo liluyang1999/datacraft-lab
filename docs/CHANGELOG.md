@@ -15,6 +15,8 @@ Development build. No tag or public release.
 
 ### Fixed
 
+- Window icons keep their transparent edges and now use a pixel format the native JavaFX
+  window accepts. The Windows package check reads both icon handles from the running window.
 - Keyboard focus stays visible on quiet actions and switches. System motion preferences pause
   live indicators without changing the saved option. Windows high contrast uses solid actions.
 - Job forms show the exact default size in MiB when possible and keep the byte value in help.
@@ -23,6 +25,9 @@ Development build. No tag or public release.
 - The monitor identifies partial or unknown coverage of pools, active tasks and import errors.
   Each section preserves its last valid rows during a failed refresh, with stale data marked.
   A missing total can no longer show a successful empty-state message.
+- An Airflow component reporting healthy with missing or implausible heartbeat data now displays
+  a warning. Its actual status and the connection remain available.
+- Linux packaging retries one confirmed Maven Central HTTP 429 during artifact resolution.
 - The Maven Wrapper gate distinguishes a failed Central transfer from an actual checksum
   rejection and verifies that a fresh download with the right digest starts Maven.
 - The Windows installer gate checks the logged refusal reason, the newly launched application,

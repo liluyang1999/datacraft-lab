@@ -181,7 +181,7 @@ snapshot_sql < tests/smoke/postgres_contract.sql
   : "${DATACRAFT_E2E_ENGINE_TOKEN:?}" "${DATACRAFT_E2E_AIRFLOW_USER:?}" "${DATACRAFT_E2E_AIRFLOW_PASSWORD:?}"
   export DATACRAFT_E2E_ENGINE_URL="http://$engine_address"
   export DATACRAFT_E2E_AIRFLOW_URL="http://$airflow_address"
-  dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -f desktop/pom.xml -Pe2e clean test
+  bash deploy/scripts/retry-central-429.sh dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -Dstyle.color=never -f desktop/pom.xml -Pe2e clean test
 )
 python3 -B cicd/build/check_test_counts.py --project desktop-compose
 

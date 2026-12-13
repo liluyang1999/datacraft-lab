@@ -123,6 +123,12 @@ class MavenArgsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"found {found}"):
                     docker_context.maven_args(text)
 
+    def test_extract_only_the_known_guard_and_preserve_the_actual_package_arguments(self):
+        guarded = DOCKERFILE.replace("RUN mvn ", "RUN bash deploy/scripts/retry-central-429.sh mvn ")
+        self.assertEqual(docker_context.maven_args(DOCKERFILE), docker_context.maven_args(guarded))
+        with self.assertRaises(ValueError):
+            docker_context.maven_args(guarded.replace("retry-central-429", "unrelated"))
+
     def test_command_line_prints_one_argument_per_line_and_reports_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             dockerfile = Path(directory) / "Dockerfile"

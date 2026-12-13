@@ -31,6 +31,9 @@ public final class ConnectionMonitor {
   /** Checks kept per backend: at the standard 5 s interval, the last ten minutes. */
   public static final int HISTORY = 120;
 
+  // A client-side freshness warning only. Airflow owns each component's actual health threshold.
+  private static final Duration HEARTBEAT_TOLERANCE = Duration.ofMinutes(5);
+
   /** One check of a backend: when, what it found, and the latency when it answered. */
   public record Sample(Instant at, State state, Optional<Duration> latency) {
 
@@ -279,33 +282,43 @@ public final class ConnectionMonitor {
   }
 
   private BackendStatus airflowStatus(AirflowModels.Health health) {
-    if (health.healthy()) {
-      String summary =
-          health
-              .scheduler()
-              .heartbeat()
-              .map(beat -> "调度器心跳 " + Formats.ago(beat, clock.instant()))
-              .orElse("正常");
-      return BackendStatus.up(health.latency(), summary, clock.instant());
-    }
+    Instant checkedAt = clock.instant();
     List<String> unhealthy = new ArrayList<>();
     if (!health.metadatabase().healthy()) {
-      unhealthy.add("元数据库");
+      unhealthy.add("元数据库异常");
     }
-    if (!health.scheduler().healthy()) {
-      unhealthy.add("调度器");
-    }
-    if (!health.triggerer().healthy()) {
-      unhealthy.add("触发器");
-    }
-    if (health.dagProcessor().map(component -> !component.healthy()).orElse(false)) {
-      unhealthy.add("DAG 处理器");
+    collectIssue(unhealthy, "调度器", health.scheduler(), checkedAt);
+    collectIssue(unhealthy, "触发器", health.triggerer(), checkedAt);
+    health
+        .dagProcessor()
+        .ifPresent(component -> collectIssue(unhealthy, "DAG 处理器", component, checkedAt));
+    if (unhealthy.isEmpty()) {
+      String summary =
+          "调度器心跳 " + Formats.ago(health.scheduler().heartbeat().orElseThrow(), checkedAt);
+      return BackendStatus.up(health.latency(), summary, checkedAt);
     }
     return new BackendStatus(
-        State.DEGRADED,
-        Optional.of(health.latency()),
-        String.join("、", unhealthy) + "异常",
-        clock.instant());
+        State.DEGRADED, Optional.of(health.latency()), String.join("、", unhealthy), checkedAt);
+  }
+
+  private static void collectIssue(
+      List<String> issues, String name, AirflowModels.Component component, Instant checkedAt) {
+    String detail = component.healthy() ? heartbeatWarning(component.heartbeat(), checkedAt) : "异常";
+    if (!detail.isEmpty()) {
+      issues.add(name + detail);
+    }
+  }
+
+  /** Compare to the check that collected this heartbeat, never an unrelated UI refresh. */
+  public static String heartbeatWarning(Optional<Instant> heartbeat, Instant checkedAt) {
+    if (heartbeat.isEmpty()) {
+      return "心跳未知";
+    }
+    Duration age = Duration.between(heartbeat.orElseThrow(), checkedAt);
+    if (age.abs().compareTo(HEARTBEAT_TOLERANCE) <= 0) {
+      return "";
+    }
+    return age.isNegative() ? "心跳超前" : "心跳过期";
   }
 
   private BackendStatus notConfigured() {

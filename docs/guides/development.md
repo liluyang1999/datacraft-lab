@@ -368,7 +368,15 @@ builder image would still compile.
 `check-maven-wrapper.sh` needs Python, curl, unzip, a JDK and network access to Maven Central.
 It obtains one pinned ZIP, checks its digest and exercises both the rejected and accepted downloads
 through a loopback server. A transport error cannot satisfy the negative check. The server and
-two temporary Maven homes are discarded on exit. `cicd/airflow/install-airflow.sh` installs into the current Python
+two temporary Maven homes are discarded on exit.
+
+Linux Maven verification, packaging and the container's Maven package step share
+`deploy/scripts/retry-central-429.sh`. A failed command gets one retry with `-U` only on a Maven artifact
+transfer error from the pinned HTTPS Central endpoint with HTTP 429. No retry follows a test
+failure, a checksum error, another repository or a second failure. Neither startup sampling nor
+installer checks are retried by this script. The build keeps the existing caches and pins.
+
+`cicd/airflow/install-airflow.sh` installs into the current Python
 environment, so run it inside a virtual environment. `cicd/stacks/check-stack-files.sh` needs
 Docker, and refuses to run while `deploy/compose/.env` exists because that file may hold real
 secrets.

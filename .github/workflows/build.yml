@@ -98,7 +98,7 @@ jobs:
         run: bash cicd/desktop/prepare-linux.sh
 
       - name: Package the desktop console without its tests (the test stage ran them)
-        run: ./mvnw -B -ntp -Pdesktop -pl :datacraft-desktop -am clean package -DskipTests
+        run: bash deploy/scripts/retry-central-429.sh ./mvnw -B -ntp -Dstyle.color=never -Pdesktop -pl :datacraft-desktop -am clean package -DskipTests
 
       # jlink/jpackage, train every view/theme, then verify AOT and the budget on all 24 starts.
       - name: Package the app image and check that it starts

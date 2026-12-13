@@ -16,6 +16,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
@@ -121,6 +122,43 @@ class ConnectionMonitorTest {
     assertEquals("引擎令牌不正确或缺失：在设置里更新令牌。", snapshot.engine().summary());
     assertEquals("Airflow 用户名或口令不正确：在设置里检查连接。", snapshot.airflow().summary());
     assertTrue(activityTexts().contains("引擎 API 认证失败"));
+  }
+
+  @Test
+  void theHeartbeatWarningUsesTheSameSampleInstantAndAnInclusiveTolerance() {
+    var sample = Instant.parse("2026-12-14T00:00:00Z");
+    for (long seconds : List.of(-300L, 0L, 300L)) {
+      assertTrue(
+          ConnectionMonitor.heartbeatWarning(Optional.of(sample.plusSeconds(seconds)), sample)
+              .isEmpty());
+    }
+    assertEquals(
+        "心跳过期", ConnectionMonitor.heartbeatWarning(Optional.of(sample.minusSeconds(301)), sample));
+    assertEquals(
+        "心跳超前", ConnectionMonitor.heartbeatWarning(Optional.of(sample.plusSeconds(301)), sample));
+    assertEquals("心跳未知", ConnectionMonitor.heartbeatWarning(Optional.empty(), sample));
+  }
+
+  @Test
+  void oldHeartbeatsDoNotPassAsAnAllClearEvenWhenTheServerReportsHealthy() throws Exception {
+    backends.airflow.on(
+        "GET /api/v2/monitor/health",
+        200,
+        """
+        {"metadatabase":{"status":"healthy"},
+         "scheduler":{"status":"healthy","latest_scheduler_heartbeat":"2001-01-01T00:00:00Z"},
+         "triggerer":{"status":"healthy","latest_triggerer_heartbeat":null}}
+        """);
+    connect(
+        backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), FakeBackends.PASSWORD);
+    var snapshot = await(s -> s.airflowHealth().isPresent());
+    assertEquals(State.DEGRADED, snapshot.airflow().state());
+    assertTrue(snapshot.airflow().usable());
+    assertTrue(snapshot.airflowHealth().orElseThrow().healthy());
+    assertEquals("调度器心跳过期、触发器心跳未知", snapshot.airflow().summary());
+    backends.healthyAirflow();
+    ticker.advance(INTERVAL);
+    await(s -> s.airflow().state() == State.UP);
   }
 
   @Test

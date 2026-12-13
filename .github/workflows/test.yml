@@ -45,7 +45,7 @@ jobs:
 
       # Full gate: Spotless format check, Checkstyle, Enforcer, unit tests, shaded package.
       - name: Verify
-        run: ./mvnw -B -ntp verify
+        run: bash deploy/scripts/retry-central-429.sh ./mvnw -B -ntp -Dstyle.color=never verify
 
       - name: Assert every module executed its tests
         run: python3 -B cicd/build/check_test_counts.py .
@@ -208,7 +208,7 @@ jobs:
       # no JavaFX warning, no stalled FX thread once warm), then the jar.
       - name: Verify the desktop console on a virtual display
         if: runner.os == 'Linux'
-        run: bash cicd/desktop/retry-central-429.sh dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -Dstyle.color=never -Pdesktop -pl :datacraft-desktop -am verify
+        run: bash deploy/scripts/retry-central-429.sh dbus-run-session -- xvfb-run --auto-servernum ./mvnw -B -ntp -Dstyle.color=never -Pdesktop -pl :datacraft-desktop -am verify
 
       - name: Verify the desktop console and native UIA lifecycle on Windows
         if: runner.os == 'Windows'

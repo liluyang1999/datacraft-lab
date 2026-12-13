@@ -30,6 +30,6 @@ RUN mvn -B -ntp -pl :datacraft-cli -am dependency:go-offline || true
 # 2) Copy sources and build the shaded jar (Spark stays provided, so the jar is a few MB).
 COPY . .
 # Tests run in CI and locally from tests/; the image build skips compiling them (not in the context).
-RUN mvn -B -ntp -pl :datacraft-cli -am package -Dmaven.test.skip=true \
+RUN bash deploy/scripts/retry-central-429.sh mvn -B -ntp -Dstyle.color=never -pl :datacraft-cli -am package -Dmaven.test.skip=true \
     && mkdir -p /dist \
     && cp modules/interfaces/datacraft-cli/target/datacraft-cli.jar /dist/datacraft-cli.jar

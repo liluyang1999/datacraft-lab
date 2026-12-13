@@ -1,11 +1,15 @@
 package com.example.datacraft.desktop.ui.shell;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.Image;
+import javafx.scene.image.PixelBuffer;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
@@ -31,7 +35,12 @@ public final class AppIcon {
   static List<Image> images() {
     List<Image> images = new ArrayList<>();
     for (int size : SIZES) {
-      images.add(draw(size));
+      // A Canvas snapshot can be INT_ARGB_PRE. JavaFX's native window icon selector
+      // skips integer-backed images, even when they appear in Stage.getIcons().
+      var format = PixelFormat.getByteBgraPreInstance();
+      byte[] pixels = new byte[size * size * 4];
+      draw(size).getPixelReader().getPixels(0, 0, size, size, format, pixels, 0, size * 4);
+      images.add(new WritableImage(new PixelBuffer<>(size, size, ByteBuffer.wrap(pixels), format)));
     }
     return images;
   }

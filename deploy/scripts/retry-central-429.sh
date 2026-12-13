@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Retry a Maven Central throttling response during dependency resolution, not a failed test.
-# The last command in the pipeline invocation must be Maven (possibly under dbus/xvfb).
+# Shared by the operator's Docker build and CI. Maven must be the final command (possibly under Xvfb).
 set -euo pipefail
 
 output=$(mktemp)
@@ -13,6 +13,9 @@ fi
 status=${statuses[0]}
 if [ "$status" -eq 0 ]; then
   exit "${statuses[1]}"
+fi
+if [ "${statuses[1]}" -ne 0 ] || grep -Eiq '^\[ERROR\].*(Tests run:|Tests failed|test failures|Checksum validation failed|SHA-256)' "$output"; then
+  exit "$status"
 fi
 # The observed response is from the pinned official repository, not an arbitrary HTTP 429
 # printed by a test or service. Keep the original failure if nothing matches.
