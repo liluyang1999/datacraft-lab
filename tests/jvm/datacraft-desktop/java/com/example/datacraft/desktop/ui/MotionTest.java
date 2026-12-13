@@ -5,8 +5,10 @@ import static com.example.datacraft.desktop.ui.FxTesting.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.datacraft.desktop.ui.component.BusyRing;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.css.TransitionEvent;
 import javafx.scene.CacheHint;
 import javafx.scene.Scene;
@@ -21,6 +23,42 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class MotionTest {
+  @Test
+  void theSystemCanRequestLessMotionWithoutOverwritingTheUsersChoice() {
+    onFx(
+        () -> {
+          boolean before = Motion.reduced();
+          var system = new SimpleBooleanProperty(false);
+          try {
+            Motion.followSystem(system);
+            Motion.reduced(false);
+            var root = new StackPane();
+            Motion.style(root);
+            var ring = new BusyRing(16);
+            ring.spin(true);
+            assertTrue(ring.spinning());
+            var state = javafx.css.PseudoClass.getPseudoClass("reduced-motion");
+            system.set(true);
+            assertTrue(!ring.spinning());
+            assertTrue(Motion.reduced() && root.getPseudoClassStates().contains(state));
+            Motion.reduced(true);
+            system.set(false);
+            assertTrue(Motion.reduced());
+            assertTrue(!ring.spinning());
+            Motion.reduced(false);
+            assertTrue(ring.spinning());
+            ring.spin(false);
+            system.set(true);
+            system.set(false);
+            assertTrue(!ring.spinning(), "a hidden view cannot restart its loop");
+            assertTrue(!Motion.reduced() && !root.getPseudoClassStates().contains(state));
+          } finally {
+            system.set(false);
+            Motion.reduced(before);
+          }
+        });
+  }
+
   @BeforeAll
   static void toolkit() {
     FxTesting.start();

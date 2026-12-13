@@ -20,8 +20,10 @@ sample="$work/sample.csv"
 printf 'id,note\n1,"a, b"\n2,c\n' > "$sample"
 java -jar "$jar" --command csv-profile --param input="$sample" --param expectedRows=2 --json
 java -jar "$jar" --command csv-quality --param input="$sample" --param minRows=2 --json
+# Reading stdin avoids GNU sha256sum's escape prefix on names containing a backslash.
+digest=$(sha256sum < "$sample")
 java -jar "$jar" --command file-checksum --param input="$sample" \
-  --param expectedSha256="$(sha256sum "$sample" | cut -d' ' -f1)" --json
+  --param expectedSha256="${digest%% *}" --json
 
 rc=0
 java -jar "$jar" --command csv-profile --param input="$sample" --param expectedRows=3 || rc=$?

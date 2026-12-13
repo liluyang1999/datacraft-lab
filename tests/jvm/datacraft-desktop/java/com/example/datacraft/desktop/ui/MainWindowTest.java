@@ -373,6 +373,18 @@ class MainWindowTest {
                   .findFirst()
                   .orElseThrow();
           input.setText("/opt/datacraft/data/input.csv");
+          TextField limit =
+              find(root, TextField.class).stream()
+                  .filter(
+                      field ->
+                          field.queryAccessibleAttribute(AccessibleAttribute.LABELED_BY)
+                                  instanceof Label label
+                              && "maxBytes".equals(label.getText()))
+                  .findFirst()
+                  .orElseThrow();
+          assertEquals("默认 64 MiB", limit.getPromptText());
+          assertTrue(limit.getTooltip().getText().contains("67108864"));
+          assertTrue(limit.getText().isEmpty());
         });
     Button run =
         onFx(

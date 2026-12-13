@@ -17,6 +17,7 @@ import javafx.scene.shape.ArcType;
 public final class BusyRing extends StackPane {
 
   private final RotateTransition turn;
+  private boolean requested;
 
   public BusyRing(double diameter) {
     getStyleClass().add("busy-ring");
@@ -37,10 +38,16 @@ public final class BusyRing extends StackPane {
     turn.setByAngle(360);
     turn.setInterpolator(Interpolator.LINEAR);
     turn.setCycleCount(Animation.INDEFINITE);
+    Motion.watchLoop(this, this::update);
   }
 
   public void spin(boolean on) {
-    if (on && !Motion.reduced()) {
+    requested = on;
+    update();
+  }
+
+  private void update() {
+    if (requested && !Motion.reduced()) {
       turn.play();
     } else {
       turn.stop();

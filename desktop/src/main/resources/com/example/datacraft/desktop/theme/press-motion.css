@@ -12,6 +12,16 @@
     transition: -fx-background-color 110ms ease-out, -fx-background-insets 110ms ease-out;
 }
 
+.root:high-contrast .button,
+.root:high-contrast .toggle-button,
+.root:high-contrast .menu-button,
+.root:high-contrast .nav-item,
+.root:high-contrast .switch,
+.root:high-contrast .combo-box-base,
+.root:high-contrast .check-box > .box,
+.root:high-contrast .radio-button > .radio,
+.root:high-contrast .spinner > .increment-arrow-button,
+.root:high-contrast .spinner > .decrement-arrow-button,
 .root:reduced-motion .button,
 .root:reduced-motion .toggle-button,
 .root:reduced-motion .menu-button,

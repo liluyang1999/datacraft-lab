@@ -302,18 +302,56 @@ def refuses_while_running(layout, setup, program, home, work):
             if time.monotonic() > deadline:
                 raise Failed(f"the installed app did not take {layout.identity} within {SMOKE_TIMEOUT} s")
             time.sleep(0.5)
-        if layout.machine:
-            check_window_icons(app, deadline)
+        window = check_window_icons(app, program, deadline)
         code = refused(setup, work, "4-running", reason="数艺工坊正在运行")
         if app.poll() is not None or not mutex_held(layout.identity) or program.stat().st_mtime_ns != before:
             raise Failed("Setup refused but replaced the program of the running app")
+        close_window(app, window)
         return code
     finally:
-        app.terminate()  # this check started the app, so it ends it
-        app.wait(timeout=60)
+        if app.poll() is None:
+            app.terminate()
+            app.wait(timeout=60)
 
 
-def check_window_icons(app, deadline):
+def owns_window(launcher_pid, program, pid, parent_pid, image):
+    # jpackage on Windows may restart the same launcher and wait for its JVM child.
+    return bool(image and same_path(program, image) and launcher_pid in (pid, parent_pid))
+
+
+def window_owner(pid):
+    """Read only this HWND owner's identity, never its command line or environment."""
+    script = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$owner = Get-CimInstance Win32_Process -Filter "ProcessId=$env:DATACRAFT_TEST_WINDOW_PID"
+$owner | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress
+"""
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                            env=dict(os.environ, DATACRAFT_TEST_WINDOW_PID=str(pid)),
+                            capture_output=True, text=True, encoding="utf-8", timeout=20)
+    if result.returncode or not result.stdout.strip():
+        raise Failed("cannot read the window owner's image and parent")
+    owner = json.loads(result.stdout)
+    return owner["ParentProcessId"], owner["ExecutablePath"]
+
+
+def close_window(app, window):
+    assert sys.platform == "win32"
+    from ctypes import wintypes
+
+    handle, owner = window
+    user = ctypes.windll.user32
+    pid = wintypes.DWORD()
+    user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    if pid.value != owner or not user.PostMessageW(handle, 0x0010, 0, 0):  # WM_CLOSE
+        raise Failed("could not close the verified test window")
+    if app.wait(timeout=60) != 0:
+        raise Failed("installed application did not exit cleanly")
+
+
+def check_window_icons(app, program, deadline):
     """Inspect the live JavaFX window on the clean runner without moving focus or pinning it."""
     assert sys.platform == "win32"
     from ctypes import wintypes
@@ -332,13 +370,16 @@ def check_window_icons(app, deadline):
         pid = wintypes.DWORD()
         if window and user.IsWindowVisible(window):
             user.GetWindowThreadProcessId(window, ctypes.byref(pid))
-            if pid.value != app.pid:
-                raise Failed("unexpected owner of the product window")
             icon = ctypes.c_size_t()
             # WM_GETICON for ICON_SMALL and ICON_BIG, bounded if the UI thread stalls.
             if all(send(window, 0x007F, kind, 0, 2, 1000, ctypes.byref(icon)) and icon.value
                    for kind in (0, 1)):
-                return
+                parent, image = window_owner(pid.value)
+                if app.poll() is not None or not owns_window(app.pid, program, pid.value, parent, image):
+                    raise Failed("unexpected owner of the product window")
+                print("Window and both icons verified on " +
+                      ("launcher" if pid.value == app.pid else "launcher child"))
+                return window, pid.value
         time.sleep(0.2)
     raise Failed("no visible product window with both icon handles")
 
@@ -480,7 +521,7 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
         steps.append("3 installed app reached its first frame with the expected Windows identity")
 
         code = refuses_while_running(layout, setup, program, homes / "running", work)
-        steps.append(f"4 Setup refused while the app ran (exit {code})")
+        steps.append(f"4 checked title, window icons and process identity, refused while running (exit {code}), closed")
 
         refused(setup, work, "5-refuse-relocation", [f"/DIR={custom}"], reason="须使用已登记的原安装位置")
         if custom.exists():

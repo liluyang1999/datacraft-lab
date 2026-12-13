@@ -34,6 +34,15 @@ def contrast(foreground, background):
 
 
 class GeneratedOutputTests(unittest.TestCase):
+    def test_keyboard_focus_and_forced_colors_have_independent_rules(self):
+        css = (REPOSITORY / "design/ui/prototype.css").read_text(encoding="utf-8")
+        self.assertIn("@media (forced-colors: active)", css)
+        self.assertIn("select:focus-visible", css)
+        native = (REPOSITORY / design.BASE_CSS).read_text(encoding="utf-8")
+        for selector in (".button.quiet:focus-visible", ".nav-item:focus-visible",
+                         ".switch:focus-visible", ".root:high-contrast"):
+            self.assertIn(selector, native)
+
     def test_the_committed_themes_and_prototype_tokens_are_current(self):
         tokens = design.load(REPOSITORY)
         for path, text in design.outputs(REPOSITORY, tokens).items():

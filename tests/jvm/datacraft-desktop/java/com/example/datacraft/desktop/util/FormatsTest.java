@@ -16,6 +16,14 @@ import org.junit.jupiter.api.Test;
 class FormatsTest {
 
   @Test
+  void byteLimitsOnlyChangeUnitsWhenTheDefaultIsExact() {
+    assertEquals("64 MiB", Formats.parameterDefault("maxBytes", "67108864"));
+    assertEquals("67108865", Formats.parameterDefault("maxBytes", "67108865"));
+    assertEquals("67108864", Formats.parameterDefault("id", "67108864"));
+    assertEquals("不限", Formats.parameterDefault("maxBytes", "不限"));
+  }
+
+  @Test
   void previewsPreserveUnicodeAndBoundMultilineContent() {
     assertEquals("中文 😀…", Formats.preview(" 中文\n 😀 hello ", 5));
     assertEquals("…", Formats.preview("很长", 1));

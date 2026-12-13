@@ -6,7 +6,6 @@ import com.example.datacraft.desktop.service.BackendStatus;
 import com.example.datacraft.desktop.service.ProfileService.TestResult;
 import com.example.datacraft.desktop.store.LocalCache;
 import com.example.datacraft.desktop.store.Profile;
-import com.example.datacraft.desktop.ui.Motion;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.component.Icons.Glyph;
@@ -294,13 +293,12 @@ public final class SettingsView implements View {
     HBox theme = themeTiles(model.theme());
     ToggleButton reduced = Controls.toggleSwitch("减少动效", on -> {});
     reduced.selectedProperty().bindBidirectional(model.reducedMotion());
-    reduced.selectedProperty().addListener((property, before, now) -> Motion.reduced(now));
     HBox motion =
         Controls.row(
             10,
             reduced,
             Controls.label("减少动效", ""),
-            Controls.info("视图切换、侧滑面板、通知与图表改为直接出现，运行中的圈不再转动。"));
+            Controls.info("应用或系统开启减少动效时，切换与图表直接显示。系统设置不会改写此选项。"));
     GridPane grid = settingsGrid();
     grid.addRow(0, fieldLabel("主题"), theme);
     grid.addRow(1, fieldLabel("动效"), motion);

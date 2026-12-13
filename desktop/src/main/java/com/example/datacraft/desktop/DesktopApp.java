@@ -6,6 +6,7 @@ import com.example.datacraft.desktop.app.Logging;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.app.SingleInstance;
 import com.example.datacraft.desktop.ui.FxWatchdog;
+import com.example.datacraft.desktop.ui.Motion;
 import com.example.datacraft.desktop.ui.shell.MainWindow;
 import com.example.datacraft.desktop.ui.shell.Navigator.Destination;
 import java.nio.file.Path;
@@ -88,6 +89,7 @@ public final class DesktopApp extends Application {
       showOpenFailure();
       return;
     }
+    Motion.followSystem(Platform.getPreferences().reducedMotionProperty());
     window = new MainWindow(context, stage, this::openFolder);
     mark("window built");
     window.show();

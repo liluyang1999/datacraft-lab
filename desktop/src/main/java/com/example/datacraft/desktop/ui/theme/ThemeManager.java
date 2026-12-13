@@ -3,13 +3,18 @@ package com.example.datacraft.desktop.ui.theme;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.app.Preferences.Theme;
 import com.example.datacraft.desktop.ui.Motion;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.WeakHashMap;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.WeakChangeListener;
+import javafx.collections.MapChangeListener;
+import javafx.collections.WeakMapChangeListener;
 import javafx.css.PseudoClass;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -27,13 +32,21 @@ public final class ThemeManager {
   static final String DARK = stylesheet("dark.css");
   private static final String PRESS_MOTION = stylesheet("press-motion.css");
   private static final PseudoClass DARK_STATE = PseudoClass.getPseudoClass("dark");
+  private static final PseudoClass CONTRAST_STATE = PseudoClass.getPseudoClass("high-contrast");
+  private static final String HIGH_CONTRAST = "Windows.SPI.HighContrast";
 
   private final Preferences preferences;
   // The platform outlives every stage. Only the window should keep this manager and its scenes
   // alive.
   private final ChangeListener<ColorScheme> schemeChanged = (property, before, scheme) -> apply();
   private final SimpleBooleanProperty dark = new SimpleBooleanProperty(false);
-  private final List<Scene> scenes = new java.util.ArrayList<>();
+  private final Set<Parent> roots = Collections.newSetFromMap(new WeakHashMap<>());
+  private final MapChangeListener<String, Object> contrastChanged =
+      change -> {
+        if (HIGH_CONTRAST.equals(change.getKey())) {
+          roots.forEach(this::mark);
+        }
+      };
   private final String fontFamily;
   private Runnable beforeSwitch = () -> {};
 
@@ -43,6 +56,7 @@ public final class ThemeManager {
     Platform.getPreferences()
         .colorSchemeProperty()
         .addListener(new WeakChangeListener<>(schemeChanged));
+    Platform.getPreferences().addListener(new WeakMapChangeListener<>(contrastChanged));
     dark.set(resolveDark());
   }
 
@@ -54,13 +68,13 @@ public final class ThemeManager {
 
   /** Styles a scene (the main window, a dialog) and keeps it in step with later changes. */
   public void style(Scene scene) {
-    scenes.add(scene);
     scene.getStylesheets().setAll(stylesheets());
     style(scene.getRoot());
   }
 
   /** The root of a scene (or a dialog pane): the UI font and the current theme's state. */
   public void style(Parent root) {
+    roots.add(root);
     root.setStyle("-fx-font-family: \"" + fontFamily + "\";");
     mark(root);
     Motion.style(root);
@@ -84,13 +98,13 @@ public final class ThemeManager {
     }
     beforeSwitch.run();
     dark.set(wantDark);
-    for (Scene scene : scenes) {
-      mark(scene.getRoot());
-    }
+    roots.forEach(this::mark);
   }
 
   private void mark(Parent root) {
     root.pseudoClassStateChanged(DARK_STATE, dark.get());
+    root.pseudoClassStateChanged(
+        CONTRAST_STATE, Platform.getPreferences().getBoolean(HIGH_CONTRAST).orElse(false));
   }
 
   private boolean resolveDark() {

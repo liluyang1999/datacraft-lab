@@ -392,6 +392,8 @@ Each refusal requires the expected message in its own Setup log. A launch must a
 Only the isolated Windows installer job supplies `--previous-root previous`. It rebuilds both
 checkouts through their own `build.bat`, checks both hashes and verifies the optional desktop
 shortcut, live window icon handles and actual older → current → refused older sequence.
+The launcher may re-execute its own executable. The visible window must belong to that process
+or its direct child and the image path must match the installed launcher in either case.
 It reopens a synthetic SQLite profile, checks the registered version and active classpath and
 verifies the profile after uninstall. This does not exercise taskbar pinning or a system reboot.
 For per-user checks, use the separate fixture identity, folder and key on a disposable test profile.

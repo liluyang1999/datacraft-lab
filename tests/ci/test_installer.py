@@ -35,6 +35,18 @@ SINGLE_INSTANCE = (REPOSITORY / "desktop/src/main/java/com/example/datacraft/des
 
 
 class InstallerSourceTests(unittest.TestCase):
+    def test_a_restarted_launcher_must_be_our_direct_child_at_the_installed_path(self):
+        launcher = Path("installed/DatacraftLab.exe")
+        for pid, parent, image, expected in (
+            (100, 99, launcher, True),
+            (101, 100, launcher, True),
+            (102, 99, launcher, False),
+            (103, 100, Path("other/DatacraftLab.exe"), False),
+            (100, 99, None, False),
+        ):
+            with self.subTest(pid=pid, parent=parent, image=image):
+                self.assertEqual(expected, lifecycle.owns_window(100, launcher, pid, parent, image))
+
     def test_refusal_must_have_the_expected_reason(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(lifecycle, "run_setup", return_value=1):
             work = Path(temp)

@@ -34,4 +34,17 @@ fi
 expect_exit 2 --command does-not-exist
 expect_exit 2 --command echo --param broken
 expect_exit 2 --command echo --config /nonexistent.properties
+expect_exit 2 --help
+expect_exit 2 --version
+expect_exit 2 --command echo --command noop
+printf 'id,note\n1,a\n2,b\n' > "$out/two.csv"
+printf 'expectedRows=1\n' > "$out/job.properties"
+# Only --param can repeat. The last value wins, even over a loaded property.
+expect_exit 0 --command csv-profile --config "$out/job.properties" --param input="$out/two.csv" \
+  --param expectedRows=3 --param expectedRows=2 --param otherJobKey=ok
+for key in expectedrows 'expectedRows '; do
+  expect_exit 1 --command csv-profile --param input="$out/two.csv" --param "$key=2" --json \
+    --result-file "$out/near-miss.json"
+  grep -Fq 'did you mean expectedRows?' "$out/near-miss.json" || fail "missing exact-key diagnostic"
+done
 echo "the CLI exits 1 for a failed job and 2 for bad arguments, without uncaught exceptions"

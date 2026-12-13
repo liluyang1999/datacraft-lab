@@ -1497,3 +1497,66 @@
 .monitor-row.clickable:pressed {
     -fx-background-color: -dc-surface-selected;
 }
+
+/* Keep action edges distinct when the system requests higher contrast. */
+.root:high-contrast .button,
+.root:high-contrast .toggle-button,
+.root:high-contrast .menu-button {
+    -fx-background-color: -dc-surface;
+    -fx-border-color: -dc-text;
+}
+
+.root:high-contrast .button.primary,
+.root:high-contrast .toggle-button:selected {
+    -fx-background-color: -dc-text;
+    -fx-text-fill: -dc-surface;
+}
+
+.root:high-contrast .button.primary .icon {
+    -fx-stroke: -dc-surface;
+}
+
+.root:high-contrast .button:hover,
+.root:high-contrast .toggle-button:hover,
+.root:high-contrast .menu-button:hover {
+    -fx-border-color: -dc-focus;
+}
+
+.root:high-contrast .button:disabled,
+.root:high-contrast .button.primary:disabled,
+.root:high-contrast .toggle-button:disabled,
+.root:high-contrast .menu-button:disabled {
+    -fx-background-color: -dc-surface;
+    -fx-text-fill: -dc-text-secondary;
+    -fx-border-color: -dc-text-secondary;
+    -fx-border-style: dashed;
+}
+
+.root:high-contrast .button:disabled .icon {
+    -fx-stroke: -dc-text-secondary;
+}
+
+/* Outset the stroke by the added width. Keyboard focus never takes space from the label. */
+.root .button:focus-visible,
+.root .button.quiet:focus-visible,
+.root .button.primary:focus-visible,
+.root .toggle-button:focus-visible,
+.root .menu-button:focus-visible,
+.root .switch:focus-visible,
+.root .check-box:focus-visible > .box,
+.root .radio-button:focus-visible > .radio {
+    -fx-border-color: -dc-focus;
+    -fx-border-width: 2;
+    -fx-border-insets: -1;
+}
+
+.root .switch:focus-visible {
+    -fx-border-radius: 999;
+    -fx-border-insets: -2;
+}
+
+.sidebar .nav-item:focus-visible {
+    -fx-border-color: -dc-side-text-active;
+    -fx-border-width: 2 2 2 3;
+    -fx-border-insets: -2 -2 -2 0;
+}

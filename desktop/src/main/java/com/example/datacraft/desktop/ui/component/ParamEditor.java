@@ -1,6 +1,7 @@
 package com.example.datacraft.desktop.ui.component;
 
 import com.example.datacraft.desktop.service.JobCatalog;
+import com.example.datacraft.desktop.util.Formats;
 import com.example.datacraft.desktop.viewmodel.ParamRow;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,7 +117,7 @@ public final class ParamEditor extends VBox {
               // A word or two in the field; the explanation is the tooltip.
               value.setPromptText(
                   !spec.defaultValue().isEmpty()
-                      ? "默认 " + spec.defaultValue()
+                      ? "默认 " + Formats.parameterDefault(spec.key(), spec.defaultValue())
                       : spec.required() ? "必填" : "可不填");
               if (!spec.hint().isEmpty()) {
                 value.setTooltip(new Tooltip(tooltip(spec)));

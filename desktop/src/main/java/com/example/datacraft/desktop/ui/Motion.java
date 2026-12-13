@@ -5,6 +5,7 @@ import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.TranslateTransition;
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.WeakChangeListener;
@@ -18,10 +19,17 @@ import javafx.util.Duration;
  */
 public final class Motion {
 
+  private static final BooleanProperty REQUESTED = new SimpleBooleanProperty(false);
   private static final BooleanProperty REDUCED = new SimpleBooleanProperty(false);
+  private static final BooleanProperty SYSTEM = new SimpleBooleanProperty(false);
   private static final PseudoClass REDUCED_STATE = PseudoClass.getPseudoClass("reduced-motion");
   private static final Object MOTION_STYLE = new Object();
   private static final Object VIEW_FADE = new Object();
+  private static final Object LOOP_POLICY = new Object();
+
+  static {
+    REDUCED.bind(REQUESTED.or(SYSTEM));
+  }
 
   private record ViewFade(FadeTransition animation, boolean cached, javafx.scene.CacheHint hint) {}
 
@@ -32,7 +40,19 @@ public final class Motion {
   }
 
   public static void reduced(boolean value) {
-    REDUCED.set(value);
+    REQUESTED.set(value);
+  }
+
+  /** Bind once at application startup, without persisting the platform's temporary preference. */
+  public static void followSystem(ReadOnlyBooleanProperty system) {
+    SYSTEM.bind(system);
+  }
+
+  /** A looping control reevaluates its own running and visibility conditions on a change. */
+  public static void watchLoop(Node owner, Runnable update) {
+    ChangeListener<Boolean> listener = (property, before, now) -> update.run();
+    owner.getProperties().put(LOOP_POLICY, listener);
+    REDUCED.addListener(new WeakChangeListener<>(listener));
   }
 
   /** Let native CSS follow the preference for this scene or dialog without retaining its root. */

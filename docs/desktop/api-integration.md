@@ -55,6 +55,10 @@
 | `activeTasks()` | `GET /api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date&state=running&state=queued&state=scheduled&state=deferred&state=up_for_retry&state=up_for_reschedule&state=restarting` | 当前连接可见的任务首屏与 total_entries（`~` 表示任意 DAG 与运行） |
 | `log(dag, run, task, map_index, try, token)` | `GET …/taskInstances/{task_id}/logs/{try_number}?full_content=false[&map_index=…][&token=…]`，`Accept: application/json` | 分段读取日志，`continuation_token` 取下一段；映射任务带上 `map_index` |
 
+- 监控三项独立读取。仅当 `total_entries` 是非负长整数、与有效行数相等且每个标识唯一时，才能判为完整。
+  任务键包含 DAG、运行、任务和映射序号。丢失或不合法的总数保留可用行并给出范围提醒。
+  重复键、超过 50 行、标识无效或 HTTP 故障仅使该项未更新，不覆盖已有行。
+  兼容旧任务接口的空占位行仅限仍有有效行且明确提示覆盖不完整的情况。连接切换不沿用上一连接的数据。
 - 认证：先用配置中的用户名与口令换取 JWT，放在内存里，按令牌里的 `exp` 提前 60 s 续期；
   任一请求得到 401 时重新登录一次并重试，仍是 401 即报 `UNAUTHORIZED`（“用户名或口令不正确”）。
   JWT 不写入磁盘。

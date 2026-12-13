@@ -14,6 +14,22 @@ public final class Formats {
 
   private Formats() {}
 
+  /** A prompt must never round a limit or turn an unrelated identifier into a size. */
+  public static String parameterDefault(String key, String value) {
+    if ("maxBytes".equals(key)) {
+      try {
+        long bytes = Long.parseLong(value);
+        long unit = 1024L * 1024;
+        if (bytes > 0 && bytes % unit == 0) {
+          return (bytes / unit) + " MiB";
+        }
+      } catch (NumberFormatException ignored) {
+        // A non-numeric catalog default is still useful as written.
+      }
+    }
+    return value;
+  }
+
   /** A one-line preview bounded in Unicode code points, without changing the stored value. */
   public static String preview(String value, int limit) {
     if (limit < 1) {

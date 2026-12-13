@@ -68,6 +68,7 @@ public final class TaskGraph extends Pane {
                 javafx.util.Duration.millis(700),
                 new KeyValue(flowOffset, -14, Interpolator.LINEAR)));
     flow.setCycleCount(Animation.INDEFINITE);
+    Motion.watchLoop(this, this::updateFlow);
   }
 
   /**

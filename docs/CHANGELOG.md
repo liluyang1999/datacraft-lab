@@ -15,6 +15,11 @@ Development build. No tag or public release.
 
 ### Fixed
 
+- Keyboard focus stays visible on quiet actions and switches. System motion preferences pause
+  live indicators without changing the saved option. Windows high contrast uses solid actions.
+- Job forms show the exact default size in MiB when possible and keep the byte value in help.
+- CLI smoke checks accept Windows paths containing backslashes and now exercise repeated
+  arguments, exact job parameter names and precedence against the packaged JAR.
 - The monitor identifies partial or unknown coverage of pools, active tasks and import errors.
   Each section preserves its last valid rows during a failed refresh, with stale data marked.
   A missing total can no longer show a successful empty-state message.

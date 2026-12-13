@@ -165,6 +165,7 @@ function jobs() {
         <span class="latin">header</span><span class="input value">默认（true） ▾</span>
         <span class="latin">delimiter</span><span class="input">默认 ,</span>
         <span class="latin">expectedRows</span><span class="input">可不填</span>
+        <span class="latin">maxBytes</span><span class="input" title="默认 67108864 字节">默认 64 MiB</span>
       </div>
       <span class="run-button">${icon("play")} 运行作业</span>
       <div class="job-head"><span class="mark-disc" style="width:44px;height:44px">${icon("check")}</span>

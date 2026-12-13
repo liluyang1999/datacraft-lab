@@ -34,6 +34,47 @@ class ThemeReadabilityTest {
   }
 
   @Test
+  void focusSurvivesQuietAndPressedStylesWithoutChangingLayout() {
+    onFx(
+        () -> {
+          Button button = new Button("详情");
+          button.getStyleClass().add("quiet");
+          VBox root = new VBox(button);
+          Scene scene = new Scene(root, 320, 180);
+          for (String file : List.of("base.css", "light.css", "dark.css")) {
+            scene
+                .getStylesheets()
+                .add(
+                    Objects.requireNonNull(
+                            ThemeReadabilityTest.class.getResource(
+                                "/com/example/datacraft/desktop/theme/" + file))
+                        .toExternalForm());
+          }
+          for (boolean dark : new boolean[] {false, true}) {
+            root.pseudoClassStateChanged(PseudoClass.getPseudoClass("dark"), dark);
+            root.applyCss();
+            root.layout();
+            var bounds = button.getLayoutBounds();
+            button.pseudoClassStateChanged(PseudoClass.getPseudoClass("focus-visible"), true);
+            button.arm();
+            root.applyCss();
+            root.layout();
+            assertEquals(bounds, button.getLayoutBounds());
+            var stroke = button.getBorder().getStrokes().getFirst();
+            assertTrue(stroke.getWidths().getTop() >= 2);
+            assertEquals(1.0, assertInstanceOf(Color.class, stroke.getTopStroke()).getOpacity());
+            root.pseudoClassStateChanged(PseudoClass.getPseudoClass("high-contrast"), true);
+            root.applyCss();
+            assertInstanceOf(Color.class, button.getBackground().getFills().getFirst().getFill());
+            button.disarm();
+            button.pseudoClassStateChanged(PseudoClass.getPseudoClass("focus-visible"), false);
+            root.pseudoClassStateChanged(PseudoClass.getPseudoClass("high-contrast"), false);
+          }
+        });
+    FxTesting.assertHealthy();
+  }
+
+  @Test
   void resolvedTextRemainsReadableWithoutFadingInEitherTheme() {
     onFx(
         () -> {

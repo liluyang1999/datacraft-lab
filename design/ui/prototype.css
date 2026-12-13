@@ -229,7 +229,10 @@ button.quiet-button {
     color: var(--dc-accent-text); display: grid; place-items: center;
 }
 button.quiet-button:hover { background: var(--dc-surface-selected); }
-button:focus-visible, #detail-content:focus-visible { outline: 2px solid var(--dc-focus); outline-offset: -2px; }
+button:focus-visible, select:focus-visible, input:focus-visible, #detail-content:focus-visible {
+    outline: 2px solid var(--dc-focus);
+    outline-offset: 2px;
+}
 .nav button:focus-visible { outline-color: var(--dc-side-mark); }
 button.icon-button { padding: 4px; flex: none; }
 #detail, #cache-confirm {
@@ -328,4 +331,19 @@ button.primary:enabled:active {
 }
 @media (prefers-reduced-motion: reduce) {
     button, select { transition: none; }
+}
+
+@media (forced-colors: active) {
+    button, select, input {
+        border: 1px solid ButtonText;
+        background-image: none;
+        transition: none;
+    }
+    button:disabled, select:disabled { border-color: GrayText; color: GrayText; }
+    button:focus-visible, select:focus-visible, input:focus-visible, .nav button:focus-visible {
+        outline: 2px solid Highlight;
+    }
+    button:active, [aria-pressed="true"], [aria-current="page"] {
+        border-color: Highlight;
+    }
 }
