@@ -11,9 +11,12 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ### Added
 
-- An opt-in [PostgreSQL snapshot service](guides/postgresql.md) stores the latest engine counters
-  per source. The desktop keeps its local SQLite store and requires no database connection.
-- Settings displays local run and activity counts with a keyboard-accessible refresh action.
+- The optional [PostgreSQL snapshot service](guides/postgresql.md) separates `core.engine_snapshot`
+  and `meta.schema_history` in the `datacraft` database. V002 preserves V001 rows and includes
+  rollback. Upgrade SQL clients together. Local and production connections use separate settings.
+  The desktop keeps its local SQLite store and requires no database connection.
+- Settings displays separate run and activity counts. Ctrl+R refreshes them without changing
+  connection drafts. Usage covers managed files only. Empty or unreadable caches cannot be cleared.
   The directory preview reveals the full path on focus or hover.
 
 ### Fixed

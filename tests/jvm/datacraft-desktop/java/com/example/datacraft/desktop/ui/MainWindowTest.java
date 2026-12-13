@@ -807,13 +807,21 @@ class MainWindowTest {
         waitUntil(
             "cache counts visible",
             () ->
-                find(root, Label.class).stream()
-                    .anyMatch(
-                        label ->
-                            FxTesting.visible(label)
-                                && label.getText() != null
-                                && label.getText().startsWith("运行 ")
-                                && label.getText().contains("活动 ")));
+                List.of("运行 ", "活动 ").stream()
+                    .allMatch(
+                        prefix ->
+                            find(root, Label.class).stream()
+                                .anyMatch(
+                                    label ->
+                                        FxTesting.visible(label)
+                                            && label.getStyleClass().contains("chip")
+                                            && label.getText().startsWith(prefix)
+                                            && label.getGraphic() != null
+                                            && label.getAccessibleText().endsWith(" 条")
+                                            && label
+                                                .getAccessibleText()
+                                                .equals(label.getTooltip().getText())
+                                            && label.getWidth() + 1 >= label.prefWidth(-1))));
         onFx(
             () -> {
               var actions =

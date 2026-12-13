@@ -8,19 +8,19 @@ DECLARE
   invalid jsonb;
   original_count bigint;
 BEGIN
-  IF current_database() <> 'datacraft' OR
-      (SELECT array_agg(version) FROM datacraft.schema_migrations) IS DISTINCT FROM ARRAY[1] THEN
+  IF current_database() <> 'datacraft' OR to_regnamespace('datacraft') IS NOT NULL OR
+      (SELECT array_agg(version ORDER BY version) FROM meta.schema_history) IS DISTINCT FROM ARRAY[1,2] THEN
     RAISE EXCEPTION 'Unexpected database or migration history';
   END IF;
-  SELECT count(*) INTO original_count FROM datacraft.engine_snapshots;
-  IF NOT datacraft.record_engine_snapshot('contract-test', observation) THEN
+  SELECT count(*) INTO original_count FROM core.engine_snapshot;
+  IF NOT core.record_engine_snapshot('contract-test', observation) THEN
     RAISE EXCEPTION 'First observation lost';
   END IF;
-  IF datacraft.record_engine_snapshot('contract-test', observation)
-    OR datacraft.record_engine_snapshot('contract-test', observation || '{"observedAt":"2026-12-01T00:59:59Z"}') THEN
+  IF core.record_engine_snapshot('contract-test', observation)
+    OR core.record_engine_snapshot('contract-test', observation || '{"observedAt":"2026-12-01T00:59:59Z"}') THEN
     RAISE EXCEPTION 'A duplicate or older sample replaced the current one';
   END IF;
-  IF NOT datacraft.record_engine_snapshot('contract-test',
+  IF NOT core.record_engine_snapshot('contract-test',
       observation || '{"observedAt":"2026-12-01T01:00:01Z","rejected":4}') THEN
     RAISE EXCEPTION 'Newer observation lost';
   END IF;
@@ -31,18 +31,18 @@ BEGIN
       '{"observedAt":"now"}', '{"startedAt":"2026-12-12"}'
   ]::jsonb[] LOOP
     BEGIN
-      PERFORM datacraft.record_engine_snapshot('invalid', observation || invalid);
+      PERFORM core.record_engine_snapshot('invalid', observation || invalid);
       RAISE EXCEPTION 'Invalid aggregate accepted';
     EXCEPTION WHEN data_exception OR integrity_constraint_violation THEN NULL;
     END;
   END LOOP;
   BEGIN
-    PERFORM datacraft.record_engine_snapshot('/path', observation);
+    PERFORM core.record_engine_snapshot('/path', observation);
     RAISE EXCEPTION 'Unsafe source accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
-  IF (SELECT count(*) FROM datacraft.engine_snapshots) <> original_count + 1 OR
-      (SELECT rejected FROM datacraft.engine_snapshots WHERE source_id = 'contract-test') IS DISTINCT FROM 4 THEN
+  IF (SELECT count(*) FROM core.engine_snapshot) <> original_count + 1 OR
+      (SELECT rejected FROM core.engine_snapshot WHERE source_id = 'contract-test') IS DISTINCT FROM 4 THEN
     RAISE EXCEPTION 'Expected exactly one latest sample per source';
   END IF;
 END

@@ -11,9 +11,11 @@ import com.example.datacraft.desktop.service.FakeBackends;
 import com.example.datacraft.desktop.service.ManualTicker;
 import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
+import com.example.datacraft.desktop.store.LocalCache.Counts;
 import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.store.ProfileRepository;
 import com.example.datacraft.desktop.store.RecentRunRepository.RecentRun;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,7 +33,86 @@ class CacheSyncTest {
   private final UiQueue ui = new UiQueue();
 
   @Test
-  void aFailedCacheClearRollsBackBothTablesAndPublishesNothing() {
+  void repeatedRefreshesQueueAtMostOneReadAndKeepTheNewestCounts() throws Exception {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      var model = settings(context);
+      model.refreshLocalData();
+      context.store().submit(connection -> null).join();
+      context.activity().record(Level.INFO, Source.APP, "newer");
+      for (int index = 0; index < 50; index++) {
+        model.refreshLocalData();
+      }
+      context.store().submit(connection -> null).join();
+      assertTrue(ui.pending() <= 1, "redundant work queued for the UI: " + ui.pending());
+      ui.until("latest cache sample", () -> !model.refreshing().get());
+      assertEquals(new Counts(0, 1), model.cacheCounts().get());
+    }
+  }
+
+  @Test
+  void unrelatedFilesUnderTheDataHomeDoNotInflateApplicationUsage() throws Exception {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      var model = settings(context);
+      Files.write(home.resolve("other.bin"), new byte[2 * 1024 * 1024]);
+      Files.write(
+          Files.createDirectory(home.resolve("other")).resolve("datacraft.db"), new byte[1024]);
+      model.refreshLocalData();
+      ui.until("usage calculated", () -> !"—".equals(model.dataSize().get()));
+      assertTrue(model.dataSize().get().endsWith(" KB"), model.dataSize().get());
+    }
+  }
+
+  @Test
+  void aRefreshQueuedBeforeClearCannotRestoreStaleCounters() throws Exception {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      context.activity().record(Level.INFO, Source.APP, "before clear");
+      var model = settings(context);
+      model.refreshLocalData();
+      model.clearCache().join();
+      model.refreshLocalData();
+      ui.until("post-commit counts", () -> !model.clearing().get() && !model.refreshing().get());
+      assertEquals(new Counts(0, 0), model.cacheCounts().get());
+    }
+  }
+
+  @Test
+  void countErrorsDoNotLookLikeAnEmptyCacheAndRefreshCanRecover() throws Exception {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      var model = settings(context);
+      model.refreshLocalData();
+      ui.until("initial sample", () -> !model.refreshing().get());
+      assertEquals(new Counts(0, 0), model.cacheCounts().get());
+      context
+          .store()
+          .submit(
+              connection -> {
+                try (var statement = connection.createStatement()) {
+                  statement.execute("ALTER TABLE activity RENAME TO unavailable");
+                }
+                return null;
+              })
+          .join();
+      model.refreshLocalData();
+      ui.until("unavailable counts", () -> !model.refreshing().get());
+      org.junit.jupiter.api.Assertions.assertNull(model.cacheCounts().get());
+      context
+          .store()
+          .submit(
+              connection -> {
+                try (var statement = connection.createStatement()) {
+                  statement.execute("ALTER TABLE unavailable RENAME TO activity");
+                }
+                return null;
+              })
+          .join();
+      model.refreshLocalData();
+      ui.until("recovered counts", () -> !model.refreshing().get());
+      assertEquals(new Counts(0, 0), model.cacheCounts().get());
+    }
+  }
+
+  @Test
+  void aFailedCacheClearRollsBackBothTablesAndPublishesNothing() throws Exception {
     try (AppContext context = AppContext.open(new AppPaths(home))) {
       Profile saved =
           new ProfileRepository(context.store(), context.vault())
@@ -62,11 +143,13 @@ class CacheSyncTest {
       model.name().set("本机草稿");
       model.refreshLocalData();
       settled(context);
-      assertEquals("运行 1  ·  活动 1", model.cacheSummary().get());
+      ui.until("initial counts", () -> !model.refreshing().get());
+      assertEquals(new Counts(1, 1), model.cacheCounts().get());
       assertThrows(CompletionException.class, () -> model.clearCache().join());
       settled(context);
       assertFalse(model.clearing().get());
-      assertEquals("运行 1  ·  活动 1", model.cacheSummary().get());
+      ui.until("rollback counts", () -> !model.refreshing().get());
+      assertEquals(new Counts(1, 1), model.cacheCounts().get());
       assertEquals(List.of(run), context.recentRuns().list(saved.id(), null, 10).join());
       assertEquals(before, context.activity().recent(20).join());
       assertEquals(0, notifications.get());
@@ -86,7 +169,8 @@ class CacheSyncTest {
       clear.join();
       settled(context);
       assertFalse(model.clearing().get());
-      assertEquals("运行 0  ·  活动 0", model.cacheSummary().get());
+      ui.until("cleared counts", () -> !model.refreshing().get());
+      assertEquals(new Counts(0, 0), model.cacheCounts().get());
       assertEquals("本机草稿", model.name().get());
       assertEquals(2, notifications.get());
       assertTrue(context.activity().recent(20).join().isEmpty());

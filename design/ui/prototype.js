@@ -51,7 +51,13 @@ const JOBS = [
 ];
 
 const state = { view: "monitor", theme: "light", sample: "attention", compact: false, cleared: false };
-const cacheSummary = () => state.cleared ? "运行 0 · 活动 0" : "运行 12 · 活动 36";
+function cacheSummary() {
+  const count = (glyph, name, value) => {
+    const text = name + " " + (state.cleared ? 0 : value);
+    return `<span class="chip" title="${text} 条">${icon(glyph)}${text}</span>`;
+  };
+  return count("jobs", "运行", 12) + count("activity", "活动", 36);
+}
 
 const icon = (name, cls = "glyph") =>
   `<svg class="${cls}" viewBox="0 0 20 20" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${GLYPHS[name]}"/></svg>`;
@@ -108,7 +114,9 @@ function topBar(title) {
     <span class="title">${title}</span>
     <span class="backend">${dot(engine[0])}<span>引擎</span><span class="latency latin">${engine[1]}</span></span>
     <span class="backend">${dot(airflow[0])}<span>Airflow</span><span class="latency latin">${airflow[1]}</span></span>
-    <span class="icon-button">${icon("refresh")}</span>
+    ${state.view === "settings"
+      ? `<button id="refresh-settings" class="icon-button quiet-button" aria-label="刷新设置统计">${icon("refresh")}</button>`
+      : `<span class="icon-button">${icon("refresh")}</span>`}
   </header>`;
 }
 
@@ -283,8 +291,8 @@ function settings() {
         <button class="icon-button quiet-button" id="refresh-cache" aria-label="刷新本机数据"
           title="刷新本机数据（恢复样例）">${icon("refresh")}</button></div>
       <span class="secondary">缓存</span><div class="local-data">
-        <span class="secondary" id="cache-counts" role="status">${cacheSummary()}</span>
-        <button class="quiet-button danger" id="clear-cache">${icon("trash")}清除缓存</button></div></div></div>
+        <span id="cache-counts" role="status">${cacheSummary()}</span>
+        <button class="quiet-button danger" id="clear-cache" ${state.cleared ? "disabled" : ""}>${icon("trash")}清除缓存</button></div></div></div>
     <div class="section">${heading("info", "关于")}<div class="about">
       <svg class="app-icon" viewBox="0 0 48 48"><defs><linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#12304A"/><stop offset="1" stop-color="#0E4D5E"/></linearGradient></defs>
@@ -321,6 +329,7 @@ function render() {
     path.addEventListener("focus", () => { path.value = path.title; });
     path.addEventListener("blur", () => { path.value = path.defaultValue; });
     document.getElementById("refresh-cache").addEventListener("click", () => updateCache(false));
+    document.getElementById("refresh-settings").addEventListener("click", () => updateCache(false));
     document.getElementById("clear-cache").addEventListener("click", () => {
       const dialog = document.getElementById("cache-confirm");
       dialog.returnValue = "";
@@ -331,11 +340,21 @@ function render() {
 
 function updateCache(cleared) {
   state.cleared = cleared;
-  document.getElementById("cache-counts").textContent = cacheSummary();
+  document.getElementById("cache-counts").innerHTML = cacheSummary();
+  document.getElementById("clear-cache").disabled = cleared;
+  if (cleared) document.getElementById("refresh-cache").focus();
 }
 
 document.getElementById("cache-confirm").addEventListener("close", (event) => {
   if (event.target.returnValue === "clear") updateCache(true);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (state.view === "settings" && event.ctrlKey && !event.shiftKey && !event.altKey &&
+      event.key.toLowerCase() === "r" && !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    updateCache(false);
+  }
 });
 
 function sync() {

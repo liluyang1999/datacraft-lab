@@ -8,17 +8,13 @@ import com.example.datacraft.desktop.service.Session;
 import com.example.datacraft.desktop.store.LocalCache;
 import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.util.Formats;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.stream.Stream;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.LongProperty;
@@ -65,10 +61,11 @@ public final class SettingsModel {
   private final ObjectProperty<Preferences.Refresh> refresh;
   private final IntegerProperty runTimeout;
   private final StringProperty dataSize = new SimpleStringProperty("—");
-  private final StringProperty cacheSummary = new SimpleStringProperty("—");
+  private final ObjectProperty<LocalCache.Counts> cacheCounts = new SimpleObjectProperty<>();
+  private final BooleanProperty refreshing = new SimpleBooleanProperty();
+  private boolean refreshRequested;
   private final BooleanProperty clearing = new SimpleBooleanProperty();
   private CompletableFuture<Void> pendingClear;
-  private long dataGeneration;
 
   /** A new connection is being typed in: reloading the list must not replace the form. */
   private boolean creating;
@@ -382,56 +379,52 @@ public final class SettingsModel {
     request.whenCompleteAsync(
         (ignored, failure) -> {
           pendingClear = null;
+          boolean readPending = refreshing.get();
+          refreshing.set(true);
           clearing.set(false);
-          refreshLocalData();
+          if (readPending) {
+            refreshRequested = true;
+          } else {
+            readLocalData();
+          }
         },
         ui);
     return request;
   }
 
   public void refreshLocalData() {
-    long generation = ++dataGeneration;
-    cache
-        .counts()
-        .whenCompleteAsync(
-            (counts, failure) -> {
-              if (generation == dataGeneration) {
-                cacheSummary.set(
-                    failure == null
-                        ? "运行 "
-                            + Formats.compactCount(counts.runs())
-                            + "  ·  活动 "
-                            + Formats.compactCount(counts.activity())
-                        : "暂不可用");
-              }
-            },
-            ui);
-    CompletableFuture.supplyAsync(() -> size(paths.home()), Thread::startVirtualThread)
-        .whenCompleteAsync(
-            (bytes, failure) -> {
-              if (generation == dataGeneration) {
-                dataSize.set(failure == null && bytes >= 0 ? Formats.bytes(bytes) : "—");
-              }
-            },
-            ui);
+    if (clearing.get()) {
+      return; // Clear completion always requests a fresh sample.
+    }
+    if (refreshing.get()) {
+      refreshRequested = true;
+      return;
+    }
+    refreshing.set(true);
+    readLocalData();
   }
 
-  private static long size(Path directory) {
-    try (Stream<Path> files = Files.walk(directory)) {
-      return files
-          .filter(file -> Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-          .mapToLong(
-              file -> {
-                try {
-                  return Files.size(file);
-                } catch (IOException gone) {
-                  return 0;
-                }
-              })
-          .sum();
-    } catch (IOException | UncheckedIOException unreadable) {
-      return -1;
-    }
+  /** One read in flight and one trailing request. An obsolete result never reaches the view. */
+  private void readLocalData() {
+    refreshRequested = false;
+    var counts = cache.counts().exceptionally(failure -> null);
+    var bytes =
+        CompletableFuture.supplyAsync(paths::managedBytes, Thread::startVirtualThread)
+            .exceptionally(failure -> -1L);
+    counts.thenAcceptBothAsync(
+        bytes,
+        (sample, size) -> {
+          if (clearing.get()) {
+            refreshing.set(false);
+          } else if (refreshRequested) {
+            readLocalData();
+          } else {
+            cacheCounts.set(sample);
+            dataSize.set(size < 0 ? "—" : Formats.bytes(size));
+            refreshing.set(false);
+          }
+        },
+        ui);
   }
 
   private static String rootMessage(Throwable failure) {
@@ -514,8 +507,12 @@ public final class SettingsModel {
     return dataSize;
   }
 
-  public ReadOnlyStringProperty cacheSummary() {
-    return cacheSummary;
+  public ReadOnlyObjectProperty<LocalCache.Counts> cacheCounts() {
+    return cacheCounts;
+  }
+
+  public ReadOnlyBooleanProperty refreshing() {
+    return refreshing;
   }
 
   public ReadOnlyBooleanProperty clearing() {

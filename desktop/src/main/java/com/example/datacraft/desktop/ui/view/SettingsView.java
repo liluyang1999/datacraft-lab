@@ -4,6 +4,7 @@ import com.example.datacraft.desktop.app.BuildInfo;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.service.BackendStatus;
 import com.example.datacraft.desktop.service.ProfileService.TestResult;
+import com.example.datacraft.desktop.store.LocalCache;
 import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.ui.Motion;
 import com.example.datacraft.desktop.ui.component.Controls;
@@ -18,6 +19,7 @@ import com.example.datacraft.desktop.viewmodel.Labels;
 import com.example.datacraft.desktop.viewmodel.SettingsModel;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.ToLongFunction;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -387,11 +389,20 @@ public final class SettingsView implements View {
             Icons.of(Glyph.FOLDER), "打开文件夹", () -> openFolder.accept(model.dataLocation()));
     Label size = Controls.label("", "figure-small", "latin");
     size.textProperty().bind(model.dataSize());
-    Label counts = Controls.label("", "secondary");
-    counts.textProperty().bind(model.cacheSummary());
+    var counts = model.cacheCounts();
+    var reading = model.clearing().or(model.refreshing());
+    Label runs = cacheCount(Glyph.JOBS, "运行", LocalCache.Counts::runs);
+    Label activity = cacheCount(Glyph.ACTIVITY, "活动", LocalCache.Counts::activity);
+    HBox totals = Controls.row(8, runs, activity);
+    totals.visibleProperty().bind(counts.isNotNull());
+    totals.managedProperty().bind(totals.visibleProperty());
+    Label status = Controls.label("", "secondary");
+    status.textProperty().bind(Bindings.when(reading).then("读取中").otherwise("暂不可用"));
+    status.visibleProperty().bind(counts.isNull());
+    status.managedProperty().bind(status.visibleProperty());
     Button refresh =
         Controls.iconButton(Icons.of(Glyph.REFRESH, 16), "刷新本机数据", model::refreshLocalData);
-    refresh.disableProperty().bind(model.clearing());
+    refresh.disableProperty().bind(reading);
     Button clear =
         Controls.button(
             "清除缓存",
@@ -405,6 +416,7 @@ public final class SettingsView implements View {
                                 () -> {
                                   if (failure == null) {
                                     toasts.success("已清除缓存");
+                                    focusRefreshWhenReady(refresh);
                                   } else {
                                     toasts.failure("清除失败，请重试");
                                   }
@@ -413,15 +425,63 @@ public final class SettingsView implements View {
             },
             "danger");
     clear.setGraphic(Icons.of(Glyph.TRASH, 16));
-    clear.disableProperty().bind(model.clearing());
+    clear
+        .disableProperty()
+        .bind(
+            reading.or(
+                Bindings.createBooleanBinding(
+                    () ->
+                        counts.get() == null
+                            || (counts.get().runs() == 0 && counts.get().activity() == 0),
+                    counts)));
     GridPane grid = settingsGrid();
     HBox locationRow =
         Controls.row(8, location, open, Controls.info("这里只保存设置、连接配置、参数预设与缓存，不保存任何业务数据。"));
     HBox.setHgrow(location, Priority.ALWAYS);
     grid.addRow(0, Controls.labelFor("位置", location, "field-label"), locationRow);
     grid.addRow(1, fieldLabel("占用"), Controls.row(8, size, refresh));
-    grid.addRow(2, fieldLabel("缓存"), Controls.row(12, counts, clear));
+    grid.addRow(2, fieldLabel("缓存"), Controls.row(12, totals, status, clear));
     return new VBox(16, OverviewView.heading(Glyph.DATABASE, "本机数据"), grid);
+  }
+
+  private static void focusRefreshWhenReady(Button refresh) {
+    var scene = refresh.getScene();
+    if (scene == null) {
+      return;
+    }
+    var focus = scene.getFocusOwner();
+    if (!refresh.isDisabled()) {
+      refresh.requestFocus();
+      return;
+    }
+    refresh
+        .disabledProperty()
+        .addListener(
+            new javafx.beans.value.ChangeListener<Boolean>() {
+              @Override
+              public void changed(
+                  javafx.beans.value.ObservableValue<? extends Boolean> property,
+                  Boolean before,
+                  Boolean disabled) {
+                if (!disabled) {
+                  property.removeListener(this);
+                  if (refresh.getScene() == scene && scene.getFocusOwner() == focus) {
+                    refresh.requestFocus();
+                  }
+                }
+              }
+            });
+  }
+
+  private Label cacheCount(Glyph glyph, String title, ToLongFunction<LocalCache.Counts> read) {
+    Label chip = Controls.chip(glyph, "");
+    var count = model.cacheCounts().map(read::applyAsLong);
+    chip.textProperty().bind(count.map(n -> title + " " + Formats.compactCount(n)).orElse(""));
+    var tip = new javafx.scene.control.Tooltip();
+    tip.textProperty().bind(count.map(n -> title + " " + Formats.thousands(n) + " 条").orElse(""));
+    chip.setTooltip(tip);
+    chip.accessibleTextProperty().bind(tip.textProperty());
+    return chip;
   }
 
   // ---------- about ----------
@@ -472,5 +532,10 @@ public final class SettingsView implements View {
   @Override
   public void shown() {
     model.load();
+  }
+
+  @Override
+  public void refresh() {
+    model.refreshLocalData();
   }
 }

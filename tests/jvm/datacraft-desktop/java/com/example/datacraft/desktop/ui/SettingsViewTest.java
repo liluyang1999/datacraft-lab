@@ -83,6 +83,144 @@ class SettingsViewTest {
   }
 
   @Test
+  void aClearRequiresKnownNonEmptyCountsAndRefreshSignalsPendingWork() {
+    withView(
+        (root, model) -> {
+          var buttons = FxTesting.find(root, Button.class);
+          var clear =
+              buttons.stream()
+                  .filter(button -> "清除缓存".equals(button.getText()))
+                  .findFirst()
+                  .orElseThrow();
+          var refresh =
+              buttons.stream()
+                  .filter(button -> "刷新本机数据".equals(button.getAccessibleText()))
+                  .findFirst()
+                  .orElseThrow();
+          assertTrue(clear.isDisabled(), "cannot clear unknown counts");
+          assertFalse(refresh.isDisabled());
+          refresh.fire();
+          assertTrue(refresh.isDisabled());
+          assertTrue(clear.isDisabled());
+        });
+  }
+
+  @Test
+  void theWindowRefreshActionUpdatesLocalDataWithoutReplacingADraft() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      FxTesting.onFx(
+          () -> {
+            var model =
+                new SettingsModel(
+                    context.profiles(),
+                    context.session(),
+                    context.preferences(),
+                    context.store().cache(),
+                    context.paths(),
+                    context.vault().description(),
+                    javafx.application.Platform::runLater);
+            var theme = new ThemeManager(context.preferences());
+            var dialogs = new Dialogs(theme);
+            var view =
+                new SettingsView(
+                    model,
+                    dialogs,
+                    new Toasts(dialogs::details),
+                    ignored -> {},
+                    SettingsView.About.none());
+            model.name().set("正在编辑");
+            view.refresh();
+            assertTrue(model.refreshing().get());
+            assertEquals("正在编辑", model.name().get());
+          });
+    }
+  }
+
+  @Test
+  void confirmingClearReturnsFocusToRefreshAndDisablesTheEmptyAction() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      context
+          .activity()
+          .record(
+              com.example.datacraft.desktop.store.ActivityRepository.Level.INFO,
+              com.example.datacraft.desktop.store.ActivityRepository.Source.APP,
+              "cached");
+      var stage =
+          FxTesting.onFx(
+              () -> {
+                var model =
+                    new SettingsModel(
+                        context.profiles(),
+                        context.session(),
+                        context.preferences(),
+                        context.store().cache(),
+                        context.paths(),
+                        context.vault().description(),
+                        Fx.UI);
+                var window = new javafx.stage.Stage();
+                var dialogs = new Dialogs(new ThemeManager(context.preferences()));
+                dialogs.owner(window);
+                var view =
+                    new SettingsView(
+                        model,
+                        dialogs,
+                        new Toasts(dialogs::details),
+                        ignored -> {},
+                        SettingsView.About.none());
+                window.setScene(new Scene((Parent) view.node(), 760, 650));
+                window.show();
+                view.refresh();
+                return window;
+              });
+      try {
+        var clear =
+            FxTesting.onFx(
+                () ->
+                    FxTesting.find(stage.getScene().getRoot(), Button.class).stream()
+                        .filter(b -> "清除缓存".equals(b.getText()))
+                        .findFirst()
+                        .orElseThrow());
+        FxTesting.waitUntil("nonempty cache", () -> !clear.isDisabled());
+        FxTesting.onFx(
+            () -> {
+              clear.requestFocus();
+              javafx.application.Platform.runLater(
+                  () -> {
+                    var dialog =
+                        Window.getWindows().stream()
+                            .filter(javafx.stage.Stage.class::isInstance)
+                            .map(javafx.stage.Stage.class::cast)
+                            .filter(window -> window.getOwner() == stage)
+                            .findFirst()
+                            .orElseThrow();
+                    try {
+                      FxTesting.find(dialog.getScene().getRoot(), Button.class).stream()
+                          .filter(button -> "清除".equals(button.getText()))
+                          .findFirst()
+                          .orElseThrow()
+                          .fire();
+                    } finally {
+                      dialog.hide();
+                    }
+                  });
+              clear.fire();
+            });
+        FxTesting.waitUntil(
+            "focus after clear",
+            () ->
+                clear.isDisabled()
+                    && stage.getScene().getFocusOwner() instanceof Button button
+                    && "刷新本机数据".equals(button.getAccessibleText())
+                    && !button.isDisabled());
+        assertTrue(context.activity().recent(5).join().isEmpty());
+        FxTesting.assertHealthy();
+      } finally {
+        FxTesting.onFx(stage::close);
+      }
+    }
+  }
+
+  @Test
   void cacheControlsAreDiscoverableWithTheKeyboard() {
     withView(
         root -> {
@@ -224,7 +362,7 @@ class SettingsViewTest {
                     context.store().cache(),
                     context.paths(),
                     context.vault().description(),
-                    Fx.UI);
+                    javafx.application.Platform::runLater);
             ThemeManager theme = new ThemeManager(context.preferences());
             Dialogs dialogs = new Dialogs(theme);
             SettingsView view =

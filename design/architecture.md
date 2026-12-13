@@ -273,8 +273,11 @@ topology and the cloud platform choice are decisions 5 to 7 in [decisions.md](de
 
 The HTTP engine owns the live counters. An operator may pipe a single validated observation
 from `cicd/images/check_access.py --snapshot` to a separate PostgreSQL 18 `datacraft` database.
-The database accepts newer observations per source in one conditional upsert. It stores typed
-aggregates only. A failed export leaves the last accepted row intact. There is no polling service,
+The `core.record_engine_snapshot` function accepts newer observations per source in one conditional
+upsert into `core.engine_snapshot`. Only the migration owner needs `meta.schema_history`.
+The operator selects local or production explicitly. Each has its own libpq configuration.
+The database stores typed aggregates only. A failed export leaves the last accepted row intact.
+There is no polling service,
 automatic upload or startup dependency. Airflow owns its metadata database and the desktop owns
 its SQLite cache. See the [migration and service profiles](../docs/guides/postgresql.md).
 

@@ -239,6 +239,9 @@ button.icon-button { padding: 4px; flex: none; }
 #detail h2, #cache-confirm h2 { margin: 0; font-size: 18px; }
 .local-data, .cache-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .local-data .input { flex: 1; min-width: 0; }
+#cache-counts { display: inline-flex; gap: 8px; }
+#cache-counts .glyph { width: 16px; height: 16px; }
+#clear-cache:disabled { opacity: 0.45; cursor: default; background: var(--dc-surface); }
 .cache-actions { justify-content: flex-end; }
 button.quiet-button.danger {
     display: inline-flex; align-items: center; gap: 6px; color: var(--dc-failed-text);

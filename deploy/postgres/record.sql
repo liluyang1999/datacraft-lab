@@ -12,5 +12,5 @@ BEGIN
   END IF;
 END
 $guard$;
-SELECT datacraft.record_engine_snapshot(:'source', :'sample'::jsonb);
+SELECT core.record_engine_snapshot(:'source', :'sample'::jsonb);
 COMMIT;

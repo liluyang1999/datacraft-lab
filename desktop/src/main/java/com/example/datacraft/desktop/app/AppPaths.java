@@ -3,7 +3,10 @@ package com.example.datacraft.desktop.app;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 
 /**
@@ -52,6 +55,34 @@ public record AppPaths(Path home) {
 
   public Path logs() {
     return home.resolve("logs");
+  }
+
+  /** Logical bytes in the managed files. A user-selected home may contain unrelated trees. */
+  public long managedBytes() {
+    try {
+      long bytes = regularBytes(database()) + regularBytes(vaultKey());
+      for (String suffix : new String[] {"-wal", "-shm", "-journal"}) {
+        bytes += regularBytes(home.resolve(database().getFileName() + suffix));
+      }
+      if (Files.isDirectory(logs(), LinkOption.NOFOLLOW_LINKS)) {
+        for (int generation = 0; generation < Logging.FILES; generation++) {
+          bytes += regularBytes(logs().resolve("desktop-" + generation + ".log"));
+        }
+      }
+      return bytes;
+    } catch (IOException exception) {
+      throw new UncheckedIOException("Cannot measure application files", exception);
+    }
+  }
+
+  private static long regularBytes(Path path) throws IOException {
+    try {
+      var attributes =
+          Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+      return attributes.isRegularFile() ? attributes.size() : 0;
+    } catch (NoSuchFileException missing) {
+      return 0;
+    }
   }
 
   /**

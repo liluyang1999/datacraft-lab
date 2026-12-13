@@ -141,7 +141,9 @@ class WorkflowTests(unittest.TestCase):
     def test_compose_imports_the_api_run_after_the_desktop_has_exercised_it(self):
         # The scheduled DAG invokes the CLI. Only the desktop exercises the HTTP run counters.
         script = without_comments((CICD / "images/smoke-compose.sh").read_text(encoding="utf-8"))
-        self.assertEqual(2, script.count("snapshot_sql < deploy/postgres/V001__engine_snapshots.sql"))
+        self.assertGreaterEqual(script.count("snapshot_sql -f /tmp/migrate.sql"), 2)
+        self.assertLess(script.index("snapshot_sql -f /tmp/rollback.sql"), script.index("postgres_contract.sql"))
+        self.assertIn("FROM core.engine_snapshot", script)
         self.assertLess(script.index("postgres_contract.sql"), script.index("check_access.py --snapshot"))
         self.assertLess(script.index("--project desktop-compose"), script.index("check_access.py --snapshot"))
         self.assertIn("snapshot_sql -v source=compose -f /tmp/record.sql", script)

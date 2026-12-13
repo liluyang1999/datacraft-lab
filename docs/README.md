@@ -146,7 +146,7 @@ Swarm, is in Chinese: [guides/deployment.md](guides/deployment.md).
 | [guides/development.md](guides/development.md) | English | Prerequisites, build and test commands, test layout, CI and the `cicd/` scripts |
 | [guides/airflow.md](guides/airflow.md) | English | DAGs, Airflow configuration, SFTP connection, Airflow tests |
 | [guides/deployment.md](guides/deployment.md) | Chinese | Compose and Swarm deployment tutorial and operations |
-| [guides/postgresql.md](guides/postgresql.md) | Chinese | Optional PostgreSQL 18 snapshot service, local setup, cloud configuration and recovery |
+| [guides/postgresql.md](guides/postgresql.md) | Chinese | PostgreSQL 18 snapshots, core/meta migration, local and production variables, checks and rollback |
 | [desktop/README.md](desktop/README.md) | Chinese | 数艺工坊 desktop console: scope, architecture, UI design, backend integration, performance, tests, loop plan and log |
 | [reports/evaluation-report.html](reports/evaluation-report.html) | Chinese | Consolidated evaluation report: architecture, quality evidence, security, the cloud platform decision with its cost model and calculator, scores and risks |
 | [reports/review-2026-10-29.md](reports/review-2026-10-29.md) | Chinese | Cross-module review: API authentication boundary, transaction atomicity, asynchronous UI ownership, current validation and cleanup evidence |

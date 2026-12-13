@@ -150,10 +150,22 @@ snapshot_sql() {
   # shellcheck disable=SC2016
   "${compose[@]}" exec -T postgres sh -c 'psql -X -w -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d datacraft "$@"' sh "$@"
 }
-snapshot_sql < deploy/postgres/V001__engine_snapshots.sql
-snapshot_sql < deploy/postgres/V001__engine_snapshots.sql
+for script in migrate.sql V001__engine_snapshots.sql V002__core_and_meta.sql schema_v2.sql check.sql rollback.sql record.sql; do
+  "${compose[@]}" cp "deploy/postgres/$script" "postgres:/tmp/$script"
+done
+snapshot_sql -f /tmp/migrate.sql
+snapshot_sql -f /tmp/rollback.sql
+snapshot_sql -c "INSERT INTO datacraft.engine_snapshots VALUES ('upgrade', now(), now(), 1, 1, 0, 1, 1, 0, 0)"
+snapshot_sql -f /tmp/migrate.sql
+snapshot_sql -f /tmp/migrate.sql
+[[ "$(snapshot_sql -f /tmp/check.sql)" == 'datacraft|UTF8|2|1' ]] || fail "Expected one migrated snapshot."
+snapshot_sql -f /tmp/rollback.sql
+[[ "$(snapshot_sql -c "SELECT succeeded FROM datacraft.engine_snapshots WHERE source_id = 'upgrade'")" == 1 ]] ||
+  fail "Snapshot lost during downgrade."
+snapshot_sql -f /tmp/migrate.sql
+snapshot_sql -c "DELETE FROM core.engine_snapshot WHERE source_id = 'upgrade' AND succeeded = 1"
 snapshot_sql < tests/smoke/postgres_contract.sql
-[[ "$(snapshot_sql -c 'SELECT count(*) FROM datacraft.engine_snapshots')" == 0 ]] || fail "Snapshot rollback failed."
+[[ "$(snapshot_sql -c 'SELECT count(*) FROM core.engine_snapshot')" == 0 ]] || fail "Snapshot rollback failed."
 
 # The desktop triggers additional runs. Keep the single-run restore assertion above independent.
 # Read only the three generated values as data. Never source .env or put credentials on argv.
@@ -175,9 +187,8 @@ python3 -B cicd/build/check_test_counts.py --project desktop-compose
 
 # Only the HTTP engine records the desktop's echo. The scheduled DAG uses its own CLI process.
 # psql reads the script from a file and the JSON record from stdin.
-"${compose[@]}" cp deploy/postgres/record.sql postgres:/tmp/record.sql
 python3 -B cicd/images/check_access.py --snapshot --env-file "$env_file" --api "http://$engine_address" \
   | snapshot_sql -v source=compose -f /tmp/record.sql
-[[ "$(snapshot_sql -c 'SELECT count(*) FROM datacraft.engine_snapshots WHERE succeeded > 0')" == 1 ]] ||
+[[ "$(snapshot_sql -c 'SELECT count(*) FROM core.engine_snapshot WHERE succeeded > 0')" == 1 ]] ||
   fail "Expected the completed engine run in the snapshot."
 notice "PostgreSQL snapshot verified" "Schema replay, rollback and authenticated aggregate import passed."
