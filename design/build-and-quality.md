@@ -627,6 +627,15 @@ when Adoptium could not be asked, and runs even when the OSV step failed. No bot
 requests: a failed scheduled run is the signal, and the fix is an ordinary commit that raises the
 pin (decision 13 in [decisions.md](decisions.md)).
 
+### Build inputs and evidence
+
+The backend test and hosted image jobs key the Maven cache on the same backend inputs,
+separate from the desktop. Only an opted-in hosted worker supplies the dependency repository
+to the builder. The ordinary build starts with an empty seed. The builder still packages the
+current source, and no local Maven settings are copied. A completed Windows lifecycle report,
+UTF-8 log output and a successful upload are separate pieces of evidence. Verify the downloaded
+installer against both the accompanying digest and the lifecycle report for the same attempt.
+
 ## Zero-warning policy
 
 A warning is fixed at its cause, made fatal or, when a third-party tool emits it, removed by

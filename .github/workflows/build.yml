@@ -50,16 +50,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build images and run packaged API and Airflow pipelines
-        run: bash cicd/images/smoke-images.sh
-
-      - name: Set up JDK 25 for desktop integration
+      - name: Restore backend dependencies and set up JDK 25 for desktop integration
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: "25"
           check-latest: true
           cache: maven
+          cache-dependency-path: |
+            pom.xml
+            modules/**/pom.xml
+            .mvn/**
+
+      - name: Build images and run packaged API and Airflow pipelines
+        env:
+          DATACRAFT_CI_MAVEN_SEED: "true"
+        run: bash cicd/images/smoke-images.sh
 
       - name: Prepare fonts and the accessibility bus
         run: bash cicd/desktop/prepare-linux.sh

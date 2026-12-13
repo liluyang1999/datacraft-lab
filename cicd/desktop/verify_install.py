@@ -28,6 +28,7 @@ Exit status: 0 when every step passed, 1 on the first failed step.
 
 import argparse
 import ctypes
+import io
 import json
 import os
 import re
@@ -620,6 +621,9 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
 
 
 def main(argv=None):
+    # GitHub's Windows step reads a UTF-8 pipe. Its system code page may lack Chinese.
+    if isinstance(sys.stdout, io.TextIOWrapper) and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Checks the installer's whole lifecycle.")
     parser.add_argument("--installer", default="dist/Setup.exe")
     parser.add_argument("--fixture", help="the per-user test installer of this identity")

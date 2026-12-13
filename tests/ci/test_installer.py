@@ -35,6 +35,25 @@ SINGLE_INSTANCE = (REPOSITORY / "desktop/src/main/java/com/example/datacraft/des
 
 
 class InstallerSourceTests(unittest.TestCase):
+    def test_redirected_windows_console_reports_chinese_paths_in_utf8(self):
+        # The hosted Windows step reads UTF-8 from a pipe whose default codec is cp1252.
+        program = """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path('cicd/desktop').resolve()))
+import verify_install as lifecycle
+def fail(*args, **kwargs):
+    raise lifecycle.Failed('自选测试目录')
+lifecycle.verify = fail
+sys.exit(lifecycle.main([]))
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", program], cwd=REPOSITORY,
+                                env=dict(os.environ, PYTHONIOENCODING="cp1252"), capture_output=True,
+                                timeout=10)
+        self.assertEqual(1, result.returncode)
+        self.assertEqual("", result.stderr.decode("utf-8", errors="replace"))
+        self.assertEqual("::error::自选测试目录", result.stdout.decode("utf-8").strip())
+
     def test_unsupported_java_classpath_directories_are_rejected_before_install(self):
         self.assertIn("Pos(';', Directory)", INSTALLER)
         self.assertIn("Ord(Directory[Index])", INSTALLER)

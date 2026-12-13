@@ -9,6 +9,9 @@
 # No default: build-images.sh passes datacraft/maven, the official Maven image with the pinned
 # Temurin JDK of Dockerfile.temurin. A bare name here would resolve to docker.io/datacraft/*.
 ARG MAVEN_IMAGE
+# Empty for normal operator builds. Hosted CI can supply the backend's dependency
+# repository as a separate BuildKit context. No Maven settings or CLI jar are inputs.
+FROM scratch AS maven-seed
 FROM ${MAVEN_IMAGE}
 
 WORKDIR /workspace
@@ -25,6 +28,7 @@ COPY modules/processing/datacraft-jobs/pom.xml modules/processing/datacraft-jobs
 COPY modules/processing/datacraft-spark/pom.xml modules/processing/datacraft-spark/
 COPY modules/interfaces/datacraft-api/pom.xml modules/interfaces/datacraft-api/
 COPY modules/interfaces/datacraft-cli/pom.xml modules/interfaces/datacraft-cli/
+COPY --from=maven-seed / /root/.m2/repository/
 RUN mvn -B -ntp -pl :datacraft-cli -am dependency:go-offline || true
 
 # 2) Copy sources and build the shaded jar (Spark stays provided, so the jar is a few MB).

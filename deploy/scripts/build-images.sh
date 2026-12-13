@@ -48,7 +48,14 @@ docker build -f deploy/docker/Dockerfile.temurin --target jre --build-arg BASE_I
   -t "${TEMURIN_JRE_IMAGE}" deploy/docker
 
 log "Building builder image (compiles the CLI jar)..."
-docker build -f deploy/docker/Dockerfile.build --build-arg MAVEN_IMAGE="${TEMURIN_JDK_IMAGE}" -t "${JAR_IMAGE}" .
+seed=()
+if [[ "${DATACRAFT_CI_MAVEN_SEED:-}" == true && "${GITHUB_ACTIONS:-}" == true &&
+      "${RUNNER_ENVIRONMENT:-}" == github-hosted && -d "$HOME/.m2/repository" ]]; then
+  seed=(--build-context "maven-seed=$HOME/.m2/repository")
+  log "Reusing the hosted backend dependency cache for the builder."
+fi
+docker build -f deploy/docker/Dockerfile.build "${seed[@]}" \
+  --build-arg MAVEN_IMAGE="${TEMURIN_JDK_IMAGE}" -t "${JAR_IMAGE}" .
 
 log "Building datacraft/jvm (API + lightweight jobs)..."
 docker build -f deploy/docker/Dockerfile.jvm --build-arg JAR_IMAGE="${JAR_IMAGE}" \

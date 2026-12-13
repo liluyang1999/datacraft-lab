@@ -376,6 +376,14 @@ transfer error from the pinned HTTPS Central endpoint with HTTP 429. No retry fo
 failure, a checksum error, another repository or a second failure. Neither startup sampling nor
 installer checks are retried by this script. The build keeps the existing caches and pins.
 
+The backend and the image job share a Maven cache key derived from the root and module POMs
+and `.mvn`. Only the GitHub-hosted image step opts in to supplying the restored dependency
+repository as a [named BuildKit context](https://docs.docker.com/reference/cli/docker/buildx/build/#additional-build-contexts---build-context).
+The build still compiles the CLI from source. A local build uses an empty stage and never needs
+the user's Maven settings. The Windows lifecycle checker writes redirected output as UTF-8,
+including the chosen installation directory. Check the job exit and uploaded files separately
+from the lifecycle report.
+
 `cicd/airflow/install-airflow.sh` installs into the current Python
 environment, so run it inside a virtual environment. `cicd/stacks/check-stack-files.sh` needs
 Docker, and refuses to run while `deploy/compose/.env` exists because that file may hold real

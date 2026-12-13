@@ -39,6 +39,11 @@ jobs:
           java-version: "25"
           check-latest: true
           cache: maven
+          # Keep the smaller desktop-only cache from winning the backend save race.
+          cache-dependency-path: |
+            pom.xml
+            modules/**/pom.xml
+            .mvn/**
 
       - name: Maven Wrapper verifies the Maven distribution
         run: bash cicd/build/check-maven-wrapper.sh

@@ -71,7 +71,8 @@ class ImageBuildContractTests(unittest.TestCase):
             calls = root / "calls.jsonl"
             environment = {key: value for key, value in os.environ.items()
                            if key not in ("MAVEN_IMAGE", "JRE_IMAGE", "AIRFLOW_IMAGE", "SPARK_IMAGE",
-                                          "BUILD_SPARK_IMAGE")}
+                                          "BUILD_SPARK_IMAGE", "DATACRAFT_CI_MAVEN_SEED",
+                                          "GITHUB_ACTIONS", "RUNNER_ENVIRONMENT")}
             environment.update(PATH=f"{stub.parent}{os.pathsep}{os.environ['PATH']}", CALLS=str(calls), **env)
             result = subprocess.run(["bash", str(root / "deploy/scripts/build-images.sh")], env=environment,
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
@@ -108,6 +109,24 @@ class ImageBuildContractTests(unittest.TestCase):
                     self.assertIn(("check", "skip=InvalidDefaultArgInFrom"), directives, unset_bases)
                 else:
                     self.assertNotIn(("check", "skip=InvalidDefaultArgInFrom"), directives)
+
+    def test_only_the_ci_builder_gets_a_repository_context(self):
+        self.assertFalse(any("--build-context" in call for call in self.run_build()))
+        with tempfile.TemporaryDirectory(prefix="ci seed ") as temp:
+            cache = Path(temp) / ".m2/repository"
+            cache.mkdir(parents=True)
+            local = self.run_build(HOME=temp, DATACRAFT_CI_MAVEN_SEED="true")
+            self.assertFalse(any("--build-context" in call for call in local))
+            calls = self.run_build(HOME=temp, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
+                                   DATACRAFT_CI_MAVEN_SEED="true")
+            seeded = [call for call in calls if "--build-context" in call]
+            self.assertEqual(1, len(seeded))
+            self.assertEqual("Dockerfile.build", dockerfile(seeded[0]))
+            self.assertEqual("maven-seed=" + str(cache), seeded[0][seeded[0].index("--build-context") + 1])
+        docker = (DOCKERFILES / "Dockerfile.build").read_text(encoding="utf-8")
+        self.assertIn("FROM scratch AS maven-seed", docker)
+        self.assertIn("COPY --from=maven-seed / /root/.m2/repository/", docker)
+        self.assertLess(docker.index("COPY --from=maven-seed"), docker.index("RUN mvn "))
 
     def test_no_build_pulls_and_every_public_base_is_pulled_first(self):
         calls = self.run_build(BUILD_SPARK_IMAGE="true")

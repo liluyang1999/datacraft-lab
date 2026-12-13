@@ -15,6 +15,8 @@ Development build. No tag or public release.
 
 ### Fixed
 
+- Windows installation checks retain Chinese paths when their output goes to a CI log.
+- Hosted image builds can reuse dependencies from the backend checks while rebuilding the CLI.
 - The Windows launcher requests UTF-8 for its own process to support Chinese installation
   folders on machines using a different system code page. Setup explains unsupported paths
   before writing the application. The installer gate checks both running-app refusals.

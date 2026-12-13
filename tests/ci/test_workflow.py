@@ -125,6 +125,16 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(wrapper, commands[0].split())
                 self.assertIn("verify", commands[0].split())
 
+    def test_backend_and_image_builder_share_a_separate_maven_key(self):
+        tests = without_comments((WORKFLOWS / "test.yml").read_text(encoding="utf-8"))
+        build = without_comments((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
+        backend = tests.split("  backend:\n")[1].split("  airflow:\n")[0]
+        images = build.split("  images:\n")[1].split("  app-image:\n")[0]
+        paths = "cache-dependency-path: |\n            pom.xml\n            modules/**/pom.xml\n            .mvn/**"
+        self.assertIn(paths, backend)
+        self.assertIn(paths, images.split("run: bash cicd/images/smoke-images.sh")[0])
+        self.assertNotIn(paths, tests.split("  desktop:\n")[1])
+
     def test_compose_runs_the_native_desktop_before_teardown(self):
         build = without_comments((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
         images = build.split("  images:\n", 1)[1].split("  app-image:\n", 1)[0]
