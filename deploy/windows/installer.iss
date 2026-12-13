@@ -1,4 +1,4 @@
-; 数艺工坊 Windows installer (Inno Setup 6). Built by cicd/desktop/build_installer.py, which
+﻿; 数艺工坊 Windows installer (Inno Setup 6). Built by cicd/desktop/build_installer.py, which
 ; passes the inputs below; never compile it by hand with a typed version.
 ;
 ;   AppVersion       the product version, from the root pom.xml revision (docs/versioning.md)
@@ -36,6 +36,9 @@
 #define Product "数艺工坊"
 #define ProgramFile "DatacraftLab.exe"
 #ifdef Fixture
+  #ifndef FixtureMarker
+    #error FixtureMarker is required for a fixture
+  #endif
   #define Identity "com.datacraft.lab.fixture." + Fixture
   #define Folder "datacraft-install-" + Fixture
   #define Shortcut Product + " " + Fixture
@@ -109,24 +112,67 @@ chinesesimp.UninstallAppRunningError=数艺工坊正在运行。请先关闭它�
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"; Flags: unchecked
 
-[InstallDelete]
-; A repair or upgrade replaces the program and its runtime as a whole, so no file of an older
-; version (a renamed jar, an old AOT cache) is left behind. The folder check in [Code] has made sure
-; {app} is this product's folder before anything is deleted.
-Type: filesandordirs; Name: "{app}\app"
-Type: filesandordirs; Name: "{app}\runtime"
-
+; No recursive pre-deletion: Inno owns the file log across upgrades, and jpackage loads
+; the explicit classpath from the new launcher config rather than scanning old jars.
 [Files]
 Source: "{#AppImage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef Fixture
+Source: "{#FixtureMarker}"; DestDir: "{app}"; DestName: "installer-fixture-id.txt"; Flags: ignoreversion
+#endif
 
 [Icons]
-Name: "{autoprograms}\{#Shortcut}"; Filename: "{app}\{#ProgramFile}"; WorkingDir: "{app}"; AppUserModelID: "{#Identity}"
-Name: "{autodesktop}\{#Shortcut}"; Filename: "{app}\{#ProgramFile}"; WorkingDir: "{app}"; AppUserModelID: "{#Identity}"; Tasks: desktopicon
+Name: "{autoprograms}\{#Shortcut}"; Filename: "{app}\{#ProgramFile}"; WorkingDir: "{app}"; IconFilename: "{app}\{#ProgramFile}"; AppUserModelID: "{#Identity}"
+Name: "{autodesktop}\{#Shortcut}"; Filename: "{app}\{#ProgramFile}"; WorkingDir: "{app}"; IconFilename: "{app}\{#ProgramFile}"; AppUserModelID: "{#Identity}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#ProgramFile}"; Description: "启动数艺工坊"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function GetPathAttributes(Name: String): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function UnsafeDirectory(Path: String): Boolean;
+var Attr: LongWord; Parent: String; Error: Integer;
+begin
+  Result := True;
+  while Path <> '' do begin
+    Attr := GetPathAttributes(Path);
+    if Attr = $FFFFFFFF then begin
+      Error := DLLGetLastError;
+      if (Error <> 2) and (Error <> 3) then Exit;
+    end else if ((Attr and $400) <> 0) or ((Attr and $10) = 0) then Exit;
+    if Length(Path) = 3 then Break;
+    Parent := ExtractFileDir(Path);
+    if Parent = Path then Exit;
+    Path := Parent;
+  end;
+  Result := False;
+end;
+
+function ContainsReparsePoint(const Directory: String): Boolean;
+var Found: TFindRec;
+begin
+  Result := False;
+  if not FindFirst(AddBackslash(Directory) + '*', Found) then Exit;
+  try
+    repeat
+      if (Found.Name <> '.') and (Found.Name <> '..') then begin
+        if (Found.Attributes and $400) <> 0 then begin
+          Result := True;
+          Exit;
+        end;
+        if ((Found.Attributes and $10) <> 0) and
+          ContainsReparsePoint(AddBackslash(Directory) + Found.Name) then begin
+          Result := True;
+          Exit;
+        end;
+      end;
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
 { A release version is MAJOR.MINOR.PATCH with each part at most 65535 (docs/versioning.md). }
 function PackVersion(Text: String; var Packed: Int64): Boolean;
 var Rest, Part: String; Index, Dot, Value: Integer;
@@ -174,6 +220,11 @@ begin
     Exit;
   end;
   Installed := RegisteredValue('DisplayVersion');
+  if RegKeyExists(HKA, '{#UninstallKey}') and not PackVersion(Installed, Theirs) then begin
+    Refuse('无法核实已安装版本，请先修复或卸载现有安装。');
+    Result := False;
+    Exit;
+  end;
   if (Installed <> '') and PackVersion(Installed, Theirs) and (Theirs > Mine) then begin
     Refuse('已安装更新的数艺工坊 ' + Installed + '，本安装程序是 {#AppVersion}，不会降级。' +
       '如需改用旧版本，请先在“已安装的应用”中卸载数艺工坊。');
@@ -204,15 +255,27 @@ begin
   end;
 end;
 
-{ The chosen folder is new, empty, or this product's registered installation. Anything else may
-  hold someone else's files, which [InstallDelete] and an uninstall must never touch. }
+{ Keep a registered installation in place, including repairs of a missing launcher.
+  Reject redirected paths before Setup has any opportunity to write to them. }
 function FolderProblem(Directory: String): String;
+var Existing: String;
 begin
   Result := '';
+  if (Length(Directory) < 4) or (Copy(Directory, 2, 2) <> ':\') or
+     UnsafeDirectory(Directory) or ContainsReparsePoint(Directory) then begin
+    Result := '请选择本地磁盘上不含链接或重定向的安装文件夹。';
+    Exit;
+  end;
+  if RegKeyExists(HKA, '{#UninstallKey}') then begin
+    Existing := RegisteredValue('InstallLocation');
+    if (Existing = '') or not SamePath(Existing, Directory) then begin
+      Result := '修复或升级须使用已登记的原安装位置。更改位置前请先卸载。';
+      Exit;
+    end;
+    Exit;
+  end;
   if not DirExists(Directory) or EmptyFolder(Directory) then Exit;
-  if SamePath(RegisteredValue('InstallLocation'), Directory) and
-     FileExists(AddBackslash(Directory) + '{#ProgramFile}') then Exit;
-  Result := '文件夹 ' + Directory + ' 中已有其他文件。请选择一个空文件夹，或数艺工坊原来的安装位置。';
+  Result := '所选文件夹已有文件，请选择新文件夹或空文件夹。';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -233,6 +296,18 @@ begin
   { Silent installs skip the folder page: check again before anything is written. }
   Result := FolderProblem(ExpandConstant('{app}'));
   if Result <> '' then Log(Result);
+end;
+
+function InitializeUninstall: Boolean;
+var Directory, Message: String;
+begin
+  Directory := ExpandConstant('{app}');
+  Result := not UnsafeDirectory(Directory) and not ContainsReparsePoint(Directory);
+  if not Result then begin
+    Message := '卸载路径已被重定向或包含链接。为保护其他文件，已停止卸载。';
+    Log(Message);
+    if not UninstallSilent then MsgBox(Message, mbError, MB_OK);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

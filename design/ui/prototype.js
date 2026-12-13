@@ -226,7 +226,7 @@ function monitor() {
     ? `<div class="alerts">${alerts.map(([level, glyph, title, detail, action]) => `<div class="alert ${level}">
         <span class="mark">${icon(glyph)}</span><div class="text"><div class="title">${title}</div><div class="caption">${detail}</div></div>
         <button class="quiet-button" aria-label="${title}" data-detail="${detail}">${action}</button></div>`).join("")}</div>`
-    : `<div class="all-clear"><span class="mark-disc">${icon("check")}</span><div><div class="title">一切正常</div><div class="caption">更新于 02:46:43</div></div></div>`;
+    : `<div class="all-clear"><span class="mark-disc">${icon("check")}</span><div><div class="title">一切正常</div><div class="caption">检查于 02:46:43</div></div></div>`;
   const cells = (filled, total) => `<div class="meter">${Array.from({ length: total }, (_, index) => `<i class="${index < filled ? "running" : ""}"></i>`).join("")}</div>`;
   const component = (name, beat) => `<div class="component">${dot("success")}<span>${name}</span><span class="grow"></span><span class="caption">${beat}</span></div>`;
   const latency = (glyph, name, samples, latest, spread, share, tone) => `<div class="latency-row">${icon(glyph)}<span>${name}</span>

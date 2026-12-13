@@ -26,6 +26,7 @@ Exit status: 0 when the image passes the selected checks, 1 on failure, 2 on mis
 import argparse
 import hashlib
 import json
+import locale
 import os
 from pathlib import Path
 import platform
@@ -168,8 +169,10 @@ def tool(name):
 
 def run(command, env=None, timeout=600, diagnostics=False, aot_training=False, cwd=None):
     """Runs a command; fails with its output when it exits with another status than 0."""
-    completed = subprocess.run(command, capture_output=True, text=True, env=env, timeout=timeout, cwd=cwd,
-                               check=False)
+    # Windows native tools can still emit the OS encoding when Python has UTF-8 mode enabled.
+    # Keep the command's error and exit status even if one tool emits malformed text.
+    completed = subprocess.run(command, capture_output=True, text=True, encoding=locale.getencoding(),
+                               errors="replace", env=env, timeout=timeout, cwd=cwd, check=False)
     if completed.returncode != 0:
         raise Failed(f"{Path(command[0]).name} exited with {completed.returncode}:\n"
                      f"{completed.stdout}{completed.stderr}".rstrip())

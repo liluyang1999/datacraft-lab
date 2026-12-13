@@ -127,6 +127,46 @@ class MonitorModelTest {
   }
 
   @Test
+  void cappedTaskCoverageIsVisibleAndNeverClaimsAnAllClear() {
+    String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
+    for (int size : List.of(49, 50)) {
+      backends.airflow.on(route, 200, FakeBackends.activeTaskPage(size, Integer.toString(size)));
+      model.apply(context.live().live().join());
+      assertEquals(size, model.tasks().size());
+      assertEquals(Integer.toString(size), model.taskCount().get());
+      assertTrue(model.alerts().isEmpty());
+    }
+
+    // Oldest running and retrying tasks may be beyond the first page of NULL start dates.
+    backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, "51"));
+    model.apply(context.live().live().join());
+    assertEquals("50 / 51", model.taskCount().get());
+    assertEquals(List.of("task-coverage"), model.alerts().stream().map(Alerts.Alert::key).toList());
+    assertTrue(model.alerts().getFirst().detail().contains("50 / 51"));
+
+    for (String total : List.of("null", "49", "50.5")) {
+      backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, total));
+      model.apply(context.live().live().join());
+      assertEquals("50", model.taskCount().get());
+      assertEquals(
+          List.of("task-coverage"), model.alerts().stream().map(Alerts.Alert::key).toList());
+      assertTrue(model.alerts().getFirst().detail().contains("Airflow 未提供有效总数"));
+    }
+
+    backends.airflow.on(route, 503, "{}");
+    model.apply(context.live().live().join());
+    assertEquals(50, model.tasks().size());
+    assertEquals("50", model.taskCount().get());
+    assertEquals(List.of("incomplete"), model.alerts().stream().map(Alerts.Alert::key).toList());
+
+    backends.airflow.on(route, 200, FakeBackends.activeTaskPage(0, "0"));
+    model.apply(context.live().live().join());
+    assertTrue(model.tasks().isEmpty());
+    assertEquals("", model.taskCount().get());
+    assertTrue(model.alerts().isEmpty());
+  }
+
+  @Test
   void aPollFillsEveryPartAndTheBackendVersions() throws Exception {
     model.shown();
     ticker.advance(Duration.ZERO);

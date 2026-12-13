@@ -59,8 +59,9 @@ class InstallerSourceTests(unittest.TestCase):
         self.assertIn("不会降级", INSTALLER)
         self.assertIn("function FolderProblem(Directory: String): String;", INSTALLER)
         self.assertIn("Result := FolderProblem(ExpandConstant('{app}'));", INSTALLER)
-        self.assertIn('Type: filesandordirs; Name: "{app}\\app"', INSTALLER)
-        self.assertIn('Type: filesandordirs; Name: "{app}\\runtime"', INSTALLER)
+        self.assertNotIn("[InstallDelete]", INSTALLER)
+        self.assertIn("UnsafeDirectory(Directory) or ContainsReparsePoint(Directory)", INSTALLER)
+        self.assertIn("not SamePath(Existing, Directory)", INSTALLER)
         # Nothing outside {app} and the shortcuts: the data folder in the profile is never named.
         self.assertNotIn(".datacraft\"", INSTALLER)
         self.assertNotRegex(INSTALLER, r"(?mi)^Type: .*\{(?:userprofile|localappdata|appdata)\}")
@@ -73,6 +74,14 @@ class InstallerSourceTests(unittest.TestCase):
         self.assertFalse(layout.machine)
         self.assertTrue(layout.key.endswith("\\com.datacraft.lab.fixture.abc_is1"))
         self.assertTrue(lifecycle.Layout().machine)
+        with self.assertRaises(lifecycle.Failed):
+            lifecycle.Layout("../outside")
+
+    def test_shell_identity_is_shared_by_process_and_shortcuts(self):
+        self.assertIn('AppUserModelID: "{#Identity}"', INSTALLER)
+        self.assertIn('IconFilename: "{app}\\{#ProgramFile}"', INSTALLER)
+        self.assertIn('SetCurrentProcessExplicitAppUserModelID', SINGLE_INSTANCE)
+        self.assertIn('return MUTEX + ".fixture." + value;', SINGLE_INSTANCE)
 
 
 class BuilderTests(unittest.TestCase):
@@ -90,6 +99,21 @@ class BuilderTests(unittest.TestCase):
             cfg.write_text("[Application]\napp.classpath=$APPDIR\\other.jar\n", encoding="utf-8")
             with self.assertRaises(builder.Failed):
                 builder.image_version(image)
+
+    def test_the_image_cannot_load_leftover_jars_by_wildcard_or_multiple_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory)
+            (image / "app").mkdir()
+            (image / "DatacraftLab.exe").write_bytes(b"MZ")
+            cfg = image / "app" / "DatacraftLab.cfg"
+            for extra in (r"$APPDIR\*", r"$APPDIR\datacraft-desktop-1.0.0.jar"):
+                with self.subTest(extra=extra):
+                    cfg.write_text(
+                        "[Application]\napp.classpath=$APPDIR/datacraft-desktop-2.3.4.jar\n"
+                        f"app.classpath={extra}\n", encoding="utf-8",
+                    )
+                    with self.assertRaises(builder.Failed):
+                        builder.image_version(image)
 
     def test_publishing_replaces_the_installer_whole(self):
         with tempfile.TemporaryDirectory() as directory:

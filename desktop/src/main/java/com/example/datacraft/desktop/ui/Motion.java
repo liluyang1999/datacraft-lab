@@ -4,6 +4,11 @@ import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.TranslateTransition;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
+import javafx.css.PseudoClass;
 import javafx.scene.Node;
 import javafx.util.Duration;
 
@@ -13,7 +18,9 @@ import javafx.util.Duration;
  */
 public final class Motion {
 
-  private static volatile boolean reduced;
+  private static final BooleanProperty REDUCED = new SimpleBooleanProperty(false);
+  private static final PseudoClass REDUCED_STATE = PseudoClass.getPseudoClass("reduced-motion");
+  private static final Object MOTION_STYLE = new Object();
   private static final Object VIEW_FADE = new Object();
 
   private record ViewFade(FadeTransition animation, boolean cached, javafx.scene.CacheHint hint) {}
@@ -21,11 +28,22 @@ public final class Motion {
   private Motion() {}
 
   public static boolean reduced() {
-    return reduced;
+    return REDUCED.get();
   }
 
   public static void reduced(boolean value) {
-    reduced = value;
+    REDUCED.set(value);
+  }
+
+  /** Let native CSS follow the preference for this scene or dialog without retaining its root. */
+  public static void style(Node root) {
+    if (!root.getProperties().containsKey(MOTION_STYLE)) {
+      ChangeListener<Boolean> listener =
+          (property, before, value) -> root.pseudoClassStateChanged(REDUCED_STATE, value);
+      root.getProperties().put(MOTION_STYLE, listener);
+      REDUCED.addListener(new WeakChangeListener<>(listener));
+    }
+    root.pseudoClassStateChanged(REDUCED_STATE, reduced());
   }
 
   /**
@@ -35,7 +53,7 @@ public final class Motion {
    */
   public static void fadeIn(Node node) {
     finishFade(node);
-    if (reduced) {
+    if (reduced()) {
       return;
     }
     FadeTransition fade = new FadeTransition(Duration.millis(120), node);
@@ -61,7 +79,7 @@ public final class Motion {
 
   /** A drawer sliding in: 160 ms ease-out. Returns its animation, or null with reduced motion. */
   public static Animation slideIn(Node node, double distance) {
-    if (reduced) {
+    if (reduced()) {
       node.setTranslateX(0);
       return null;
     }
@@ -75,7 +93,7 @@ public final class Motion {
 
   /** A drawer leaving; returns its animation, or null when {@code done} runs immediately. */
   public static Animation slideOut(Node node, double distance, Runnable done) {
-    if (reduced) {
+    if (reduced()) {
       done.run();
       return null;
     }
@@ -89,7 +107,7 @@ public final class Motion {
 
   /** A toast appearing: 160 ms fade and a small rise. */
   public static void rise(Node node) {
-    if (reduced) {
+    if (reduced()) {
       return;
     }
     node.setOpacity(0);
@@ -105,7 +123,7 @@ public final class Motion {
 
   /** A toast leaving: 160 ms fade; {@code done} removes it. */
   public static void fadeOut(Node node, Runnable done) {
-    if (reduced) {
+    if (reduced()) {
       done.run();
       return;
     }

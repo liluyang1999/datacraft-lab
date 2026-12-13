@@ -11,6 +11,9 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ### Added
 
+- Desktop action controls now have short, paint-only press feedback. Reduced motion keeps the
+  immediate state change without animation and leaves keyboard focus and hit areas unchanged.
+
 - The optional [PostgreSQL snapshot service](guides/postgresql.md) separates `core.engine_snapshot`
   and `meta.schema_history` in the `datacraft` database. V002 preserves V001 rows and includes
   rollback. Upgrade SQL clients together. Local and production connections use separate settings.
@@ -21,6 +24,14 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ### Fixed
 
+- Windows Setup rejects relocation during repair or upgrade, refuses redirected paths, and no
+  longer deletes entire program/runtime directories before copying. Repair can restore a missing
+  launcher without removing untracked files. The executable, shortcuts and Windows taskbar grouping
+  use the same application identity. Existing application data remains outside uninstall scope.
+
+- Airflow's active-task monitor now distinguishes the visible total from the capped first page.
+  The summary warns when it cannot verify full task coverage, rather than treating no visible
+  retries as an all-clear.
 - Clearing the local cache commits both tables together, preserves both on rollback and refreshes
   open views only after commit. Concurrent requests share one operation. The monitor rejects
   inconsistent engine totals and active counts above capacity.

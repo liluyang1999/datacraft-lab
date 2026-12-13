@@ -201,12 +201,13 @@
 /* ---------- top bar ---------- */
 
 .top-bar {
+    -fx-background-color: linear-gradient(to bottom, -dc-glass-top, -dc-glass-bottom);
     -fx-padding: 0 24 0 24;
     -fx-pref-height: 56px;
     -fx-min-height: 56px;
     -fx-spacing: 20;
     -fx-alignment: center-left;
-    -fx-border-color: transparent transparent -dc-line transparent;
+    -fx-border-color: transparent transparent -dc-glass-rim transparent;
     -fx-border-width: 0 0 1 0;
 }
 
@@ -278,7 +279,7 @@
 .button,
 .toggle-button,
 .menu-button {
-    -fx-background-color: -dc-surface;
+    -fx-background-color: linear-gradient(to bottom, -dc-glass-top, -dc-glass-bottom);
     -fx-background-radius: 6;
     -fx-border-color: -dc-line-strong;
     -fx-border-radius: 6;
@@ -293,11 +294,6 @@
 .toggle-button:hover,
 .menu-button:hover {
     -fx-background-color: -dc-surface-hover;
-}
-
-.button:pressed,
-.toggle-button:pressed {
-    -fx-background-color: -dc-surface-selected;
 }
 
 .button:focused,
@@ -1356,8 +1352,8 @@
 }
 
 .drawer {
-    -fx-background-color: -dc-surface;
-    -fx-border-color: transparent transparent transparent -dc-line;
+    -fx-background-color: linear-gradient(to bottom, -dc-glass-top, -dc-surface 28%, -dc-surface);
+    -fx-border-color: transparent transparent transparent -dc-glass-rim;
     -fx-border-width: 0 0 0 1;
     -fx-padding: 20 24 20 24;
     -fx-spacing: 16;
@@ -1408,4 +1404,69 @@
 
 .dialog-pane .header-panel {
     -fx-background-color: transparent;
+}
+
+/* ---------- press feedback ---------- */
+/* Paint only: no translated hit area, layout change, or animation per allocated table row. */
+.button:pressed,
+.button:armed,
+.toggle-button:pressed,
+.toggle-button:armed,
+.menu-button:pressed,
+.menu-button:showing,
+.combo-box-base:pressed,
+.combo-box-base:showing {
+    -fx-background-color: linear-gradient(to bottom, -dc-pressed-top, -dc-pressed-bottom);
+    -fx-background-insets: 1 1 0 1;
+}
+
+.button.primary:pressed,
+.button.primary:armed {
+    -fx-background-color: linear-gradient(to bottom, derive(-dc-accent-fill-top, -8%), derive(-dc-accent-fill-bottom, -8%));
+}
+
+.sidebar .nav-item:pressed,
+.sidebar .nav-item:armed,
+.sidebar .profile-switch:pressed,
+.sidebar .profile-switch:showing {
+    -fx-background-color: derive(-dc-side-active, -8%);
+    -fx-background-insets: 1 1 0 1;
+}
+
+.switch:pressed,
+.switch:armed {
+    -fx-background-color: derive(-dc-none, -12%);
+    -fx-background-insets: 1 1 0 1;
+}
+
+.switch:selected:pressed,
+.switch:selected:armed {
+    -fx-background-color: derive(-dc-accent, -12%);
+    -fx-background-insets: 1 1 0 1;
+}
+
+.check-box:pressed > .box,
+.check-box:armed > .box,
+.radio-button:pressed > .radio,
+.radio-button:armed > .radio,
+.spinner > .increment-arrow-button:pressed,
+.spinner > .decrement-arrow-button:pressed {
+    -fx-background-color: -dc-surface-selected;
+    -fx-background-insets: 1 1 0 1;
+}
+
+.check-box:selected:pressed > .box,
+.check-box:selected:armed > .box {
+    -fx-background-color: derive(-dc-accent, -12%);
+}
+
+/* Graph cards and data rows keep their status strokes; only the fill edge moves. */
+.lane:pressed,
+.task-card.openable:pressed,
+.monitor-row.clickable:pressed {
+    -fx-background-insets: 1 1 0 1;
+}
+
+.monitor-row.clickable:pressed {
+    -fx-background-color: -dc-surface-selected;
 }

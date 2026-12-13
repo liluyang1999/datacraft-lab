@@ -70,10 +70,21 @@ def image_version(image):
     cfg = image / "app" / f"{NAME}.cfg"
     if not (image / f"{NAME}.exe").is_file() or not cfg.is_file():
         raise Missing(f"no app image at {image}: run cicd/desktop/package_desktop.py first")
-    match = re.search(r"datacraft-desktop-(\d+\.\d+\.\d+)\.jar", cfg.read_text(encoding="utf-8"))
-    if match is None:
-        raise Failed(f"{cfg} names no versioned datacraft-desktop jar")
-    return match.group(1)
+    entries = [
+        entry
+        for line in cfg.read_text(encoding="utf-8").splitlines()
+        if line.startswith("app.classpath=")
+        for entry in line.partition("=")[2].strip().split(";")
+    ]
+    if any("*" in entry or "?" in entry for entry in entries):
+        raise Failed(f"{cfg} must name classpath files explicitly, not load wildcard jars")
+    matches = [
+        match for entry in entries
+        if (match := re.fullmatch(r"\$APPDIR[/\\]datacraft-desktop-(\d+\.\d+\.\d+)\.jar", entry))
+    ]
+    if len(matches) != 1:
+        raise Failed(f"{cfg} must name exactly one versioned datacraft-desktop jar")
+    return matches[0].group(1)
 
 
 def compiler():
@@ -149,7 +160,9 @@ def build(root, fixture=None):
     command = [str(iscc), "/Qp", f"/DAppVersion={version}", f"/DAppImage={image}",
                f"/DSetupIcon={icon}", f"/DOutDir={output}", f"/DChineseMessages={messages}"]
     if fixture:
-        command.append(f"/DFixture={fixture}")
+        marker = work / "installer-fixture-id.txt"
+        marker.write_text(fixture + "\n", encoding="ascii")
+        command.extend((f"/DFixture={fixture}", f"/DFixtureMarker={marker}"))
     command.append(str(root / INSTALLER))
     completed = subprocess.run(command, cwd=root, capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=COMPILE_TIMEOUT)

@@ -1,0 +1,26 @@
+/* JavaFX 25 CSS transition converters do not survive binary serialization. */
+.button,
+.toggle-button,
+.menu-button,
+.nav-item,
+.switch,
+.combo-box-base,
+.check-box > .box,
+.radio-button > .radio,
+.spinner > .increment-arrow-button,
+.spinner > .decrement-arrow-button {
+    transition: -fx-background-color 110ms ease-out, -fx-background-insets 110ms ease-out;
+}
+
+.root:reduced-motion .button,
+.root:reduced-motion .toggle-button,
+.root:reduced-motion .menu-button,
+.root:reduced-motion .nav-item,
+.root:reduced-motion .switch,
+.root:reduced-motion .combo-box-base,
+.root:reduced-motion .check-box > .box,
+.root:reduced-motion .radio-button > .radio,
+.root:reduced-motion .spinner > .increment-arrow-button,
+.root:reduced-motion .spinner > .decrement-arrow-button {
+    transition: -fx-background-color 0ms, -fx-background-insets 0ms;
+}

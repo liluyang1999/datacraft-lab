@@ -136,7 +136,7 @@ public final class MonitorView implements View {
                 () ->
                     model.updatedAt().get() == null
                         ? ""
-                        : "更新于 " + Formats.clock(model.updatedAt().get(), ZoneId.systemDefault()),
+                        : "检查于 " + Formats.clock(model.updatedAt().get(), ZoneId.systemDefault()),
                 model.updatedAt()));
     Label count = Controls.label("", "count-badge");
     count.textProperty().bind(model.alertCount().asString());
@@ -462,8 +462,8 @@ public final class MonitorView implements View {
     Rows<ActiveTask, HBox> bound = Rows.bind(rows, model.tasks(), this::taskRow, this::updateTask);
     model.applied().addListener((property, before, now) -> bound.refresh());
     Label count = Controls.label("", "count-badge", "quiet-badge");
-    count.textProperty().bind(Bindings.size(model.tasks()).asString());
-    count.visibleProperty().bind(Bindings.isNotEmpty(model.tasks()));
+    count.textProperty().bind(model.taskCount());
+    count.visibleProperty().bind(model.taskCount().isNotEmpty());
     count.managedProperty().bind(count.visibleProperty());
     HBox heading = OverviewView.heading(Glyph.PLAY, TASKS);
     heading.getChildren().add(count);

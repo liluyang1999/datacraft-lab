@@ -1,6 +1,7 @@
 package com.example.datacraft.desktop.viewmodel;
 
 import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
+import com.example.datacraft.desktop.api.AirflowModels.ActiveTaskPage;
 import com.example.datacraft.desktop.api.AirflowModels.ImportError;
 import com.example.datacraft.desktop.api.AirflowModels.Pool;
 import com.example.datacraft.desktop.api.EngineModels.Status;
@@ -61,7 +62,7 @@ public final class Alerts {
           incomplete(alerts, data);
           data.importErrors().value().ifPresent(errors -> importErrors(alerts, errors));
           data.pools().value().ifPresent(pools -> pools(alerts, pools));
-          data.tasks().value().ifPresent(tasks -> retries(alerts, tasks));
+          data.tasks().value().ifPresent(tasks -> taskAlerts(alerts, tasks));
           data.engine().value().ifPresent(status -> rejected(alerts, status, rejectedRecently));
         });
     alerts.sort(Comparator.comparing(Alert::level));
@@ -163,7 +164,23 @@ public final class Alerts {
     }
   }
 
-  private static void retries(List<Alert> alerts, List<ActiveTask> tasks) {
+  private static void taskAlerts(List<Alert> alerts, ActiveTaskPage page) {
+    boolean complete = page.complete();
+    if (!complete) {
+      String scope =
+          page.totalEntries().isPresent()
+              ? "显示 " + page.rows().size() + " / " + page.totalEntries().getAsLong() + " 个可见任务"
+              : "已读取 " + page.rows().size() + " 个任务，Airflow 未提供有效总数";
+      alerts.add(
+          new Alert(
+              "task-coverage",
+              Level.WARNING,
+              "任务覆盖不完整",
+              scope + "；未显示的任务可能仍在等待重试。",
+              Target.MONITOR,
+              Optional.empty()));
+    }
+    List<ActiveTask> tasks = page.rows();
     List<ActiveTask> retrying =
         tasks.stream().filter(task -> "up_for_retry".equals(task.state())).toList();
     if (retrying.isEmpty()) {
@@ -177,7 +194,7 @@ public final class Alerts {
         new Alert(
             "retries",
             Level.WARNING,
-            retrying.size() + " 个任务等待重试",
+            (complete ? "" : "已显示 ") + retrying.size() + " 个任务等待重试",
             String.join("\n", names),
             oneDag ? Target.PIPELINE : Target.MONITOR,
             oneDag ? Optional.of(dagId) : Optional.empty()));

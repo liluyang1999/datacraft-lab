@@ -48,6 +48,13 @@ class ThemeContrastTest {
     contrast(colors, "-dc-on-accent", "-dc-accent-fill-bottom");
     contrast(colors, "-dc-side-text", "-dc-side-top");
     contrast(colors, "-dc-side-text", "-dc-side-bottom");
+    for (String surface :
+        new String[] {
+          "-dc-glass-top", "-dc-glass-bottom", "-dc-pressed-top", "-dc-pressed-bottom"
+        }) {
+      contrast(colors, "-dc-text", surface);
+      contrast(colors, "-dc-text-secondary", surface);
+    }
   }
 
   private static void contrast(Map<String, Color> colors, String foreground, String background) {

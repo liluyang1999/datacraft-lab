@@ -2,6 +2,7 @@ package com.example.datacraft.desktop.ui.theme;
 
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.app.Preferences.Theme;
+import com.example.datacraft.desktop.ui.Motion;
 import java.util.List;
 import java.util.Objects;
 import javafx.application.ColorScheme;
@@ -24,6 +25,7 @@ public final class ThemeManager {
   static final String BASE = stylesheet("base.css");
   static final String LIGHT = stylesheet("light.css");
   static final String DARK = stylesheet("dark.css");
+  private static final String PRESS_MOTION = stylesheet("press-motion.css");
   private static final PseudoClass DARK_STATE = PseudoClass.getPseudoClass("dark");
 
   private final Preferences preferences;
@@ -61,11 +63,12 @@ public final class ThemeManager {
   public void style(Parent root) {
     root.setStyle("-fx-font-family: \"" + fontFamily + "\";");
     mark(root);
+    Motion.style(root);
   }
 
   /** Stylesheets for a separately created scene, e.g. a dialog pane. */
   public List<String> stylesheets() {
-    return List.of(BASE, LIGHT, DARK);
+    return List.of(BASE, LIGHT, DARK, PRESS_MOTION);
   }
 
   /** Runs just before the theme changes, e.g. to take hidden views out of the scene. */

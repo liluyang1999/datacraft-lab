@@ -87,12 +87,8 @@ public final class SingleInstance implements AutoCloseable {
     Files.writeString(home.resolve(SIGNAL), Instant.now().toString(), StandardCharsets.UTF_8);
   }
 
-  /**
-   * Runs {@code activate} on a daemon thread each time a later start signals; returns at once. Also
-   * takes the installer mutex on Windows.
-   */
+  /** Runs {@code activate} on a daemon thread each time a later start signals; returns at once. */
   public void onActivate(Runnable activate) {
-    holdInstallerMutex();
     try {
       WatchService service = home.getFileSystem().newWatchService();
       home.register(
@@ -125,7 +121,59 @@ public final class SingleInstance implements AutoCloseable {
     }
   }
 
-  private static void holdInstallerMutex() {
+  /** Sets the process identity before UI is shown, and holds the corresponding installer mutex. */
+  public static void configureWindows() {
+    if (!System.getProperty("os.name", "").startsWith("Windows")) {
+      return;
+    }
+    String identity = windowsIdentity();
+    holdInstallerMutex(identity);
+    try (Arena arena = Arena.ofConfined()) {
+      MethodHandle set =
+          Linker.nativeLinker()
+              .downcallHandle(
+                  SymbolLookup.libraryLookup("shell32", Arena.global())
+                      .findOrThrow("SetCurrentProcessExplicitAppUserModelID"),
+                  FunctionDescriptor.of(JAVA_INT, ADDRESS));
+      int result = (int) set.invokeExact(arena.allocateFrom(identity, StandardCharsets.UTF_16LE));
+      if (result != 0) {
+        LOG.log(System.Logger.Level.WARNING, "Windows shell identity was rejected: " + result);
+        return;
+      }
+      LOG.log(System.Logger.Level.INFO, "Windows shell identity: " + identity);
+    } catch (Throwable failure) {
+      LOG.log(System.Logger.Level.WARNING, "Windows shell identity could not be set", failure);
+    }
+  }
+
+  private static String windowsIdentity() {
+    return ProcessHandle.current()
+        .info()
+        .command()
+        .map(command -> windowsIdentity(Path.of(command).getParent()))
+        .orElse(MUTEX);
+  }
+
+  /** A test fixture is identified by an installer-owned marker beside its launcher. */
+  static String windowsIdentity(Path launcherDirectory) {
+    if (launcherDirectory == null) {
+      return MUTEX;
+    }
+    Path marker = launcherDirectory.resolve("installer-fixture-id.txt");
+    try {
+      if (Files.size(marker) <= 26) {
+        String value = Files.readString(marker).strip();
+        if (value.matches("[a-z0-9]{1,24}")) {
+          return MUTEX + ".fixture." + value;
+        }
+      }
+    } catch (IOException ignored) {
+      // An absent or unreadable marker is a standard production or portable package.
+    }
+    return MUTEX;
+  }
+
+  private static void holdInstallerMutex(String identity) {
     if (!System.getProperty("os.name", "").startsWith("Windows")) {
       return;
     }
@@ -137,7 +185,7 @@ public final class SingleInstance implements AutoCloseable {
                       .findOrThrow("CreateMutexW"),
                   FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, ADDRESS));
       // Held until the process ends, when Windows releases it; never closed on purpose.
-      MemorySegment name = Arena.global().allocateFrom(MUTEX, StandardCharsets.UTF_16LE);
+      MemorySegment name = Arena.global().allocateFrom(identity, StandardCharsets.UTF_16LE);
       MemorySegment handle = (MemorySegment) create.invokeExact(MemorySegment.NULL, 0, name);
       if (handle.equals(MemorySegment.NULL)) {
         LOG.log(System.Logger.Level.WARNING, "The installer mutex could not be created");

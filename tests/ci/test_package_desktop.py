@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 import subprocess
+import sys
 import zipfile
 import zlib
 
@@ -50,6 +51,12 @@ class InputTests(unittest.TestCase):
             run.assert_called_once_with(["jpackage", "@jpackage.args"], cwd=work)
             # The argument-file grammar consumes quoted whitespace and escaped slash/quote pairs.
             self.assertEqual(arguments, shlex.split((work / "jpackage.args").read_text(encoding="utf-8")))
+
+    def test_malformed_child_output_does_not_hide_its_diagnostic_or_exit_code(self):
+        command = [sys.executable, "-c", r"import os, sys; os.write(2, b'failed: \x81'); sys.exit(7)"]
+        with mock.patch.object(packaging.locale, "getencoding", return_value="utf-8"):
+            with self.assertRaisesRegex(packaging.Failed, "(?s)exited with 7:.*failed:"):
+                packaging.run(command)
 
     def test_the_version_is_the_jar_names_release_version_and_must_match_the_source(self):
         self.assertEqual("2.3.4", packaging.app_version(Path("datacraft-desktop-2.3.4.jar")))

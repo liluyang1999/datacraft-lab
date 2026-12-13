@@ -52,7 +52,7 @@
 | `taskInstances(dag, run)` | `GET /api/v2/dags/{dag_id}/dagRuns/{run_id}/taskInstances` | 任务状态 |
 | `importErrors()` | `GET /api/v2/importErrors?limit=50&order_by=-timestamp` | 无法解析的 DAG 文件：文件名、时间与堆栈（监控视图） |
 | `pools()` | `GET /api/v2/pools?limit=50&order_by=name` | 资源池的槽位：总数、运行、排队、已调度、延后、空闲；`slots` 为 -1 表示不限 |
-| `activeTasks()` | `GET /api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date&state=running&state=queued&state=scheduled&state=deferred&state=up_for_retry&state=up_for_reschedule&state=restarting` | 所有 DAG 中正在运行或等待的任务实例（`~` 表示任意 DAG 与运行） |
+| `activeTasks()` | `GET /api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date&state=running&state=queued&state=scheduled&state=deferred&state=up_for_retry&state=up_for_reschedule&state=restarting` | 当前连接可见的任务首屏与 total_entries（`~` 表示任意 DAG 与运行） |
 | `log(dag, run, task, map_index, try, token)` | `GET …/taskInstances/{task_id}/logs/{try_number}?full_content=false[&map_index=…][&token=…]`，`Accept: application/json` | 分段读取日志，`continuation_token` 取下一段；映射任务带上 `map_index` |
 
 - 认证：先用配置中的用户名与口令换取 JWT，放在内存里，按令牌里的 `exp` 提前 60 s 续期；

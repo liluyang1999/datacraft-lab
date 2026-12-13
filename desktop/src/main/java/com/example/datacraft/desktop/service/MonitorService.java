@@ -1,7 +1,7 @@
 package com.example.datacraft.desktop.service;
 
 import com.example.datacraft.desktop.api.AirflowClient;
-import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
+import com.example.datacraft.desktop.api.AirflowModels.ActiveTaskPage;
 import com.example.datacraft.desktop.api.AirflowModels.ImportError;
 import com.example.datacraft.desktop.api.AirflowModels.Pool;
 import com.example.datacraft.desktop.api.ApiError;
@@ -48,7 +48,7 @@ public final class MonitorService {
   /** Everything one poll brought. */
   public record Live(
       Part<Status> engine,
-      Part<List<ActiveTask>> tasks,
+      Part<ActiveTaskPage> tasks,
       Part<List<Pool>> pools,
       Part<List<ImportError>> importErrors) {}
 
@@ -63,7 +63,7 @@ public final class MonitorService {
     Optional<Session.Connection> connection = session.current();
     if (connection.isEmpty()) {
       Part<Status> engine = new Part<>(Optional.empty(), "还没有连接配置", false);
-      Part<List<ActiveTask>> tasks = new Part<>(Optional.empty(), "还没有连接配置", false);
+      Part<ActiveTaskPage> tasks = new Part<>(Optional.empty(), "还没有连接配置", false);
       Part<List<Pool>> pools = new Part<>(Optional.empty(), "还没有连接配置", false);
       Part<List<ImportError>> errors = new Part<>(Optional.empty(), "还没有连接配置", false);
       return CompletableFuture.completedFuture(new Live(engine, tasks, pools, errors));
@@ -71,7 +71,7 @@ public final class MonitorService {
     AirflowClient airflow = connection.get().airflow();
     CompletableFuture<Part<Status>> engine =
         part(ConnectionMonitor.ENGINE, connection.get().engine().status());
-    CompletableFuture<Part<List<ActiveTask>>> tasks =
+    CompletableFuture<Part<ActiveTaskPage>> tasks =
         part(ConnectionMonitor.AIRFLOW, airflow.activeTasks());
     CompletableFuture<Part<List<Pool>>> pools = part(ConnectionMonitor.AIRFLOW, airflow.pools());
     CompletableFuture<Part<List<ImportError>>> errors =

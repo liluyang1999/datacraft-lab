@@ -72,6 +72,7 @@ public final class MonitorModel implements Visibility {
   private final BooleanProperty engineUnsupported = new SimpleBooleanProperty(false);
   private final ObservableList<ActiveTask> tasks = FXCollections.observableArrayList();
   private final StringProperty tasksProblem = new SimpleStringProperty("");
+  private final StringProperty taskCount = new SimpleStringProperty("");
   private final ObservableList<Pool> pools = FXCollections.observableArrayList();
   private final StringProperty poolsProblem = new SimpleStringProperty("");
   private final ObservableList<ImportError> importErrors = FXCollections.observableArrayList();
@@ -181,6 +182,7 @@ public final class MonitorModel implements Visibility {
     engineUnsupported.set(false);
     tasks.clear();
     tasksProblem.set("");
+    taskCount.set("");
     pools.clear();
     poolsProblem.set("");
     importErrors.clear();
@@ -215,7 +217,17 @@ public final class MonitorModel implements Visibility {
                 engineVersion.set("");
               }
             });
-    live.tasks().value().ifPresent(fresh -> Lists.reconcile(tasks, fresh, ActiveTask::key));
+    live.tasks()
+        .value()
+        .ifPresent(
+            page -> {
+              Lists.reconcile(tasks, page.rows(), ActiveTask::key);
+              int shown = page.rows().size();
+              taskCount.set(
+                  page.totalEntries().isPresent() && !page.complete()
+                      ? shown + " / " + page.totalEntries().getAsLong()
+                      : shown == 0 ? "" : Integer.toString(shown));
+            });
     tasksProblem.set(live.tasks().problem());
     live.pools().value().ifPresent(fresh -> Lists.reconcile(pools, fresh, Pool::name));
     poolsProblem.set(live.pools().problem());
@@ -315,6 +327,10 @@ public final class MonitorModel implements Visibility {
 
   public ObservableList<ActiveTask> tasks() {
     return tasks;
+  }
+
+  public ReadOnlyStringProperty taskCount() {
+    return taskCount;
   }
 
   public ReadOnlyStringProperty tasksProblem() {

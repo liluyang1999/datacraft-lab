@@ -38,6 +38,7 @@ public final class Launcher {
     DesktopApp.instance(instance.get());
     usePipeFolder(paths);
     Logging.configure(paths);
+    SingleInstance.configureWindows();
     DesktopApp.mark("launcher entered", enteredAt, enteredProcess);
     DesktopApp.mark("launcher configured");
     // Open the store and the services while JavaFX starts; neither needs the other.

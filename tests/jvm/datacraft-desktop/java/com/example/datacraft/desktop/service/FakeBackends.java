@@ -18,6 +18,19 @@ public final class FakeBackends implements AutoCloseable {
   public final StubServer engine = new StubServer();
   public final StubServer airflow = new StubServer();
 
+  /** A scheduled-task page with NULL start dates, as produced by the global Airflow route. */
+  public static String activeTaskPage(int rows, String total) {
+    String tasks =
+        java.util.stream.IntStream.range(0, rows)
+            .mapToObj(
+                index ->
+                    "{\"dag_id\":\"etl\",\"dag_run_id\":\"manual__1\",\"task_id\":\"queued_"
+                        + index
+                        + "\",\"state\":\"queued\",\"start_date\":null}")
+            .collect(java.util.stream.Collectors.joining(","));
+    return "{\"task_instances\":[" + tasks + "],\"total_entries\":" + total + "}";
+  }
+
   public FakeBackends() {
     engine.on("GET /health", 200, "{\"status\":\"UP\",\"service\":\"datacraft-api\"}");
     engine.on(

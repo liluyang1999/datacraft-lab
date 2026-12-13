@@ -4,6 +4,7 @@ import static com.example.datacraft.desktop.ui.FxTesting.find;
 import static com.example.datacraft.desktop.ui.FxTesting.onFx;
 import static com.example.datacraft.desktop.ui.FxTesting.settle;
 import static com.example.datacraft.desktop.ui.FxTesting.shows;
+import static com.example.datacraft.desktop.ui.FxTesting.showsPrefix;
 import static com.example.datacraft.desktop.ui.FxTesting.snapshot;
 import static com.example.datacraft.desktop.ui.FxTesting.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -258,6 +259,39 @@ class MainWindowTest {
             opened.forEach(Window::hide);
           }
         });
+  }
+
+  @Test
+  void theNativeMonitorShowsPartialCoverageThenFailureThenRecovery() {
+    String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
+    backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, "51"));
+    Parent root = root();
+    go(Destination.MONITOR);
+    waitUntil("coverage is visible", () -> shows(root, "50 / 51") && shows(root, "任务覆盖不完整"));
+    onFx(() -> assertFalse(shows(root, "一切正常")));
+    snapshot(scene(), "monitor-partial-light");
+
+    backends.airflow.on(route, 503, "{}");
+    refreshMonitor(root);
+    waitUntil(
+        "the last page remains with a failure warning",
+        () -> shows(root, "50 / 51") && showsPrefix(root, "任务状态未更新"));
+    onFx(() -> assertFalse(shows(root, "一切正常")));
+
+    backends.airflow.on(route, 200, FakeBackends.activeTaskPage(49, "49"));
+    refreshMonitor(root);
+    waitUntil("the complete response recovers", () -> shows(root, "49") && shows(root, "一切正常"));
+    onFx(() -> assertFalse(shows(root, "50 / 51")));
+  }
+
+  private static void refreshMonitor(Parent root) {
+    onFx(
+        () ->
+            find(root, Button.class).stream()
+                .filter(button -> "刷新（Ctrl+R）".equals(button.getAccessibleText()))
+                .findFirst()
+                .orElseThrow()
+                .fire());
   }
 
   @Test

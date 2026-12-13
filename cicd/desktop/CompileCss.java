@@ -26,6 +26,14 @@ public final class CompileCss {
         throw new IOException("Empty compiled stylesheet: " + binary);
       }
     }
-    System.out.println("Compiled and reloaded all three JavaFX stylesheets");
+    // JavaFX 25 cannot deserialize its transition converters from BSS. Validate as text,
+    // leaving the tiny optional-motion stylesheet uncompiled for the runtime parser.
+    Path motion = directory.resolve("press-motion.css");
+    CssParser.errorsProperty().clear();
+    Stylesheet parsed = new CssParser().parse(motion.toUri().toURL());
+    if (!CssParser.errorsProperty().isEmpty() || parsed.getRules().isEmpty()) {
+      throw new IOException("Invalid stylesheet " + motion + ": " + CssParser.errorsProperty());
+    }
+    System.out.println("Compiled and reloaded theme CSS; validated press motion as text");
   }
 }

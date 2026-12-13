@@ -192,7 +192,10 @@ class LiveClientsTest {
             + "\"try_number\":2,\"max_tries\":3,\"start_date\":null,"
             + "\"queued_when\":\"2026-11-20T09:59:00Z\"},{\"task_id\":\"\"}],\"total_entries\":2}");
 
-    List<ActiveTask> tasks = client.activeTasks().join();
+    var page = client.activeTasks().join();
+    List<ActiveTask> tasks = page.rows();
+    assertEquals(2, page.totalEntries().orElseThrow());
+    assertTrue(!page.complete());
 
     assertEquals(1, tasks.size());
     ActiveTask task = tasks.getFirst();

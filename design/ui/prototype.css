@@ -96,7 +96,8 @@ body {
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .top-bar {
     height: 56px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 24px;
-    border-bottom: 1px solid var(--dc-line);
+    border-bottom: 1px solid var(--dc-glass-rim);
+    background: linear-gradient(to bottom, var(--dc-glass-top), var(--dc-glass-bottom));
 }
 .top-bar .title { font-size: 20px; font-weight: 600; flex: 1; }
 .top-bar .backend { display: flex; align-items: center; gap: 8px; }
@@ -228,7 +229,7 @@ button.quiet-button {
     color: var(--dc-accent-text); display: grid; place-items: center;
 }
 button.quiet-button:hover { background: var(--dc-surface-selected); }
-button:focus-visible, #detail-content:focus-visible { outline: 2px solid var(--dc-accent); outline-offset: -2px; }
+button:focus-visible, #detail-content:focus-visible { outline: 2px solid var(--dc-focus); outline-offset: -2px; }
 .nav button:focus-visible { outline-color: var(--dc-side-mark); }
 button.icon-button { padding: 4px; flex: none; }
 #detail, #cache-confirm {
@@ -305,4 +306,19 @@ button.quiet-button.danger:hover { background: var(--dc-failed-wash); }
 
 @media (max-width: 720px) {
     .stage { justify-content: flex-start; }
+}
+
+/* Same paint-only press feedback as the native shell; the click target does not move. */
+button, select {
+    transition: background-color var(--dc-motion-press) ease-out, box-shadow var(--dc-motion-press) ease-out;
+}
+button:enabled:active, select:enabled:active {
+    background: linear-gradient(to bottom, var(--dc-pressed-top), var(--dc-pressed-bottom));
+    box-shadow: inset 0 1px var(--dc-glass-rim);
+}
+.nav button:enabled:active {
+    background: color-mix(in srgb, var(--dc-side-active), black 8%);
+}
+@media (prefers-reduced-motion: reduce) {
+    button, select { transition: none; }
 }

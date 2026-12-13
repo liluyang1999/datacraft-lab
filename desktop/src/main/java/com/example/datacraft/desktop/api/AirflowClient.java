@@ -1,6 +1,7 @@
 package com.example.datacraft.desktop.api;
 
 import com.example.datacraft.desktop.api.AirflowModels.ActiveTask;
+import com.example.datacraft.desktop.api.AirflowModels.ActiveTaskPage;
 import com.example.datacraft.desktop.api.AirflowModels.Component;
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
 import com.example.datacraft.desktop.api.AirflowModels.DagRun;
@@ -28,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -317,9 +319,10 @@ public final class AirflowClient {
 
   /**
    * The task instances of every DAG that run or wait now (running, queued, scheduled, deferred, up
-   * for retry or reschedule), most recently started first, at most {@link #LIVE_LIMIT}.
+   * for retry or reschedule), in Airflow's descending start-date order, at most {@link #LIVE_LIMIT}
+   * rows. The visible total counts all matching instances, not just the first page.
    */
-  public CompletableFuture<List<ActiveTask>> activeTasks() {
+  public CompletableFuture<ActiveTaskPage> activeTasks() {
     StringBuilder path =
         new StringBuilder("/api/v2/dags/~/dagRuns/~/taskInstances?limit=")
             .append(LIVE_LIMIT)
@@ -351,7 +354,12 @@ public final class AirflowClient {
                     instant(task, "start_date"),
                     instant(task, "queued_when")));
           }
-          return List.copyOf(tasks);
+          JsonNode total = body.path("total_entries");
+          OptionalLong visibleTotal =
+              total.isIntegralNumber() && total.canConvertToLong()
+                  ? OptionalLong.of(total.asLong())
+                  : OptionalLong.empty();
+          return new ActiveTaskPage(tasks, visibleTotal);
         });
   }
 

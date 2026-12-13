@@ -23,7 +23,7 @@
     -dc-accent-fill-bottom: #246A9B;
     -dc-accent-wash: rgba(47, 134, 193, 0.12);
     -dc-on-accent: #FFFFFF;
-    -dc-focus: rgba(47, 134, 193, 0.45);
+    -dc-focus: #166795;
 
     /* Sidebar: the Prussian-blue plate */
     -dc-side-top: #12304A;
@@ -62,6 +62,13 @@
     -dc-kind-jvm-wash: #E3EEF7;
     -dc-kind-spark-wash: #ECE8F7;
     -dc-kind-builtin-wash: #E6EDF3;
+
+    /* Glass: restrained chrome, not a translucent data surface */
+    -dc-glass-top: #F6FBFE;
+    -dc-glass-bottom: #DFECF6;
+    -dc-glass-rim: #ADC5D7;
+    -dc-pressed-top: #DDEAF4;
+    -dc-pressed-bottom: #EAF4FB;
 
     /* Depth: only floating layers cast a shadow */
     -dc-shadow: rgba(14, 42, 64, 0.18);

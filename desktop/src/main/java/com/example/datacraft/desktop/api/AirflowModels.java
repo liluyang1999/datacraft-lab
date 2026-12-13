@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 /** What the Airflow 3.3 REST API answers, reduced to what the app shows. */
 public final class AirflowModels {
@@ -162,6 +163,20 @@ public final class AirflowModels {
     /** A key that stays the same while the task's state changes. */
     public String key() {
       return dagId + "\n" + runId + "\n" + taskId + "\n" + mapIndex;
+    }
+  }
+
+  /** One bounded monitor page and the visible total reported by Airflow for this identity. */
+  public record ActiveTaskPage(List<ActiveTask> rows, OptionalLong totalEntries) {
+    public ActiveTaskPage {
+      rows = List.copyOf(rows);
+      if (totalEntries.isPresent() && totalEntries.getAsLong() < rows.size()) {
+        totalEntries = OptionalLong.empty();
+      }
+    }
+
+    public boolean complete() {
+      return totalEntries.isPresent() && totalEntries.getAsLong() == rows.size();
     }
   }
 

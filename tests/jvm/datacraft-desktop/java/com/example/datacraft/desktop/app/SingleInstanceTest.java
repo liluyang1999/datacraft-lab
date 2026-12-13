@@ -1,5 +1,6 @@
 package com.example.datacraft.desktop.app;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -34,5 +35,17 @@ class SingleInstanceTest {
     try (SingleInstance again = SingleInstance.acquire(paths).orElseThrow()) {
       assertTrue(Files.exists(home.resolve(SingleInstance.LOCK)), again.toString());
     }
+  }
+
+  @Test
+  void onlyAValidInstallerFixtureMarkerSelectsTheFixtureIdentity(@TempDir Path launcher)
+      throws java.io.IOException {
+    Path marker = launcher.resolve("installer-fixture-id.txt");
+    assertEquals(SingleInstance.MUTEX, SingleInstance.windowsIdentity(launcher));
+    Files.writeString(marker, "../unsafe\n");
+    assertEquals(SingleInstance.MUTEX, SingleInstance.windowsIdentity(launcher));
+    Files.writeString(marker, "test42\n");
+    assertEquals(
+        SingleInstance.MUTEX + ".fixture.test42", SingleInstance.windowsIdentity(launcher));
   }
 }
