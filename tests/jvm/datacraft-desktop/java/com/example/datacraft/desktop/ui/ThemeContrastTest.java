@@ -44,8 +44,23 @@ class ThemeContrastTest {
     for (String tone : new String[] {"success", "failed", "warning"}) {
       contrast(colors, "-dc-" + tone + "-text", "-dc-" + tone + "-wash");
     }
-    contrast(colors, "-dc-on-accent", "-dc-accent-fill-top");
-    contrast(colors, "-dc-on-accent", "-dc-accent-fill-bottom");
+    for (String state : new String[] {"fill", "hover", "pressed"}) {
+      contrast(colors, "-dc-on-accent", "-dc-accent-" + state + "-top");
+      contrast(colors, "-dc-on-accent", "-dc-accent-" + state + "-bottom");
+    }
+    contrast(colors, "-dc-accent-text", "-dc-surface-selected");
+    contrast(colors, "-dc-on-badge", "-dc-badge");
+    contrast(colors, "-fx-selection-bar-text", "-fx-selection-bar");
+    for (String surface : new String[] {"-dc-surface-hover", "-dc-surface-selected", "-dc-chip"}) {
+      contrast(colors, "-dc-text", surface);
+      contrast(colors, "-dc-text-secondary", surface);
+    }
+    minimum(colors.get("-dc-prompt"), colors.get("-dc-input"), 5.5, "placeholder");
+    minimum(
+        colors.get("-dc-text-secondary"),
+        colors.get("-dc-pressed-top"),
+        5.5,
+        "secondary text on depressed glass");
     contrast(colors, "-dc-side-text", "-dc-side-top");
     contrast(colors, "-dc-side-text", "-dc-side-bottom");
     for (String surface :
@@ -62,10 +77,14 @@ class ThemeContrastTest {
     Color back = colors.get(background);
     assertNotNull(front, foreground);
     assertNotNull(back, background);
+    minimum(front, back, 4.5, foreground + " on " + background);
+  }
+
+  static void minimum(Color front, Color back, double threshold, String description) {
     double a = luminance(front);
     double b = luminance(back);
     double ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    assertTrue(ratio >= 4.5, foreground + " on " + background + " has contrast " + ratio);
+    assertTrue(ratio >= threshold, description + " has contrast " + ratio);
   }
 
   private static double luminance(Color color) {

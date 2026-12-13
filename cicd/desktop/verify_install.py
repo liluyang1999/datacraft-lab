@@ -43,6 +43,7 @@ import version as version_source  # noqa: E402  (the single version source, cicd
 
 PRODUCT = "数艺工坊"
 PROGRAM = "DatacraftLab.exe"
+SHORTCUT_READER = "cicd/desktop/SetupShellLink.cs"
 MUTEX = "com.datacraft.lab"
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
 SETUP_TIMEOUT = 600
@@ -145,34 +146,44 @@ def refused(setup, work, step, extra=()):
     return code
 
 
-def check_shortcut(layout, program):
-    """Inspect the link as Windows sees it, rather than checking only for a .lnk file."""
+def read_shortcut(shortcut):
+    """Read the actual .lnk via Unicode IShellLinkW, not WScript's ANSI path conversion."""
     if sys.platform != "win32":
         raise Failed("Windows shortcut inspection requires Windows")
     script = r"""
 $ErrorActionPreference = 'Stop'
-$shortcut = $env:DATACRAFT_TEST_SHORTCUT
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-$folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path -Parent $shortcut))
-$item = $folder.ParseName((Split-Path -Leaf $shortcut))
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-@{ target=$link.TargetPath; work=$link.WorkingDirectory; icon=$link.IconLocation;
-   arguments=$link.Arguments; identity=$item.ExtendedProperty('System.AppUserModel.ID') } |
-    ConvertTo-Json -Compress
+Add-Type -Path $env:DATACRAFT_TEST_SHORTCUT_READER
+$link = $env:DATACRAFT_TEST_SHORTCUT
+$metadata = [Datacraft.SetupProbe.ShellLink]::Read($link)
+# Inno's AppUserModelID is exposed by the Shell item, not always by the raw link property store.
+$folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path -Parent $link))
+$item = $folder.ParseName((Split-Path -Leaf $link))
+$identity = $item.ExtendedProperty('System.AppUserModel.ID')
+$metadata["identity"] = if ([string]::IsNullOrWhiteSpace($identity)) { $null } else { $identity }
+$metadata | ConvertTo-Json -Compress
 """
-    env = dict(os.environ, DATACRAFT_TEST_SHORTCUT=str(layout.shortcut))
+    env = dict(os.environ, DATACRAFT_TEST_SHORTCUT=str(shortcut),
+               DATACRAFT_TEST_SHORTCUT_READER=str(Path(__file__).resolve().parents[2] / SHORTCUT_READER))
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                            env=env, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", timeout=30)
     if result.returncode != 0:
         raise Failed(f"Windows could not inspect the shortcut: {result.stderr}")
     try:
-        link = json.loads(result.stdout)
+        return json.loads(result.stdout)
     except json.JSONDecodeError as problem:
         raise Failed(f"Windows did not return shortcut metadata: {result.stdout!r}") from problem
-    icon, _, index = link.get("icon", "").rpartition(",")
+
+
+def check_shortcut(layout, program):
+    """Verify target, working directory, embedded icon, arguments and shell identity."""
+    if sys.platform != "win32":
+        raise Failed("Windows shortcut inspection requires Windows")
+    link = read_shortcut(layout.shortcut)
     if (not same_path(link.get("target", ""), program)
             or not same_path(link.get("work", ""), program.parent)
-            or not same_path(icon.strip('"'), program) or index.strip() != "0"
+            or not same_path(link.get("icon", ""), program) or link.get("icon_index") != 0
             or link.get("identity") != layout.identity
             or link.get("arguments", "") != ""):
         raise Failed(f"Unexpected shortcut metadata: {link}")

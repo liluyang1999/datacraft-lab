@@ -242,7 +242,7 @@ button.icon-button { padding: 4px; flex: none; }
 .local-data .input { flex: 1; min-width: 0; }
 #cache-counts { display: inline-flex; gap: 8px; }
 #cache-counts .glyph { width: 16px; height: 16px; }
-#clear-cache:disabled { opacity: 0.45; cursor: default; background: var(--dc-surface); }
+button.primary:disabled, #clear-cache:disabled { opacity: 1; cursor: default; color: var(--dc-text-secondary); background: var(--dc-surface); }
 .cache-actions { justify-content: flex-end; }
 button.quiet-button.danger {
     display: inline-flex; align-items: center; gap: 6px; color: var(--dc-failed-text);
@@ -316,6 +316,13 @@ button:enabled:active, select:enabled:active {
     background: linear-gradient(to bottom, var(--dc-pressed-top), var(--dc-pressed-bottom));
     box-shadow: inset 0 1px var(--dc-glass-rim);
 }
+.primary:enabled:hover {
+    background: linear-gradient(to bottom, var(--dc-accent-hover-top), var(--dc-accent-hover-bottom));
+}
+button.primary:enabled:active {
+    background: linear-gradient(to bottom, var(--dc-accent-pressed-top), var(--dc-accent-pressed-bottom));
+}
+
 .nav button:enabled:active {
     background: color-mix(in srgb, var(--dc-side-active), black 8%);
 }

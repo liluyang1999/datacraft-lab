@@ -4,8 +4,10 @@ build it (cicd/desktop/build_installer.py, prepare_inno.py) and walk its lifecyc
 per-user fixture, on a workstation (docs/desktop/README.md)."""
 
 import importlib.util
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -82,6 +84,37 @@ class InstallerSourceTests(unittest.TestCase):
         self.assertIn('IconFilename: "{app}\\{#ProgramFile}"', INSTALLER)
         self.assertIn('SetCurrentProcessExplicitAppUserModelID', SINGLE_INSTANCE)
         self.assertIn('return MUTEX + ".fixture." + value;', SINGLE_INSTANCE)
+
+
+    @unittest.skipUnless(sys.platform == "win32", "native Windows shell link")
+    def test_native_probe_reads_a_real_unicode_shortcut(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory).resolve()
+            program = Path(sys.executable).resolve()
+            plain = work / "ascii.lnk"
+            localized = work / "数艺工坊 验收.lnk"
+            script = r"""
+$ErrorActionPreference = 'Stop'
+$shell = New-Object -ComObject WScript.Shell
+$link = $shell.CreateShortcut($env:SETUP_TEST_LINK)
+$link.TargetPath = $env:SETUP_TEST_PROGRAM
+$link.WorkingDirectory = $env:SETUP_TEST_WORK
+$link.IconLocation = $env:SETUP_TEST_PROGRAM + ',2'
+$link.Arguments = '--synthetic'
+$link.Save()
+"""
+            env = dict(os.environ, SETUP_TEST_LINK=str(plain), SETUP_TEST_PROGRAM=str(program),
+                       SETUP_TEST_WORK=str(work))
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=env, capture_output=True, check=True, timeout=30)
+            plain.rename(localized)
+            metadata = lifecycle.read_shortcut(localized)
+            self.assertTrue(lifecycle.same_path(metadata["target"], program), metadata)
+            self.assertTrue(lifecycle.same_path(metadata["work"], work), metadata)
+            self.assertTrue(lifecycle.same_path(metadata["icon"], program), metadata)
+            self.assertEqual(2, metadata["icon_index"])
+            self.assertEqual("--synthetic", metadata["arguments"])
+            self.assertIsNone(metadata["identity"])
 
 
 class BuilderTests(unittest.TestCase):

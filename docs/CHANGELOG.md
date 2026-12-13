@@ -24,6 +24,9 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ### Fixed
 
+- Light and dark text palettes keep placeholders and secondary labels legible. Disabled actions
+  retain readable text, and primary buttons retain contrast on hover and press.
+
 - Windows Setup rejects relocation during repair or upgrade, refuses redirected paths, and no
   longer deletes entire program/runtime directories before copying. Repair can restore a missing
   launcher without removing untracked files. The executable, shortcuts and Windows taskbar grouping

@@ -8,19 +8,23 @@
     -dc-surface-hover: #F0F4F8;
     -dc-surface-selected: #E3EDF6;
     -dc-input: #FFFFFF;
-    -dc-prompt: #62768A;
+    -dc-prompt: #52677A;
 
     /* Text and lines */
     -dc-text: #1C2C3B;
-    -dc-text-secondary: #566A80;
+    -dc-text-secondary: #475B6E;
     -dc-line: #D3DDE6;
     -dc-line-strong: #B9C8D6;
 
     /* Accent: the cyan line of the blueprint (selection, running, focus) */
     -dc-accent: #2F86C1;
-    -dc-accent-text: #256FA3;
-    -dc-accent-fill-top: #2A78AE;
-    -dc-accent-fill-bottom: #246A9B;
+    -dc-accent-text: #205E8E;
+    -dc-accent-fill-top: #256E9E;
+    -dc-accent-fill-bottom: #205F8C;
+    -dc-accent-hover-top: #2975A6;
+    -dc-accent-hover-bottom: #256A99;
+    -dc-accent-pressed-top: #1F608B;
+    -dc-accent-pressed-bottom: #1B537B;
     -dc-accent-wash: rgba(47, 134, 193, 0.12);
     -dc-on-accent: #FFFFFF;
     -dc-focus: #166795;
@@ -43,9 +47,9 @@
     -dc-failed: #C8506A;
     -dc-warning: #C99A3C;
     -dc-none: #C3CFDA;
-    -dc-success-text: #1F7A6F;
-    -dc-failed-text: #A33E56;
-    -dc-warning-text: #85631C;
+    -dc-success-text: #196358;
+    -dc-failed-text: #96364E;
+    -dc-warning-text: #715116;
     -dc-success-wash: #E4F3F0;
     -dc-failed-wash: #F8E9EC;
     -dc-warning-wash: #F7F0E1;
@@ -80,7 +84,7 @@
     -fx-control-inner-background: #FFFFFF;
     -fx-control-inner-background-alt: #FFFFFF;
     -fx-accent: #2F86C1;
-    -fx-default-button: #2A78AE;
+    -fx-default-button: #256E9E;
     -fx-focus-color: #2F86C1;
     -fx-faint-focus-color: rgba(47, 134, 193, 0.18);
     -fx-selection-bar: #E3EDF6;
@@ -89,8 +93,8 @@
     -fx-text-base-color: #1C2C3B;
     -fx-text-background-color: #1C2C3B;
     -fx-text-inner-color: #1C2C3B;
-    -fx-mark-color: #566A80;
+    -fx-mark-color: #475B6E;
     -fx-box-border: #D3DDE6;
     -fx-text-box-border: #C9D5E0;
-    -fx-prompt-text-fill: #62768A;
+    -fx-prompt-text-fill: #52677A;
 }

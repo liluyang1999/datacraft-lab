@@ -302,11 +302,6 @@
     -fx-border-color: -dc-focus;
 }
 
-.button:disabled,
-.toggle-button:disabled,
-.menu-button:disabled {
-    -fx-opacity: 0.45;
-}
 
 .button.primary {
     -fx-background-color: linear-gradient(to bottom, -dc-accent-fill-top, -dc-accent-fill-bottom);
@@ -316,7 +311,7 @@
 }
 
 .button.primary:hover {
-    -fx-background-color: linear-gradient(to bottom, derive(-dc-accent-fill-top, 6%), derive(-dc-accent-fill-bottom, 6%));
+    -fx-background-color: linear-gradient(to bottom, -dc-accent-hover-top, -dc-accent-hover-bottom);
 }
 
 .button.primary:focused {
@@ -1422,7 +1417,7 @@
 
 .button.primary:pressed,
 .button.primary:armed {
-    -fx-background-color: linear-gradient(to bottom, derive(-dc-accent-fill-top, -8%), derive(-dc-accent-fill-bottom, -8%));
+    -fx-background-color: linear-gradient(to bottom, -dc-accent-pressed-top, -dc-accent-pressed-bottom);
 }
 
 .sidebar .nav-item:pressed,
@@ -1458,6 +1453,38 @@
 .check-box:selected:pressed > .box,
 .check-box:selected:armed > .box {
     -fx-background-color: derive(-dc-accent, -12%);
+}
+
+/* Do not fade the entire control: its label remains readable when an action is unavailable. */
+.button:disabled,
+.button.primary:disabled,
+.segmented > .toggle-button:disabled,
+.menu-button:disabled {
+    -fx-opacity: 1;
+    -fx-background-color: -dc-surface;
+    -fx-border-color: -dc-line;
+    -fx-text-fill: -dc-text-secondary;
+    -fx-cursor: default;
+}
+
+.button:disabled .icon,
+.button.primary:disabled .icon {
+    -fx-stroke: -dc-text-secondary;
+}
+
+.menu-button:disabled > .label {
+    -fx-text-fill: -dc-text-secondary;
+}
+
+.check-box:disabled,
+.radio-button:disabled,
+.context-menu .menu-item:disabled {
+    -fx-opacity: 1;
+    -fx-text-fill: -dc-text-secondary;
+}
+
+.context-menu .menu-item:disabled .label {
+    -fx-text-fill: -dc-text-secondary;
 }
 
 /* Graph cards and data rows keep their status strokes; only the fill edge moves. */

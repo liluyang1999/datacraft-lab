@@ -12,11 +12,11 @@
     -dc-surface-hover: #1A2B39;
     -dc-surface-selected: #1C3346;
     -dc-input: #101D28;
-    -dc-prompt: #7F94A6;
+    -dc-prompt: #94A9BB;
 
     /* Text and lines */
     -dc-text: #DCE6EE;
-    -dc-text-secondary: #8EA2B4;
+    -dc-text-secondary: #9FB2C3;
     -dc-line: #24384A;
     -dc-line-strong: #31485C;
 
@@ -25,6 +25,10 @@
     -dc-accent-text: #6DBDEC;
     -dc-accent-fill-top: #63B6E8;
     -dc-accent-fill-bottom: #4FA3D6;
+    -dc-accent-hover-top: #74BDE9;
+    -dc-accent-hover-bottom: #62ADDB;
+    -dc-accent-pressed-top: #51A6D7;
+    -dc-accent-pressed-bottom: #4695C6;
     -dc-accent-wash: rgba(93, 178, 230, 0.14);
     -dc-on-accent: #0B141C;
     -dc-focus: #8FD3F5;
@@ -93,8 +97,8 @@
     -fx-text-base-color: #DCE6EE;
     -fx-text-background-color: #DCE6EE;
     -fx-text-inner-color: #DCE6EE;
-    -fx-mark-color: #8EA2B4;
+    -fx-mark-color: #9FB2C3;
     -fx-box-border: #24384A;
     -fx-text-box-border: #2A4054;
-    -fx-prompt-text-fill: #7F94A6;
+    -fx-prompt-text-fill: #94A9BB;
 }

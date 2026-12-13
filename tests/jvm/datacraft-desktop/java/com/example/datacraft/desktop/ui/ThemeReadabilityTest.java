@@ -1,0 +1,125 @@
+package com.example.datacraft.desktop.ui;
+
+import static com.example.datacraft.desktop.ui.FxTesting.onFx;
+import static com.example.datacraft.desktop.ui.ThemeContrastTest.minimum;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.example.datacraft.desktop.ui.theme.Fonts;
+import java.util.List;
+import java.util.Objects;
+import javafx.css.PseudoClass;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Paint;
+import javafx.scene.paint.Stop;
+import javafx.scene.text.Text;
+import javafx.stage.Stage;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class ThemeReadabilityTest {
+  @BeforeAll
+  static void toolkit() {
+    FxTesting.start();
+  }
+
+  @Test
+  void resolvedTextRemainsReadableWithoutFadingInEitherTheme() {
+    onFx(
+        () -> {
+          Button primary = new Button("触发运行");
+          primary.getStyleClass().add("primary");
+          Button unavailable = new Button("保存设置");
+          unavailable.getStyleClass().add("primary");
+          unavailable.setDisable(true);
+          Button danger = new Button("清理缓存");
+          danger.getStyleClass().add("danger");
+          danger.setDisable(true);
+          CheckBox choice = new CheckBox("使用 JSON");
+          choice.setSelected(true);
+          choice.setDisable(true);
+          ToggleButton toggle = new ToggleButton("实时模式");
+          toggle.setSelected(true);
+          VBox segmented = new VBox(toggle);
+          segmented.getStyleClass().add("segmented");
+          TextField input = new TextField();
+          input.setPromptText("请输入名称");
+          Label caption = new Label("连接状态");
+          caption.getStyleClass().add("caption");
+          VBox root = new VBox(8, caption, input, segmented, choice, primary, unavailable, danger);
+          root.setStyle("-fx-font-family: '%s';".formatted(Fonts.load()));
+          Scene scene = new Scene(root, 360, 310);
+          for (String file : List.of("base.css", "light.css", "dark.css")) {
+            scene
+                .getStylesheets()
+                .add(
+                    Objects.requireNonNull(
+                            ThemeReadabilityTest.class.getResource(
+                                "/com/example/datacraft/desktop/theme/" + file))
+                        .toExternalForm());
+          }
+          Stage stage = new Stage();
+          stage.setScene(scene);
+          stage.show();
+          try {
+            for (boolean dark : new boolean[] {false, true}) {
+              root.pseudoClassStateChanged(PseudoClass.getPseudoClass("dark"), dark);
+              root.applyCss();
+              root.layout();
+              assertEquals(12, caption.getFont().getSize());
+              assertEquals(Fonts.load(), caption.getFont().getFamily());
+              Text prompt =
+                  input.lookupAll(".text").stream()
+                      .filter(Text.class::isInstance)
+                      .map(Text.class::cast)
+                      .filter(text -> input.getPromptText().equals(text.getText()))
+                      .findFirst()
+                      .orElseThrow();
+              readable(prompt.getFill(), input, 5.5, "placeholder");
+              readable(caption.getTextFill(), root, 5.5, "caption");
+              readable(toggle.getTextFill(), toggle, 4.5, "selected segment");
+              readable(choice.getTextFill(), root, 4.5, "disabled checkbox");
+              for (Button disabled : List.of(unavailable, danger)) {
+                assertTrue(disabled.isDisabled());
+                assertEquals(1, disabled.getOpacity(), "control text is not faded");
+                readable(disabled.getTextFill(), disabled, 5.5, "disabled action");
+              }
+              readable(primary.getTextFill(), primary, 4.5, "primary action");
+              primary.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), true);
+              root.applyCss();
+              readable(primary.getTextFill(), primary, 4.5, "hovered primary action");
+              primary.arm();
+              root.applyCss();
+              readable(primary.getTextFill(), primary, 4.5, "pressed primary action");
+              primary.disarm();
+              primary.pseudoClassStateChanged(PseudoClass.getPseudoClass("hover"), false);
+            }
+          } finally {
+            stage.close();
+          }
+        });
+    FxTesting.assertHealthy();
+  }
+
+  private static void readable(Paint text, Region parent, double threshold, String description) {
+    var color = assertInstanceOf(Color.class, text);
+    var fill = parent.getBackground().getFills().getFirst().getFill();
+    if (fill instanceof LinearGradient gradient) {
+      for (Stop stop : gradient.getStops()) {
+        minimum(color, stop.getColor(), threshold, description);
+      }
+    } else {
+      minimum(color, assertInstanceOf(Color.class, fill), threshold, description);
+    }
+  }
+}
