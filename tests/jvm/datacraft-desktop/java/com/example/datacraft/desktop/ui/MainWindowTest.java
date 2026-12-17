@@ -28,6 +28,7 @@ import com.example.datacraft.desktop.ui.component.TimeStrip;
 import com.example.datacraft.desktop.ui.shell.Drawer;
 import com.example.datacraft.desktop.ui.shell.MainWindow;
 import com.example.datacraft.desktop.ui.shell.Navigator.Destination;
+import com.example.datacraft.desktop.ui.shell.Sidebar;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -573,12 +574,25 @@ class MainWindowTest {
         "the profile form is filled",
         () -> find(root, TextField.class).stream().anyMatch(f -> "本机部署".equals(f.getText())));
     settle();
-    waitUntil(
-        "the sidebar and About use this build, not the connected engine's version",
-        () ->
-            shows(root, "v" + BuildInfo.version())
-                && shows(root, "版本 " + BuildInfo.version())
-                && shows(root, "1.4.2"));
+    waitUntil("About shows the connected engine version", () -> shows(root, "1.4.2"));
+    Sidebar sidebar = onFx(() -> find(root, Sidebar.class).getFirst());
+    Button toggle =
+        onFx(
+            () ->
+                find(root, Button.class).stream()
+                    .filter(FxTesting::visible)
+                    .filter(item -> "收起或展开侧栏".equals(item.getAccessibleText()))
+                    .findFirst()
+                    .orElseThrow());
+    // Narrow work areas start folded. Exercise both states, then restore the snapshot layout.
+    boolean folded = onFx(() -> sidebar.collapsed());
+    onFx(() -> assertBuildIdentity(root, sidebar, folded));
+    onFx(toggle::fire);
+    settle();
+    onFx(() -> assertBuildIdentity(root, sidebar, !folded));
+    onFx(toggle::fire);
+    settle();
+    onFx(() -> assertBuildIdentity(root, sidebar, folded));
     snapshot(scene(), "settings-light");
 
     Scene scene = scene();
@@ -603,6 +617,19 @@ class MainWindowTest {
       snapshot(scene(), destination.id() + "-dark");
     }
     assertEquals(List.of(), FxTesting.javafxWarnings(), "JavaFX logged warnings (CSS or layout)");
+  }
+
+  private static void assertBuildIdentity(Parent root, Sidebar sidebar, boolean folded) {
+    String version = BuildInfo.version();
+    assertEquals(folded, sidebar.collapsed());
+    assertEquals(!folded, shows(sidebar, "v" + version), "sidebar version caption");
+    assertTrue(
+        find(sidebar, javafx.scene.layout.HBox.class).stream()
+            .filter(FxTesting::visible)
+            .anyMatch(row -> (BuildInfo.PRODUCT + " " + version).equals(row.getAccessibleText())),
+        "the wordmark identifies the build even when its caption is folded");
+    assertTrue(shows(root, "版本 " + version), "About shows the local build");
+    assertTrue(shows(root, "1.4.2"), "About shows the separate engine version");
   }
 
   private static javafx.scene.input.MouseEvent click() {
@@ -985,11 +1012,7 @@ class MainWindowTest {
           stage.setHeight(560);
         });
     assertTrue(
-        onFx(
-            () ->
-                find(root, com.example.datacraft.desktop.ui.shell.Sidebar.class)
-                    .getFirst()
-                    .collapsed()),
+        onFx(() -> find(root, Sidebar.class).getFirst().collapsed()),
         "compact windows reserve space for page actions");
     for (Destination destination : Destination.values()) {
       go(destination);
