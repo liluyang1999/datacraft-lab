@@ -40,8 +40,25 @@ import javafx.scene.shape.Polygon;
  */
 public final class TaskGraph extends Pane {
 
+  /** What absence of a row means in this view, never inferred from the DAG's current shape. */
+  public enum Coverage {
+    NO_RUN("未选择运行"),
+    LOADING("正在读取"),
+    UNAVAILABLE("读取失败"),
+    STALE("上次未显示"),
+    PARTIAL("未覆盖"),
+    CURRENT("无对应实例");
+
+    final String missing;
+
+    Coverage(String missing) {
+      this.missing = missing;
+    }
+  }
+
   static final double CARD_WIDTH = 176;
   static final double CARD_HEIGHT = 52;
+  private static final double GUTTER = 12;
   static final double COLUMN_GAP = 56;
   static final double ROW_GAP = 18;
 
@@ -75,7 +92,7 @@ public final class TaskGraph extends Pane {
    * Shows a run: {@code structure} is the DAG's shape (may be empty while unknown), {@code
    * instances} its task instances. Without a shape the tasks stand in a row by start time.
    */
-  public void set(List<Task> structure, List<TaskInstance> instances) {
+  public void set(List<Task> structure, List<TaskInstance> instances, Coverage coverage) {
     List<GraphLayout.Node> nodes = new ArrayList<>();
     Map<String, String> names = new HashMap<>();
     for (Task task : structure) {
@@ -96,11 +113,11 @@ public final class TaskGraph extends Pane {
     List<Placement> placements = structure.isEmpty() ? row(nodes) : GraphLayout.place(nodes);
     String key = shapeKey(nodes, placements);
     if (!key.equals(shapeKey)) {
-      rebuild(nodes, placements, names);
+      rebuild(nodes, placements);
       shapeKey = key;
     }
     for (Card card : byId.values()) {
-      card.show(byTask.getOrDefault(card.id, List.of()));
+      card.show(names.get(card.id), byTask.getOrDefault(card.id, List.of()), coverage);
     }
     for (Edge edge : edgeList) {
       Card target = byId.get(edge.to());
@@ -160,8 +177,7 @@ public final class TaskGraph extends Pane {
     return key.toString();
   }
 
-  private void rebuild(
-      List<GraphLayout.Node> nodes, List<Placement> placements, Map<String, String> names) {
+  private void rebuild(List<GraphLayout.Node> nodes, List<Placement> placements) {
     Map<String, Card> previous = new HashMap<>(byId);
     byId.clear();
     cards.getChildren().clear();
@@ -176,9 +192,9 @@ public final class TaskGraph extends Pane {
             .sorted(Comparator.comparingInt(Placement::column).thenComparingInt(Placement::row))
             .toList();
     for (Placement place : drawn) {
-      Card card = previous.getOrDefault(place.id(), new Card(place.id(), names.get(place.id())));
-      double x = place.column() * (CARD_WIDTH + COLUMN_GAP);
-      double y = place.row() * (CARD_HEIGHT + ROW_GAP);
+      Card card = previous.computeIfAbsent(place.id(), Card::new);
+      double x = GUTTER + place.column() * (CARD_WIDTH + COLUMN_GAP);
+      double y = GUTTER + place.row() * (CARD_HEIGHT + ROW_GAP);
       card.relocate(x, y);
       byId.put(place.id(), card);
       cards.getChildren().add(card);
@@ -195,8 +211,8 @@ public final class TaskGraph extends Pane {
       }
     }
     edgeList.forEach(edge -> edges.getChildren().addAll(edge.curve(), edge.head()));
-    setMinSize(width, height);
-    setPrefSize(width, height);
+    setMinSize(width + GUTTER, height + GUTTER);
+    setPrefSize(width + GUTTER, height + GUTTER);
   }
 
   private static Edge edge(String fromId, String toId, Card from, Card to) {
@@ -221,12 +237,12 @@ public final class TaskGraph extends Pane {
     private final Label meta = Controls.compactLabel("");
     private final Tooltip tip = new Tooltip();
     private RunTone tone;
+    private ScaleTransition pulse;
     private TaskInstance current;
 
-    Card(String id, String displayName) {
+    Card(String id) {
       this.id = id;
       getStyleClass().addAll("task-card", "none");
-      name.setText(displayName == null ? id : displayName);
       name.getStyleClass().addAll("task-name", "latin");
       meta.getStyleClass().add("caption");
       VBox text = new VBox(2, name, meta);
@@ -248,43 +264,78 @@ public final class TaskGraph extends Pane {
           });
     }
 
-    void show(List<TaskInstance> tries) {
-      TaskInstance shown = representative(tries);
+    void show(String displayName, List<TaskInstance> instances, Coverage coverage) {
+      name.setText(displayName == null || displayName.isBlank() ? id : displayName);
+      TaskInstance shown = representative(instances);
       current = shown;
       setUserData(shown);
       RunTone next = shown == null ? RunTone.NONE : shown.tone();
-      String toneClass = Tones.of(next);
-      getStyleClass().removeAll(Tones.ALL);
-      getStyleClass().add(toneClass);
-      getStyleClass().remove("openable");
-      if (shown != null && shown.tryNumber() >= 1) {
-        getStyleClass().add("openable");
+      boolean partial = coverage == Coverage.PARTIAL;
+      boolean stale = coverage == Coverage.STALE;
+      // A failure in the sample is real; a success in the sample is not a group verdict.
+      if (stale || (partial && next == RunTone.SUCCESS)) {
+        next = RunTone.NONE;
       }
-      String state = shown == null ? "未开始" : Labels.state(shown.state().orElse(null));
-      ring.set(toneClass, state);
-      String detail =
-          shown == null
-              ? "未开始"
-              : shown.duration().map(Formats::duration).orElse(state)
-                  + (tries.size() > 1 ? "  ×" + tries.size() : "")
-                  + (shown.tryNumber() > 1 ? "  第 " + shown.tryNumber() + " 次" : "");
+      String toneClass = Tones.of(next);
+      if (tone != next) {
+        getStyleClass().removeAll(Tones.ALL);
+        getStyleClass().add(toneClass);
+      }
+      boolean openable = shown != null && shown.tryNumber() >= 1;
+      if (openable != getStyleClass().contains("openable")) {
+        if (openable) {
+          getStyleClass().add("openable");
+        } else {
+          getStyleClass().remove("openable");
+        }
+      }
+      setFocusTraversable(openable);
+      setAccessibleRole(
+          openable ? javafx.scene.AccessibleRole.BUTTON : javafx.scene.AccessibleRole.TEXT);
+      String state = shown == null ? coverage.missing : Labels.state(shown.state().orElse(null));
+      String detail = state;
+      String log = "";
+      if (shown != null) {
+        String prefix = stale ? "上次 · " : partial ? "已读 · " : "";
+        if (instances.size() > 1) {
+          long count =
+              instances.stream().filter(task -> task.state().equals(shown.state())).count();
+          detail = prefix + state + " " + count + " / " + instances.size();
+        } else {
+          detail =
+              prefix + state + shown.duration().map(d -> " · " + Formats.duration(d)).orElse("");
+        }
+        if (openable) {
+          log =
+              (shown.mapIndex() >= 0 ? "映射 " + shown.mapIndex() + " · " : "")
+                  + "第 "
+                  + shown.tryNumber()
+                  + " 次尝试";
+        }
+      }
+      ring.set(toneClass, detail);
       meta.setText(detail);
-      tip.setText(
-          name.getText()
-              + "\n"
-              + state
-              + (shown == null
-                  ? ""
-                  : "  ·  尝试 " + Math.max(1, shown.tryNumber()) + " / " + (shown.maxTries() + 1))
-              + (shown != null && shown.tryNumber() >= 1 ? "\n点按查看日志" : ""));
-      setAccessibleText(name.getText() + " " + state);
-      if (tone != null && tone != next && !Motion.reduced() && getScene() != null) {
-        ScaleTransition pulse = new ScaleTransition(javafx.util.Duration.millis(140), this);
-        pulse.setToX(1.06);
-        pulse.setToY(1.06);
-        pulse.setAutoReverse(true);
-        pulse.setCycleCount(2);
-        pulse.play();
+      String description =
+          name.getText() + "\n" + detail + (openable ? "\n" + log + " · 查看日志" : "");
+      tip.setText(description);
+      setAccessibleText(description.replace('\n', ' '));
+      if (tone != next || Motion.reduced()) {
+        // A second status update can interrupt the previous pulse before it returns to 1.
+        if (pulse != null) {
+          pulse.stop();
+          setScaleX(1);
+          setScaleY(1);
+        }
+        if (tone != null && !Motion.reduced() && getScene() != null) {
+          if (pulse == null) {
+            pulse = new ScaleTransition(javafx.util.Duration.millis(140), this);
+            pulse.setToX(1.06);
+            pulse.setToY(1.06);
+            pulse.setAutoReverse(true);
+            pulse.setCycleCount(2);
+          }
+          pulse.playFromStart();
+        }
       }
       tone = next;
     }
@@ -303,8 +354,8 @@ public final class TaskGraph extends Pane {
         case FAILED -> 4;
         case RUNNING -> 3;
         case WAITING -> 2;
-        case SUCCESS -> 1;
-        case NONE -> 0;
+        case NONE -> 1; // A mixed group with unstarted/skipped tasks is not all successful.
+        case SUCCESS -> 0;
       };
     }
   }

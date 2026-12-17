@@ -99,6 +99,11 @@ public final class AirflowModels {
     public RunTone tone() {
       return state.map(RunTone::of).orElse(RunTone.NONE);
     }
+
+    /** Within a selected run a task id alone does not identify a mapped instance. */
+    String key() {
+      return taskId + "\n" + mapIndex;
+    }
   }
 
   /**
@@ -166,7 +171,7 @@ public final class AirflowModels {
     }
   }
 
-  /** One bounded monitor page and the visible total reported by Airflow for this identity. */
+  /** One bounded read and the visible total reported by Airflow for this identity. */
   public record MonitorPage<T>(List<T> rows, OptionalLong totalEntries) {
     public MonitorPage {
       rows = List.copyOf(rows);

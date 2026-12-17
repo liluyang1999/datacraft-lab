@@ -47,7 +47,10 @@ public final class AirflowClient {
   /** At most this many import errors, pools or live task instances per request. */
   public static final int LIVE_LIMIT = 50;
 
-  /** The task states that count as running or waiting now. */
+  /** Per request, with at most one continuation for a selected run. */
+  private static final int RUN_PAGE_SIZE = 100;
+
+  /** Airflow 3.3: HITL waits no longer appear as deferred tasks. */
   static final List<String> ACTIVE_STATES =
       List.of(
           "running",
@@ -56,7 +59,8 @@ public final class AirflowClient {
           "deferred",
           "up_for_retry",
           "up_for_reschedule",
-          "restarting");
+          "restarting",
+          "awaiting_input");
 
   private static final TypeReference<LinkedHashMap<String, Object>> MAP = new TypeReference<>() {};
   // Thread-safe once configured; building a mapper per run would cost milliseconds each.
@@ -242,28 +246,69 @@ public final class AirflowClient {
         });
   }
 
-  public CompletableFuture<List<TaskInstance>> taskInstances(String dagId, String runId) {
-    return authorized(
-        "GET",
+  /**
+   * Read at most two pages per poll. Use an immutable, unique ordering, not nullable start times.
+   * These are separate reads, not an atomic snapshot: never combine conflicting totals or keys into
+   * a complete result. The graph lays out the returned rows by start time.
+   */
+  public CompletableFuture<MonitorPage<TaskInstance>> taskInstances(String dagId, String runId) {
+    String path =
         "/api/v2/dags/"
             + HttpTransport.encode(dagId)
             + "/dagRuns/"
             + HttpTransport.encode(runId)
-            + "/taskInstances?limit=100&order_by=start_date",
+            + "/taskInstances?limit="
+            + RUN_PAGE_SIZE
+            + "&order_by=id";
+    return runPage(path, dagId, runId)
+        .thenCompose(
+            first -> {
+              int offset = first.rows().size();
+              if (offset == 0 || first.complete() || first.totalEntries().isEmpty()) {
+                return CompletableFuture.completedFuture(first);
+              }
+              return runPage(path + "&offset=" + offset, dagId, runId)
+                  .thenApply(
+                      second -> {
+                        if (!first.totalEntries().equals(second.totalEntries())) {
+                          return new MonitorPage<>(first.rows(), OptionalLong.empty());
+                        }
+                        List<TaskInstance> merged = new ArrayList<>(first.rows());
+                        merged.addAll(second.rows());
+                        return page(merged, first.totalEntries(), TaskInstance::key);
+                      });
+            });
+  }
+
+  private CompletableFuture<MonitorPage<TaskInstance>> runPage(
+      String path, String dagId, String runId) {
+    return authorized(
+        "GET",
+        path,
         null,
         body -> {
+          JsonNode rows = array(body, "task_instances");
+          if (rows.size() > RUN_PAGE_SIZE) {
+            throw malformedPage();
+          }
           List<TaskInstance> tasks = new ArrayList<>();
-          for (JsonNode task : array(body, "task_instances")) {
+          for (JsonNode task : rows) {
+            String taskId = text(task, "task_id");
+            JsonNode state = task.path("state");
+            if (taskId.isBlank()
+                || !dagId.equals(text(task, "dag_id"))
+                || !runId.equals(text(task, "dag_run_id"))
+                || (!state.isNull() && text(task, "state").isBlank())) {
+              throw malformedPage();
+            }
             tasks.add(
                 new TaskInstance(
-                    task.path("task_id").asText(),
-                    task.path("task_display_name").asText(task.path("task_id").asText()),
-                    task.path("map_index").asInt(-1),
-                    task.path("state").isTextual()
-                        ? Optional.of(task.path("state").asText())
-                        : Optional.empty(),
-                    task.path("try_number").asInt(0),
-                    task.path("max_tries").asInt(0),
+                    taskId,
+                    task.path("task_display_name").asText(taskId),
+                    integer(task, "map_index", -1),
+                    Optional.ofNullable(state.textValue()),
+                    integer(task, "try_number", 0),
+                    integer(task, "max_tries", -1),
                     instant(task, "start_date"),
                     instant(task, "end_date"),
                     duration(task),
@@ -271,8 +316,16 @@ public final class AirflowClient {
                         ? text(task, "operator")
                         : text(task, "operator_name")));
           }
-          return List.copyOf(tasks);
+          return page(tasks, total(body), TaskInstance::key);
         });
+  }
+
+  private static int integer(JsonNode row, String key, int minimum) {
+    JsonNode value = row.path(key);
+    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt() < minimum) {
+      throw malformedPage();
+    }
+    return value.asInt();
   }
 
   /** The DAG files that fail to parse, newest first. */
@@ -298,7 +351,7 @@ public final class AirflowClient {
                     instant(error, "timestamp"),
                     text(error, "stack_trace")));
           }
-          return monitorPage(body, errors, ImportError::id);
+          return page(errors, total(body), ImportError::id);
         });
   }
 
@@ -324,14 +377,14 @@ public final class AirflowClient {
                     pool.path("deferred_slots").asInt(0),
                     pool.path("open_slots").asInt(0)));
           }
-          return monitorPage(body, pools, Pool::name);
+          return page(pools, total(body), Pool::name);
         });
   }
 
   /**
-   * The task instances of every DAG that run or wait now (running, queued, scheduled, deferred, up
-   * for retry or reschedule), in Airflow's descending start-date order, at most {@link #LIVE_LIMIT}
-   * rows. The visible total counts all matching instances, not just the first page.
+   * Visible tasks in the eight monitored running/waiting states, including human input. Airflow
+   * orders them by descending start date. This page contains at most {@link #LIVE_LIMIT} rows. The
+   * visible total counts all matching instances, not just the first page.
    */
   public CompletableFuture<MonitorPage<ActiveTask>> activeTasks() {
     StringBuilder path =
@@ -376,7 +429,7 @@ public final class AirflowClient {
                     instant(task, "start_date"),
                     instant(task, "queued_when")));
           }
-          MonitorPage<ActiveTask> page = monitorPage(body, tasks, ActiveTask::key);
+          MonitorPage<ActiveTask> page = page(tasks, total(body), ActiveTask::key);
           // Keep useful rows from older servers with placeholders only if coverage stays explicit.
           if (rows.size() > tasks.size() && (tasks.isEmpty() || page.complete())) {
             throw malformedPage();
@@ -386,7 +439,7 @@ public final class AirflowClient {
   }
 
   private static ApiException malformedPage() {
-    return new ApiException(ApiError.PROTOCOL, 200, "invalid Airflow monitor page");
+    return new ApiException(ApiError.PROTOCOL, 200, "invalid Airflow page");
   }
 
   private static JsonNode monitorRows(JsonNode body, String field) {
@@ -397,20 +450,31 @@ public final class AirflowClient {
     return rows;
   }
 
-  private static <T, K> MonitorPage<T> monitorPage(
-      JsonNode body, List<T> rows, Function<T, K> key) {
+  private static OptionalLong total(JsonNode body) {
+    JsonNode total = body.path("total_entries");
+    if (!total.isIntegralNumber() || !total.canConvertToLong() || total.asLong() < 0) {
+      return OptionalLong.empty();
+    }
+    // Cursor responses can report a floor. It must never be mistaken for an exact count.
+    JsonNode limit = body.path("total_entries_limit");
+    if (!limit.isMissingNode()
+        && !limit.isNull()
+        && (!limit.isIntegralNumber()
+            || !limit.canConvertToLong()
+            || total.asLong() >= limit.asLong())) {
+      return OptionalLong.empty();
+    }
+    return OptionalLong.of(total.asLong());
+  }
+
+  private static <T, K> MonitorPage<T> page(List<T> rows, OptionalLong total, Function<T, K> key) {
     var seen = new HashSet<K>();
     for (T row : rows) {
       if (!seen.add(key.apply(row))) {
         throw malformedPage();
       }
     }
-    JsonNode total = body.path("total_entries");
-    OptionalLong visibleTotal =
-        total.isIntegralNumber() && total.canConvertToLong()
-            ? OptionalLong.of(total.asLong())
-            : OptionalLong.empty();
-    return new MonitorPage<>(rows, visibleTotal);
+    return new MonitorPage<>(rows, total);
   }
 
   /** One part of a task's log; pass the returned {@code next} to read on. */

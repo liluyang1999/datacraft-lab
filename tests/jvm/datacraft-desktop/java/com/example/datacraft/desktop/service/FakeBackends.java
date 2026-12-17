@@ -31,6 +31,21 @@ public final class FakeBackends implements AutoCloseable {
     return "{\"task_instances\":[" + tasks + "],\"total_entries\":" + total + "}";
   }
 
+  /** A mapped run with a failure just beyond the first 100 results. */
+  public static String mappedPage(String dagId, String runId, int from, int count, String total) {
+    String tasks =
+        java.util.stream.IntStream.range(from, from + count)
+            .mapToObj(
+                index ->
+                    """
+                    {"dag_id":"%s","dag_run_id":"%s","task_id":"load","map_index":%d,
+                     "state":"%s","try_number":2,"max_tries":2,"duration":1.75}
+                    """
+                        .formatted(dagId, runId, index, index == 100 ? "failed" : "success"))
+            .collect(java.util.stream.Collectors.joining(","));
+    return "{\"task_instances\":[" + tasks + "],\"total_entries\":" + total + "}";
+  }
+
   public FakeBackends() {
     engine.on("GET /health", 200, "{\"status\":\"UP\",\"service\":\"datacraft-api\"}");
     engine.on(
@@ -241,6 +256,8 @@ public final class FakeBackends implements AutoCloseable {
             .append(task == 0 ? "" : ",")
             .append(
                 task(
+                    dagId,
+                    runId,
                     taskIds.get(task),
                     taskState,
                     taskStart,
@@ -329,8 +346,13 @@ public final class FakeBackends implements AutoCloseable {
         + "\"next_dagrun_run_after\":null}";
   }
 
-  private static String task(String id, String state, Instant start, Instant end) {
-    return "{\"task_id\":\""
+  private static String task(
+      String dagId, String runId, String id, String state, Instant start, Instant end) {
+    return "{\"dag_id\":\""
+        + dagId
+        + "\",\"dag_run_id\":\""
+        + runId
+        + "\",\"task_id\":\""
         + id
         + "\",\"task_display_name\":\""
         + id

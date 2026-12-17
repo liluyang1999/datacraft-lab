@@ -191,22 +191,35 @@ public final class Alerts {
 
   private static void taskAlerts(List<Alert> alerts, MonitorPage<ActiveTask> page) {
     coverage(alerts, page, "task", "任务");
-    boolean complete = page.complete();
-    List<ActiveTask> tasks = page.rows();
-    List<ActiveTask> retrying =
-        tasks.stream().filter(task -> "up_for_retry".equals(task.state())).toList();
-    if (retrying.isEmpty()) {
+    waiting(alerts, page, "up_for_retry", "retries", "等待重试");
+    waiting(alerts, page, "awaiting_input", "human-input", "等待人工输入");
+  }
+
+  private static void waiting(
+      List<Alert> alerts, MonitorPage<ActiveTask> page, String state, String key, String title) {
+    List<ActiveTask> matches =
+        page.rows().stream().filter(task -> state.equals(task.state())).toList();
+    if (matches.isEmpty()) {
       return;
     }
     List<String> names =
-        retrying.stream().map(task -> task.dagId() + " · " + task.taskId()).toList();
-    String dagId = retrying.getFirst().dagId();
-    boolean oneDag = retrying.stream().allMatch(task -> task.dagId().equals(dagId));
+        matches.stream()
+            .map(
+                task ->
+                    task.dagId()
+                        + " · "
+                        + task.taskId()
+                        + (task.mapIndex() < 0 ? "" : "[" + task.mapIndex() + "]")
+                        + " · "
+                        + task.runId())
+            .toList();
+    String dagId = matches.getFirst().dagId();
+    boolean oneDag = matches.stream().allMatch(task -> task.dagId().equals(dagId));
     alerts.add(
         new Alert(
-            "retries",
+            key,
             Level.WARNING,
-            (complete ? "" : "已显示 ") + retrying.size() + " 个任务等待重试",
+            (page.complete() ? "" : "已显示 ") + matches.size() + " 个任务" + title,
             String.join("\n", names),
             oneDag ? Target.PIPELINE : Target.MONITOR,
             oneDag ? Optional.of(dagId) : Optional.empty()));

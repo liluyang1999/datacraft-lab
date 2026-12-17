@@ -415,9 +415,12 @@ The custom path exercise includes Chinese and spaces. Setup checks for class pat
 and supplementary Unicode characters before writing files. JDK 25 splits the former and
 encodes surrogate halves separately when constructing JAR URLs for the latter.
 
-Only the isolated Windows installer job supplies `--previous-root previous`. It rebuilds both
-checkouts through their own `build.bat`, checks both hashes and verifies the optional desktop
-shortcut, live window icon handles and actual older → current → refused older sequence.
+Only the isolated Windows installer job supplies a second source checkout. It rebuilds both
+through their own `build.bat`, checks both hashes and verifies the optional desktop shortcut,
+live window icon handles and a numeric upgrade followed by an actual refused downgrade.
+For the [version realignment](../versioning.md), `--retired-root retired` designates the
+higher-numbered rehearsal. After its removal the current installer must reopen the same profile.
+Switch back to `--previous-root` once there is a verified lower-numbered predecessor.
 The launcher may re-execute its own executable. The visible window must belong to that process
 or its direct child and the image path must match the installed launcher in either case.
 It reopens a synthetic SQLite profile, checks the registered version and active classpath and

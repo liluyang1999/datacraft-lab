@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.datacraft.desktop.api.StubServer;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
+import com.example.datacraft.desktop.app.BuildInfo;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.service.FakeBackends;
 import com.example.datacraft.desktop.store.Profile;
@@ -280,13 +281,13 @@ class MainWindowTest {
         });
     backends.airflow.on(errors, 503, "{}");
     backends.airflow.on(pools, 200, "{\"pools\":[],\"total_entries\":0}");
-    refreshMonitor(root);
+    refreshView(root);
     waitUntil(
         "pool recovery independent of failed import errors",
         () -> shows(root, "没有资源池") && showsPrefix(root, "导入错误未更新"));
     onFx(() -> assertFalse(shows(root, "所有 DAG 文件都能解析")));
     backends.airflow.on(errors, 200, "{\"import_errors\":[],\"total_entries\":0}");
-    refreshMonitor(root);
+    refreshView(root);
     waitUntil("no errors confirmed", () -> shows(root, "所有 DAG 文件都能解析") && shows(root, "一切正常"));
   }
 
@@ -331,29 +332,102 @@ class MainWindowTest {
   }
 
   @Test
+  void humanWaitIsVisibleEvenWithHealthyBackends() {
+    backends.airflow.on(
+        "GET /api/v2/dags/~/dagRuns/~/taskInstances",
+        request ->
+            StubServer.Answer.json(
+                200,
+                request.query().contains("state=awaiting_input")
+                    ? FakeBackends.activeTaskPage(1, "1")
+                        .replace("\"queued\"", "\"awaiting_input\"")
+                    : FakeBackends.activeTaskPage(0, "0")));
+    Parent root = root();
+    go(Destination.MONITOR);
+    waitUntil(
+        "a visible human wait is not all clear",
+        () -> shows(root, "1 个任务等待人工输入") && shows(root, "等待输入") && !shows(root, "一切正常"));
+    snapshot(scene(), "monitor-human-light");
+  }
+
+  @Test
+  void aMappedFailureOpensItsExactLogAndAccessLossClosesIt() {
+    String dag = "datacraft_engine_jobs";
+    String runs = "/api/v2/dags/" + dag + "/dagRuns";
+    String tasks = runs + "/mapped/taskInstances";
+    backends.airflow.on(
+        "GET " + runs,
+        200,
+        """
+        {"dag_runs":[{"dag_id":"datacraft_engine_jobs","dag_run_id":"mapped",
+                      "state":"failed","run_type":"manual","run_after":"2026-12-17T00:00:00Z"}],
+         "total_entries":1}
+        """);
+    backends.airflow.on(
+        "GET " + tasks,
+        request -> {
+          boolean second = request.query().contains("offset=100");
+          return StubServer.Answer.json(
+              200,
+              FakeBackends.mappedPage(dag, "mapped", second ? 100 : 0, second ? 1 : 100, "101"));
+        });
+    backends.airflow.on(
+        "GET " + tasks + "/load/logs/2",
+        request ->
+            request.query().contains("map_index=100")
+                ? StubServer.Answer.json(200, "{\"content\":[\"mapped log\"]}")
+                : StubServer.Answer.json(404, "{}"));
+    Parent root = root();
+    go(Destination.PIPELINES);
+    waitUntil(
+        "the 101st instance determines the mapped card",
+        () ->
+            shows(root, "可见实例  101")
+                && shows(root, "失败 1 / 101")
+                && cardIs(root, "load", "failed"));
+    snapshot(scene(), "pipelines-mapped-light");
+    onFx(() -> card(root, "load").orElseThrow().fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
+    waitUntil(
+        "the mapped log belongs to the right attempt",
+        () -> shows(root, "load[100] 的日志 · 第 2 次尝试") && shows(root, "1 行"));
+    backends.airflow.on("GET " + tasks, 403, "{}");
+    refreshView(root);
+    waitUntil(
+        "access loss clears the task and its drawer",
+        () ->
+            shows(root, "无可用数据")
+                && card(root, "load").isEmpty()
+                && !find(root, Drawer.class).getFirst().isOpen());
+  }
+
+  @Test
   void theNativeMonitorShowsPartialCoverageThenFailureThenRecovery() {
     String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
     backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, "51"));
     Parent root = root();
     go(Destination.MONITOR);
     waitUntil("coverage is visible", () -> shows(root, "50 / 51") && shows(root, "任务覆盖不完整"));
-    onFx(() -> assertFalse(shows(root, "一切正常")));
+    onFx(
+        () -> {
+          assertFalse(shows(root, "一切正常"));
+          assertTrue(showsPrefix(root, "当前账号可见范围 · 检查于 "));
+        });
     snapshot(scene(), "monitor-partial-light");
 
     backends.airflow.on(route, 503, "{}");
-    refreshMonitor(root);
+    refreshView(root);
     waitUntil(
         "the last page remains with a failure warning",
         () -> shows(root, "50 / 51") && showsPrefix(root, "任务状态未更新"));
     onFx(() -> assertFalse(shows(root, "一切正常")));
 
     backends.airflow.on(route, 200, FakeBackends.activeTaskPage(49, "49"));
-    refreshMonitor(root);
+    refreshView(root);
     waitUntil("the complete response recovers", () -> shows(root, "49") && shows(root, "一切正常"));
     onFx(() -> assertFalse(shows(root, "50 / 51")));
   }
 
-  private static void refreshMonitor(Parent root) {
+  private static void refreshView(Parent root) {
     onFx(
         () ->
             find(root, Button.class).stream()
@@ -499,6 +573,12 @@ class MainWindowTest {
         "the profile form is filled",
         () -> find(root, TextField.class).stream().anyMatch(f -> "本机部署".equals(f.getText())));
     settle();
+    waitUntil(
+        "the sidebar and About use this build, not the connected engine's version",
+        () ->
+            shows(root, "v" + BuildInfo.version())
+                && shows(root, "版本 " + BuildInfo.version())
+                && shows(root, "1.4.2"));
     snapshot(scene(), "settings-light");
 
     Scene scene = scene();

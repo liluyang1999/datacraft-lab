@@ -9,79 +9,11 @@ stays in the [desktop loop log](desktop/loop/log.md) and the dated review report
 
 ## [Unreleased]
 
-## [1.0.1] - 2026-12-14
+## [0.1.3] - Unreleased
 
-Development build. No tag or public release.
-
-### Fixed
-
-- Windows installation checks retain Chinese paths when their output goes to a CI log.
-- Hosted image builds can reuse dependencies from the backend checks while rebuilding the CLI.
-- The Windows launcher requests UTF-8 for its own process to support Chinese installation
-  folders on machines using a different system code page. Setup explains unsupported paths
-  before writing the application. The installer gate checks both running-app refusals.
-- Quiet actions keep visible press feedback under the pointer and in high contrast.
-- Window icons keep their transparent edges and now use a pixel format the native JavaFX
-  window accepts. The Windows package check reads both icon handles from the running window.
-- Keyboard focus stays visible on quiet actions and switches. System motion preferences pause
-  live indicators without changing the saved option. Windows high contrast uses solid actions.
-- Job forms show the exact default size in MiB when possible and keep the byte value in help.
-- Long checksums and folder names keep both ends in compact previews. Details and copy
-  actions retain the original values.
-- CLI smoke checks accept Windows paths containing backslashes and now exercise repeated
-  arguments, exact job parameter names and precedence against the packaged JAR.
-- The monitor identifies partial or unknown coverage of pools, active tasks and import errors.
-  Each section preserves its last valid rows during a failed refresh, with stale data marked.
-  A missing total can no longer show a successful empty-state message.
-- An Airflow component reporting healthy with missing or implausible heartbeat data now displays
-  a warning. Its actual status and the connection remain available.
-- Linux packaging retries one confirmed Maven Central HTTP 429 during artifact resolution.
-- The Maven Wrapper gate distinguishes a failed Central transfer from an actual checksum
-  rejection and verifies that a fresh download with the right digest starts Maven.
-- The Windows installer gate checks the logged refusal reason, the newly launched application,
-  and an upgrade from the previous build followed by an attempt to install that older package.
-
-### Added
-
-- Desktop action controls now have short, paint-only press feedback. Reduced motion keeps the
-  immediate state change without animation and leaves keyboard focus and hit areas unchanged.
-
-- The optional [PostgreSQL snapshot service](guides/postgresql.md) separates `core.engine_snapshot`
-  and `meta.schema_history` in the `datacraft` database. V002 preserves V001 rows and includes
-  rollback. Upgrade SQL clients together. Local and production connections use separate settings.
-  The desktop keeps its local SQLite store and requires no database connection.
-- Settings displays separate run and activity counts. Ctrl+R refreshes them without changing
-  connection drafts. Usage covers managed files only. Empty or unreadable caches cannot be cleared.
-  The directory preview reveals the full path on focus or hover.
-
-### Fixed
-
-- Light and dark text palettes keep placeholders and secondary labels legible. Disabled actions
-  retain readable text, and primary buttons retain contrast on hover and press.
-
-- Windows Setup rejects relocation during repair or upgrade, refuses redirected paths, and no
-  longer deletes entire program/runtime directories before copying. Repair can restore a missing
-  launcher without removing untracked files. The executable, shortcuts and Windows taskbar grouping
-  use the same application identity. Existing application data remains outside uninstall scope.
-
-- Airflow's active-task monitor now distinguishes the visible total from the capped first page.
-  The summary warns when it cannot verify full task coverage, rather than treating no visible
-  retries as an all-clear.
-- Clearing the local cache commits both tables together, preserves both on rollback and refreshes
-  open views only after commit. Concurrent requests share one operation. The monitor rejects
-  inconsistent engine totals and active counts above capacity.
-- Engine activity and counters now describe one instant. Desktop alerts follow the same health
-  sample as the badges, warn on partial data and stay paused during minimised profile switches.
-- Monitor cards keep large counts compact. Keyboard-accessible details expose exact figures,
-  active jobs and pool slot breakdowns. Health rows keep their identity across refreshes.
-- Updated the pinned Temurin image inputs and all four checksums. The Compose rehearsal exercises
-  the desktop window and monitor against both services. Packaging checks all six saved pages in
-  both themes. Installer outputs require readable files and a matching digest. Release checks
-  reject ambiguous tags or invalid metadata.
-
-## [1.0.0] - Unreleased
-
-The first release.
+Development candidate aligned with DataChain Ark. No tag or public release. Higher-numbered
+rehearsals were not releases. Windows blocks in-place downgrades; see the
+[migration procedure](versioning.md) before switching an existing installation.
 
 ### Added
 
@@ -107,8 +39,81 @@ The first release.
 - One CI/CD entry, `cicd.yml`, running check, test and build on every push and pull request, and a
   deploy stage only when an operator runs it on `main` with this version (publication not configured
   yet).
+- Desktop action controls now have short, paint-only press feedback. Reduced motion keeps the
+  immediate state change without animation and leaves keyboard focus and hit areas unchanged.
 
-## Development history before 1.0.0
+- The optional [PostgreSQL snapshot service](guides/postgresql.md) separates `core.engine_snapshot`
+  and `meta.schema_history` in the `datacraft` database. V002 preserves V001 rows and includes
+  rollback. Upgrade SQL clients together. Local and production connections use separate settings.
+  The desktop keeps its local SQLite store and requires no database connection.
+- Settings displays separate run and activity counts. Ctrl+R refreshes them without changing
+  connection drafts. Usage covers managed files only. Empty or unreadable caches cannot be cleared.
+  The directory preview reveals the full path on focus or hover.
+
+### Changed
+
+- The design prototype takes the same product version as the desktop from the root POM.
+- The Windows gate checks migration after uninstall, including the retained test profile.
+  Installer handoff now requires a matching lifecycle report as well as its checksum.
+
+### Fixed
+
+- The selected Airflow run now reads a second page when needed. The graph marks partial
+  or stale reads, shows mixed mapped outcomes and opens the representative instance's exact log.
+  Switching runs or losing access clears the previous log.
+- The live monitor includes tasks awaiting human input, separately from retries. It displays
+  the account scope and last check alongside alerts as well as on a healthy page.
+- The selected pipeline, connection indicators and task cards have distinct outlines and
+  keyboard focus. Partial successes are no longer displayed as a successful group.
+- Windows installation checks retain Chinese paths when their output goes to a CI log.
+- Hosted image builds can reuse dependencies from the backend checks while rebuilding the CLI.
+- The Windows launcher requests UTF-8 for its own process to support Chinese installation
+  folders on machines using a different system code page. Setup explains unsupported paths
+  before writing the application. The installer gate checks both running-app refusals.
+- Quiet actions keep visible press feedback under the pointer and in high contrast.
+- Window icons keep their transparent edges and now use a pixel format the native JavaFX
+  window accepts. The Windows package check reads both icon handles from the running window.
+- Keyboard focus stays visible on quiet actions and switches. System motion preferences pause
+  live indicators without changing the saved option. Windows high contrast uses solid actions.
+- Job forms show the exact default size in MiB when possible and keep the byte value in help.
+- Long checksums and folder names keep both ends in compact previews. Details and copy
+  actions retain the original values.
+- CLI smoke checks accept Windows paths containing backslashes and now exercise repeated
+  arguments, exact job parameter names and precedence against the packaged JAR.
+- The monitor identifies partial or unknown coverage of pools, active tasks and import errors.
+  Each section preserves its last valid rows during a failed refresh, with stale data marked.
+  A missing total can no longer show a successful empty-state message.
+- An Airflow component reporting healthy with missing or implausible heartbeat data now displays
+  a warning. Its actual status and the connection remain available.
+- Linux packaging retries one confirmed Maven Central HTTP 429 during artifact resolution.
+- The Maven Wrapper gate distinguishes a failed Central transfer from an actual checksum
+  rejection and verifies that a fresh download with the right digest starts Maven.
+- The Windows installer gate checks the logged refusal reason, the newly launched application,
+  and a real two-package numeric upgrade followed by a rejected downgrade.
+- Light and dark text palettes keep placeholders and secondary labels legible. Disabled actions
+  retain readable text, and primary buttons retain contrast on hover and press.
+
+- Windows Setup rejects relocation during repair or upgrade, refuses redirected paths, and no
+  longer deletes entire program/runtime directories before copying. Repair can restore a missing
+  launcher without removing untracked files. The executable, shortcuts and Windows taskbar grouping
+  use the same application identity. Existing application data remains outside uninstall scope.
+
+- Airflow's active-task monitor now distinguishes the visible total from the capped first page.
+  The summary warns when it cannot verify full task coverage, rather than treating no visible
+  retries as an all-clear.
+- Clearing the local cache commits both tables together, preserves both on rollback and refreshes
+  open views only after commit. Concurrent requests share one operation. The monitor rejects
+  inconsistent engine totals and active counts above capacity.
+- Engine activity and counters now describe one instant. Desktop alerts follow the same health
+  sample as the badges, warn on partial data and stay paused during minimised profile switches.
+- Monitor cards keep large counts compact. Keyboard-accessible details expose exact figures,
+  active jobs and pool slot breakdowns. Health rows keep their identity across refreshes.
+- Updated the pinned Temurin image inputs and all four checksums. The Compose rehearsal exercises
+  the desktop window and monitor against both services. Packaging checks all six saved pages in
+  both themes. Installer outputs require readable files and a matching digest. Release checks
+  reject ambiguous tags or invalid metadata.
+
+## Early development history
 
 The entries below were recorded while the project carried the placeholder version 0.1.0-SNAPSHOT,
 before its first release. They are kept unchanged as the engineering history; names and paths in them

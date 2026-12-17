@@ -54,7 +54,7 @@ def handler(faults):
                     self.reply(200, {"import_errors": []})
                 elif self.path == ("/api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date"
                                    "&state=running&state=queued&state=scheduled&state=deferred"
-                                   "&state=up_for_retry&state=up_for_reschedule&state=restarting"):
+                                   "&state=up_for_retry&state=up_for_reschedule&state=restarting&state=awaiting_input"):
                     self.reply(422 if "bad filter" in faults else 200, {"task_instances": []})
                 else:
                     self.reply(404)

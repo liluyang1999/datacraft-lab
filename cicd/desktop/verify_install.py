@@ -16,8 +16,9 @@ without administrator rights and without touching a real installation.
 7.  The uninstaller removes the folder, the shortcut and the key, and leaves the data folder the app
     used (settings and caches in the profile survive an uninstall).
 8.  A silent install into a chosen folder (/DIR) registers that folder, and 9. uninstalls cleanly.
-10. On clean hosted Windows only, install a separately built predecessor, upgrade in place,
-    reopen the same test profile, refuse the old installer, verify and uninstall.
+10. On clean hosted Windows only, exercise two real packages in numeric order, refuse a
+    downgrade, verify and uninstall. With --retired-root, the higher build is a historical
+    rehearsal: the current package must then reinstall and reopen its retained profile.
 
 Every data folder is a new temporary directory, never the user's ~/.datacraft. A JSON report of the
 steps is written to desktop/target/installer/lifecycle.json (or --report). Standard library only.
@@ -415,7 +416,17 @@ def checked_digest(setup):
     return digest
 
 
-def check_upgrade(layout, setup, version, previous, old, work, home):
+def check_profile(database, token):
+    connection = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
+    try:
+        if (connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+                or connection.execute("SELECT token FROM upgrade_probe").fetchall() != [(token,)]):
+            raise Failed("the original test profile was not preserved")
+    finally:
+        connection.close()
+
+
+def check_upgrade(layout, setup, version, previous, old, work, home, *, reinstall_lower=False):
     directory = layout.default_dir
     install(previous, work, "10-predecessor")
     smoke(layout, check_installed(layout, directory, old), home)
@@ -444,17 +455,24 @@ def check_upgrade(layout, setup, version, previous, old, work, home):
         raise Failed("downgrade changed the installed application")
     smoke(layout, program, home)
     uninstall(layout, directory, "10-uninstall")
-    connection = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
-    try:
-        if (connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]
-                or connection.execute("SELECT token FROM upgrade_probe").fetchall() != [(token,)]):
-            raise Failed("the original test profile was not preserved")
-    finally:
-        connection.close()
-    return {"from": old, "to": version, "older_setup_exit": code, "profile_preserved": True}
+    check_profile(database, token)
+    evidence = {"from": old, "to": version, "older_setup_exit": code, "profile_preserved": True}
+    if reinstall_lower:
+        # Migration is not an in-place downgrade. Reopen the very same profile after removal.
+        install(previous, work, "11-reinstall")
+        smoke(layout, check_installed(layout, directory, old), home)
+        check_profile(database, token)
+        uninstall(layout, directory, "11-uninstall")
+        check_profile(database, token)
+        evidence["reinstalled_version"] = old
+    return evidence
 
 
-def verify(setup, fixture=None, report=None, root=None, previous_root=None):
+def verify(setup, fixture=None, report=None, root=None, previous_root=None, retired_root=None):
+    if previous_root and retired_root:
+        raise Failed("choose a predecessor or a retired build, not both")
+    if (previous_root or retired_root) and fixture is not None:
+        raise Failed("a fixture cannot stand in for two real packages")
     if sys.platform != "win32":
         raise Failed("the installer lifecycle runs on Windows")
     root = Path(root or Path(__file__).resolve().parents[2])
@@ -470,18 +488,21 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
     report.parent.mkdir(parents=True, exist_ok=True)
     evidence = {}
     desktop_link = None
-    previous = None
-    old = ""
-    if previous_root:
-        if fixture:
-            raise Failed("a fixture cannot stand in for a two-package upgrade")
-        previous_root = Path(previous_root).resolve()
-        old = version_source.product_version(previous_root)
-        require_upgrade(os.environ, old, version)
-        previous = previous_root / "dist" / "Setup.exe"
-        evidence.update(sha256=checked_digest(setup), previous_sha256=checked_digest(previous))
-        shutil.copyfile(previous_root / "desktop/target/package/startup.json",
-                        report.parent / "previous-startup.json")
+    other = None
+    other_version = ""
+    if previous_root or retired_root:
+        baseline = Path(retired_root or previous_root).resolve()
+        other_version = version_source.product_version(baseline)
+        lower, higher = (version, other_version) if retired_root else (other_version, version)
+        require_upgrade(os.environ, lower, higher)
+        other = baseline / "dist" / "Setup.exe"
+        role = "retired" if retired_root else "previous"
+        evidence["sha256"] = checked_digest(setup)
+        evidence[f"{role}_sha256"] = checked_digest(other)
+        evidence[f"{role}_commit"] = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD"], cwd=baseline, text=True, timeout=30).strip()
+        shutil.copyfile(baseline / "desktop/target/package/startup.json",
+                        report.parent / f"{role}-startup.json")
         desktop_link = Path(os.environ["PUBLIC"]) / "Desktop" / layout.shortcut.name
         if desktop_link.exists():
             raise Failed("desktop shortcut already exists")
@@ -591,9 +612,17 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None):
         if desktop_link and desktop_link.exists():
             raise Failed("uninstall left the desktop shortcut behind")
         steps.append("9 uninstalled from the chosen folder")
-        if previous:
-            evidence["upgrade"] = check_upgrade(layout, setup, version, previous, old, work, homes / "upgrade")
-            steps.append(f"10 installed {old}, upgraded to {version}, refused {old}, reopened and uninstalled")
+        if other and retired_root:
+            evidence["retired_transition"] = check_upgrade(
+                layout, other, other_version, setup, version, work, homes / "migration", reinstall_lower=True)
+            steps.append(f"10 tested numeric upgrade to rehearsal {other_version}, refused {version}, "
+                         "verified files, reopened and uninstalled")
+            steps.append(f"11 reinstalled {version}, verified the same profile and uninstalled")
+        elif other:
+            evidence["upgrade"] = check_upgrade(layout, setup, version, other, other_version, work,
+                                                homes / "upgrade")
+            steps.append(f"10 upgraded {other_version} to {version}, refused {other_version}, "
+                         "reopened and uninstalled")
     except Failed:
         print("\n".join(f"passed: {step}" for step in steps))
         raise
@@ -628,16 +657,19 @@ def main(argv=None):
     parser.add_argument("--installer", default="dist/Setup.exe")
     parser.add_argument("--fixture", help="the per-user test installer of this identity")
     parser.add_argument("--report", help="where the JSON report goes")
-    parser.add_argument("--previous-root", help="hosted Windows only: separately built previous checkout")
+    baseline = parser.add_mutually_exclusive_group()
+    baseline.add_argument("--previous-root", help="hosted Windows only: separately built lower version")
+    baseline.add_argument("--retired-root", help="hosted Windows only: higher-numbered historical rehearsal")
     arguments = parser.parse_args(argv)
     setup = arguments.installer
     if arguments.fixture and arguments.installer == "dist/Setup.exe":
         setup = (Path(__file__).resolve().parents[2] / "desktop" / "target" / "installer-fixture"
                  / "Setup.exe")
     try:
-        verify(setup, arguments.fixture, arguments.report, previous_root=arguments.previous_root)
+        verify(setup, arguments.fixture, arguments.report, previous_root=arguments.previous_root,
+               retired_root=arguments.retired_root)
     except (Failed, builder.Failed, builder.Missing, sqlite3.Error, version_source.InvalidVersion,
-            OSError, subprocess.TimeoutExpired) as problem:
+            OSError, subprocess.SubprocessError) as problem:
         print(f"::error::{problem}")
         return 1
     return 0

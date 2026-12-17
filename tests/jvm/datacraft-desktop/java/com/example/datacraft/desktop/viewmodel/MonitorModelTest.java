@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.datacraft.desktop.api.StubServer;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.service.BackendStatus.State;
@@ -192,6 +193,25 @@ class MonitorModelTest {
       assertFalse(model.alerts().isEmpty());
       assertFalse(model.tasksProblem().get().isEmpty());
     }
+  }
+
+  @Test
+  void aHumanWaitIsVisibleWithoutDeclaringAPoolOrBackendFailure() {
+    String route = "GET /api/v2/dags/~/dagRuns/~/taskInstances";
+    backends.airflow.on(
+        route,
+        request ->
+            StubServer.Answer.json(
+                200,
+                request.query().contains("state=awaiting_input")
+                    ? FakeBackends.activeTaskPage(1, "1")
+                        .replace("\"queued\"", "\"awaiting_input\"")
+                    : FakeBackends.activeTaskPage(0, "0")));
+    model.apply(context.live().live().join());
+    assertEquals(List.of("human-input"), model.alerts().stream().map(Alerts.Alert::key).toList());
+    assertEquals(Alerts.Level.WARNING, model.alerts().getFirst().level());
+    assertEquals("awaiting_input", model.tasks().getFirst().state());
+    assertEquals(13, model.pools().getFirst().open());
   }
 
   @Test

@@ -90,6 +90,7 @@ class ContractTests(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         (root / "design/ui").mkdir(parents=True)
+        shutil.copyfile(REPOSITORY / "pom.xml", root / "pom.xml")
         source = json.loads((REPOSITORY / design.TOKENS).read_text(encoding="utf-8"))
         if tokens:
             tokens(source)
@@ -127,6 +128,22 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(any("-dc-unknown" in p for p in problems), problems)
         # Every defined token is now unused: base.css names none of them.
         self.assertTrue(any("is used neither" in p for p in problems), problems)
+
+    def test_offline_prototype_version_changes_only_with_the_root_revision(self):
+        root = self.scratch()
+        self.assertEqual(0, design.main(["--root", str(root)]))
+        page = (REPOSITORY / "design/ui/index.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('src="version.js"'), page.index('src="prototype.js"'))
+        script = (REPOSITORY / "design/ui/prototype.js").read_text(encoding="utf-8")
+        self.assertIn("版本 ${PRODUCT_VERSION}", script)
+        self.assertIn("v${PRODUCT_VERSION}", script)
+        pom = root / "pom.xml"
+        text = re.sub(r"<revision>[^<]+</revision>", "<revision>3.8.9</revision>",
+                      pom.read_text(encoding="utf-8"))
+        pom.write_text(text, encoding="utf-8")
+        self.assertEqual(1, design.main(["--root", str(root), "--check"]))
+        self.assertEqual(0, design.main(["--root", str(root)]))
+        self.assertIn('PRODUCT_VERSION = "3.8.9"', (root / design.WEB_VERSION).read_text(encoding="utf-8"))
 
     def test_write_mode_writes_the_outputs_and_check_mode_then_passes(self):
         root = self.scratch()

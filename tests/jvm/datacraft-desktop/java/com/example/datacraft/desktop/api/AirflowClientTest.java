@@ -1,5 +1,6 @@
 package com.example.datacraft.desktop.api;
 
+import static com.example.datacraft.desktop.service.FakeBackends.mappedPage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -176,15 +177,92 @@ class AirflowClientTest {
     server.on(
         "GET /api/v2/dags/d/dagRuns/manual__2026-10-27T10%3A00%3A00%2B00%3A00/taskInstances",
         200,
-        "{\"task_instances\":[{\"task_id\":\"convert\",\"task_display_name\":\"convert\",\"map_index\":-1,"
+        "{\"task_instances\":[{\"dag_id\":\"d\",\"dag_run_id\":\"manual__2026-10-27T10:00:00+00:00\",\"task_id\":\"convert\",\"task_display_name\":\"convert\",\"map_index\":-1,"
             + "\"state\":null,\"try_number\":0,\"max_tries\":1,\"duration\":1.5,\"operator_name\":\"BashOperator\"}]}");
     var tasks =
         client(Clock.fixed(NOW, ZoneOffset.UTC))
             .taskInstances("d", "manual__2026-10-27T10:00:00+00:00")
-            .join();
+            .join()
+            .rows();
     assertEquals(RunTone.NONE, tasks.getFirst().tone());
     assertEquals(Optional.of(Duration.ofMillis(1500)), tasks.getFirst().duration());
     assertEquals("BashOperator", tasks.getFirst().operator());
+  }
+
+  @Test
+  void runCoverageUsesTheActualOffsetAndStopsAfterTwoRequests() {
+    issuesTokens(Duration.ofHours(1));
+    var client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    String path = "GET /api/v2/dags/d/dagRuns/r/taskInstances";
+    for (int total : List.of(0, 99, 100, 101, 200, 201)) {
+      int start = server.requests().size();
+      server.on(
+          path,
+          request -> {
+            int offset = request.query().contains("offset=100") ? 100 : 0;
+            return StubServer.Answer.json(
+                200,
+                mappedPage(
+                    "d", "r", offset, Math.min(100, total - offset), Integer.toString(total)));
+          });
+      var page = client.taskInstances("d", "r").join();
+      assertEquals(Math.min(total, 200), page.rows().size());
+      assertEquals(total, page.totalEntries().orElseThrow());
+      assertEquals(total <= 200, page.complete());
+      var queries =
+          server.requests().stream()
+              .skip(start)
+              .filter(r -> r.method().equals("GET"))
+              .map(r -> r.query())
+              .toList();
+      String base = "limit=100&order_by=id";
+      assertEquals(total <= 100 ? List.of(base) : List.of(base, base + "&offset=100"), queries);
+    }
+    server.on(
+        path,
+        request ->
+            StubServer.Answer.json(
+                200, mappedPage("d", "r", request.query().contains("offset=2") ? 2 : 0, 2, "4")));
+    assertTrue(
+        client.taskInstances("d", "r").join().complete(), "server may enforce a lower limit");
+  }
+
+  @Test
+  void runPagesFailClosedOnInvalidIdentityAndDoNotTreatBoundsAsTotals() {
+    issuesTokens(Duration.ofHours(1));
+    var client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    String path = "GET /api/v2/dags/d/dagRuns/r/taskInstances";
+    String one = mappedPage("d", "r", 0, 1, "1");
+    for (String bad :
+        List.of(
+            mappedPage("wrong", "r", 0, 1, "1"),
+            mappedPage("d", "wrong", 0, 1, "1"),
+            mappedPage("d", "r", 0, 101, "101"),
+            mappedPage("d", "r", 0, 1, "2"),
+            one.replace("\"map_index\":0", "\"map_index\":0.5"),
+            one.replace("\"try_number\":2", "\"try_number\":-1"))) {
+      server.on(path, 200, bad);
+      assertEquals(ApiError.PROTOCOL, failure(() -> client.taskInstances("d", "r").join()).error());
+    }
+    for (String unknown :
+        List.of("null", "0", "1.0", "1,\"total_entries_limit\":1", "-1", "9223372036854775808")) {
+      server.on(path, 200, mappedPage("d", "r", 0, 1, unknown));
+      var page = client.taskInstances("d", "r").join();
+      assertEquals(1, page.rows().size());
+      assertTrue(page.totalEntries().isEmpty());
+      assertFalse(page.complete());
+    }
+    server.on(
+        path,
+        request ->
+            StubServer.Answer.json(
+                200,
+                request.query().contains("offset=")
+                    ? mappedPage("d", "r", 1, 1, "3")
+                    : mappedPage("d", "r", 0, 1, "2")));
+    var unstable = client.taskInstances("d", "r").join();
+    assertEquals(1, unstable.rows().size());
+    assertTrue(unstable.totalEntries().isEmpty());
   }
 
   @Test

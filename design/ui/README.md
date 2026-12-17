@@ -9,6 +9,7 @@
 | --- | --- |
 | 颜色、字号、圆角、间距、动效时长 | [tokens.json](tokens.json) |
 | 桌面主题 `light.css`、`dark.css` 与原型的 [tokens.css](tokens.css) | 由 [build.py](build.py) 从 `tokens.json` 生成，不能手改 |
+| 原型的产品版本与同版引擎示例 | [version.js](version.js) 由 [build.py](build.py) 读取[根 POM](../../pom.xml) 的 `revision` 生成，不手改 |
 | 概念、色彩用法、布局、六个视图、组件、动效与文案 | [SPEC.md](SPEC.md) |
 | 可浏览的界面：六个视图 × 正常 / 需要关注 / 未连接 × 浅色 / 深色 × 宽窗 / 窄窗 | [index.html](index.html)，样式 [prototype.css](prototype.css)，样例与绘制 [prototype.js](prototype.js) |
 | 形状、间距与字体在桌面里的实现 | `desktop/src/main/resources/com/example/datacraft/desktop/theme/base.css`，只引用令牌 |

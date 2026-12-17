@@ -7,7 +7,9 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
+from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
@@ -113,6 +115,47 @@ sys.exit(lifecycle.main([]))
             with self.assertRaises(lifecycle.Failed):
                 lifecycle.require_upgrade(env, version, "2.3.10")
         lifecycle.require_upgrade(env, "2.3.9", "2.3.10")
+
+    def test_migration_is_exclusive_and_never_uses_a_local_fixture(self):
+        with self.assertRaisesRegex(lifecycle.Failed, "not both"):
+            lifecycle.verify("Setup.exe", previous_root="older", retired_root="retired")
+        for mode in ("previous_root", "retired_root"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(lifecycle.Failed, "fixture"):
+                lifecycle.verify("Setup.exe", fixture="demo", **{mode: "baseline"})
+
+    def test_migration_refuses_overlap_and_reopens_the_same_profile_after_removal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            program = folder / "DatacraftLab.exe"
+            program.write_bytes(b"launcher")
+            (folder / "app").mkdir()
+            (folder / "app/DatacraftLab.cfg").write_bytes(b"config")
+            (folder / "app/datacraft-desktop-2.3.9.jar").write_bytes(b"app")
+            database = folder / "datacraft.db"
+            database.touch()
+            events = []
+
+            def step(package, *args, **kwargs):
+                events.append(package)
+                return 1
+
+            layout = SimpleNamespace(default_dir=folder)
+            with (patch.object(lifecycle, "check_installed", return_value=program),
+                  patch.object(lifecycle, "smoke"),
+                  patch.object(lifecycle, "install", side_effect=step),
+                  patch.object(lifecycle, "refused", side_effect=step) as refusal,
+                  patch.object(lifecycle, "uninstall", side_effect=lambda *_: events.append("remove"))):
+                proof = lifecycle.check_upgrade(layout, "retired", "2.3.9", "candidate",
+                                                "0.3.8", folder, folder, reinstall_lower=True)
+                self.assertEqual(["candidate", "retired", "candidate", "remove", "candidate", "remove"],
+                                 events)
+                self.assertIn("不会降级", refusal.call_args.kwargs["reason"])
+                self.assertEqual("0.3.8", proof["reinstalled_version"])
+                self.assertTrue(proof["profile_preserved"])
+            with self.assertRaises(lifecycle.Failed):
+                lifecycle.check_profile(database, "replaced")
+            with self.assertRaises(sqlite3.Error):
+                lifecycle.check_profile(folder / "absent.db", "absent")
 
     def test_a_changed_installer_cannot_be_used_in_the_upgrade(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -242,7 +285,7 @@ class BuilderTests(unittest.TestCase):
             (image / "app").mkdir()
             (image / "DatacraftLab.exe").write_bytes(b"MZ")
             cfg = image / "app" / "DatacraftLab.cfg"
-            for extra in (r"$APPDIR\*", r"$APPDIR\datacraft-desktop-1.0.0.jar"):
+            for extra in (r"$APPDIR\*", r"$APPDIR\datacraft-desktop-2.3.3.jar"):
                 with self.subTest(extra=extra):
                     cfg.write_text(
                         "[Application]\napp.classpath=$APPDIR/datacraft-desktop-2.3.4.jar\n"

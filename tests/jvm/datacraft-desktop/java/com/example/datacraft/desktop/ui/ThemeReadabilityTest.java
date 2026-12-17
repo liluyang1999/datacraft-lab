@@ -111,7 +111,10 @@ class ThemeReadabilityTest {
           input.setPromptText("请输入名称");
           Label caption = new Label("连接状态");
           caption.getStyleClass().add("caption");
-          VBox root = new VBox(8, caption, input, segmented, choice, primary, unavailable, danger);
+          Label scope = new Label("可见实例  101");
+          scope.getStyleClass().add("task-scope");
+          VBox root =
+              new VBox(8, caption, input, segmented, choice, primary, unavailable, danger, scope);
           root.setStyle("-fx-font-family: '%s';".formatted(Fonts.load()));
           Scene scene = new Scene(root, 360, 310);
           for (String file : List.of("base.css", "light.css", "dark.css")) {
@@ -141,6 +144,12 @@ class ThemeReadabilityTest {
                       .findFirst()
                       .orElseThrow();
               readable(prompt.getFill(), input, 5.5, "placeholder");
+              readable(scope.getTextFill(), scope, 4.5, "current coverage");
+              scope.pseudoClassStateChanged(PseudoClass.getPseudoClass("incomplete"), true);
+              root.applyCss();
+              readable(scope.getTextFill(), scope, 4.5, "partial or stale coverage");
+              scope.pseudoClassStateChanged(PseudoClass.getPseudoClass("incomplete"), false);
+              root.applyCss();
               readable(caption.getTextFill(), root, 5.5, "caption");
               readable(toggle.getTextFill(), toggle, 4.5, "selected segment");
               readable(choice.getTextFill(), root, 4.5, "disabled checkbox");

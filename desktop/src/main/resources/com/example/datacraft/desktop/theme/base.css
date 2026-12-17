@@ -122,7 +122,7 @@
 }
 
 .nav-item:selected {
-    -fx-background-color: -dc-side-active;
+    -fx-background-color: linear-gradient(to right, -dc-side-active, -dc-side-hover);
     -fx-text-fill: -dc-side-text-active;
     -fx-border-color: -dc-side-mark;
     -fx-font-weight: 600;
@@ -205,15 +205,26 @@
     -fx-padding: 0 24 0 24;
     -fx-pref-height: 56px;
     -fx-min-height: 56px;
-    -fx-spacing: 20;
+    -fx-spacing: 12;
     -fx-alignment: center-left;
     -fx-border-color: transparent transparent -dc-glass-rim transparent;
     -fx-border-width: 0 0 1 0;
 }
 
+/* Read-only telemetry is recessed into the toolbar, never styled as a command. */
 .backend-status {
     -fx-spacing: 8;
     -fx-alignment: center-left;
+    -fx-padding: 4 12 4 12;
+    -fx-max-height: 32px;
+    -fx-background-color: -dc-surface;
+    -fx-border-color: -dc-line;
+    -fx-border-radius: 999;
+    -fx-background-radius: 999;
+}
+
+.root:high-contrast .backend-status {
+    -fx-border-color: -dc-text-secondary;
 }
 
 .backend-status .latency {
@@ -833,7 +844,12 @@
 }
 
 .lane.selected {
-    -fx-background-color: -dc-surface-selected;
+    -fx-background-color: -dc-accent, -dc-surface-selected;
+    -fx-background-insets: 0, 0 0 0 4;
+}
+
+.lane.selected .name {
+    -fx-font-weight: 600;
 }
 
 .lane.paused .name {
@@ -915,6 +931,29 @@
 
 /* ---------- the pipeline graph ---------- */
 
+.task-scope {
+    -fx-font-size: 12px;
+    -fx-font-weight: 600;
+    -fx-padding: 4 10 4 10;
+    -fx-background-color: -dc-chip;
+    -fx-background-radius: 999;
+    -fx-text-fill: -dc-text-secondary;
+    -fx-alignment: center;
+}
+
+.task-scope:incomplete {
+    -fx-background-color: -dc-warning-wash;
+    -fx-text-fill: -dc-warning-text;
+}
+
+.graph-scroll {
+    -fx-background-color: linear-gradient(to bottom right, -dc-tile-tint, -dc-surface);
+    -fx-background-radius: 12;
+    -fx-border-color: -dc-line;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+}
+
 .task-card {
     -fx-background-color: -dc-surface;
     -fx-background-radius: 10;
@@ -960,8 +999,16 @@
     -fx-fill: -dc-line-strong;
 }
 
-.task-graph {
-    -fx-padding: 4;
+/* Keep focus outside the status outline; the graph reserves room at all four edges. */
+.task-graph .task-card:focus-visible {
+    -fx-border-insets: -2;
+    -fx-border-style: solid;
+    -fx-border-color: -dc-focus;
+    -fx-border-width: 2;
+}
+
+.task-card.failed .caption {
+    -fx-text-fill: -dc-failed-text;
 }
 
 /* ---------- jobs: kind glyphs, the run button, results ---------- */

@@ -14,6 +14,7 @@ import com.example.datacraft.desktop.ui.component.Rows;
 import com.example.datacraft.desktop.ui.component.RunBars;
 import com.example.datacraft.desktop.ui.component.StatusRing;
 import com.example.datacraft.desktop.ui.component.TaskGraph;
+import com.example.datacraft.desktop.ui.component.TaskGraph.Coverage;
 import com.example.datacraft.desktop.ui.component.Tones;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.shell.Drawer;
@@ -66,6 +67,7 @@ public final class PipelinesView implements View {
   private final Dialogs dialogs;
   private final StackPane root = new StackPane();
   private final TaskGraph graph;
+  private Node logBody;
   private final VBox lanes = new VBox(4);
 
   public PipelinesView(
@@ -136,8 +138,14 @@ public final class PipelinesView implements View {
     VBox runs = new VBox(10, OverviewView.heading(Glyph.ACTIVITY, "运行"), runBars, runFacts, noRuns);
 
     graph = new TaskGraph(this::openLog);
-    Runnable showGraph = () -> graph.set(model.structure(), model.tasks());
-    model.tasks().addListener((ListChangeListener<TaskInstance>) change -> showGraph.run());
+    Label scope = Controls.compactLabel("", "task-scope");
+    scope.setMaxWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+    Runnable showGraph = () -> showGraph(scope);
+    // Equal-valued new pages still carry fresh instance identities for log actions.
+    model.taskPage().addListener(ignored -> showGraph.run());
+    model.taskProblem().addListener((property, before, now) -> showGraph.run());
+    model.selectedRun().addListener((property, before, now) -> showGraph.run());
+    showGraph.run();
     model
         .structure()
         .addListener(
@@ -146,12 +154,19 @@ public final class PipelinesView implements View {
     ScrollPane graphScroll = new ScrollPane(graph);
     graphScroll.getStyleClass().add("graph-scroll");
     graphScroll.setFitToHeight(false);
-    graphScroll.setPrefViewportHeight(200);
+    graphScroll
+        .prefViewportHeightProperty()
+        .bind(Bindings.min(200, Bindings.max(80, graph.prefHeightProperty().add(20))));
     VBox tasks =
         new VBox(
             10,
             Controls.row(
-                8, OverviewView.heading(Glyph.PIPELINES, "任务"), Controls.info("点按任务查看它的日志。")),
+                8,
+                OverviewView.heading(Glyph.PIPELINES, "任务"),
+                Controls.info("按当前账号可见的实例统计。卡片优先展示失败或进行中的实例，点按或按回车查看该次日志。"),
+                Controls.grow(),
+                scope),
+            notice("任务实例读取失败", model.taskProblem()),
             graphScroll);
 
     VBox detail = new VBox(20, header, detailProblem, runs, tasks);
@@ -167,6 +182,40 @@ public final class PipelinesView implements View {
     empty.visibleProperty().bind(model.connected().not());
     scroll.visibleProperty().bind(model.connected());
     root.getChildren().addAll(scroll, empty);
+  }
+
+  private void showGraph(Label scope) {
+    var page = model.taskPage().get();
+    boolean failed = !model.taskProblem().get().isBlank();
+    Coverage coverage;
+    String summary;
+    if (page == null) {
+      // Retiring a run also retires the visible log title; never close a newer trigger form.
+      if (drawer.isShowing(logBody)) {
+        drawer.close();
+      }
+      if (model.selectedRun().get() == null) {
+        coverage = Coverage.NO_RUN;
+        summary = "仅显示结构";
+      } else {
+        coverage = failed ? Coverage.UNAVAILABLE : Coverage.LOADING;
+        summary = failed ? "无可用数据" : "正在读取实例";
+      }
+    } else {
+      coverage = failed ? Coverage.STALE : page.complete() ? Coverage.CURRENT : Coverage.PARTIAL;
+      String count = Integer.toString(page.rows().size());
+      if (!page.complete()) {
+        count +=
+            page.totalEntries().isPresent() ? " / " + page.totalEntries().getAsLong() : " · 总数未知";
+      }
+      summary = (failed ? "上次读取" : page.complete() ? "可见实例" : "仅显示部分实例") + "  " + count;
+    }
+    scope.setText(summary);
+    scope.setAccessibleText(summary);
+    scope.pseudoClassStateChanged(
+        javafx.css.PseudoClass.getPseudoClass("incomplete"),
+        failed || coverage == Coverage.PARTIAL);
+    graph.set(model.structure(), model.tasks(), coverage);
   }
 
   private Button notice(String title, ObservableStringValue detail) {
@@ -192,7 +241,12 @@ public final class PipelinesView implements View {
             Glyph.CLOCK,
             Formats.when(
                 run.startDate().orElse(run.runAfter()), clock.instant(), ZoneId.systemDefault()));
-    Label took = Controls.chip(Glyph.TIMER, run.duration().map(Formats::duration).orElse("进行中"));
+    Label took =
+        Controls.chip(
+            Glyph.TIMER,
+            run.duration()
+                .map(Formats::duration)
+                .orElse(run.tone().active() ? Labels.state(run.state()) : "耗时未知"));
     Tooltip.install(state, new Tooltip(run.runId()));
     return new Node[] {state, type, start, took};
   }
@@ -438,7 +492,9 @@ public final class PipelinesView implements View {
 
   private void openLog(TaskInstance task) {
     drawer.release();
-    model.openLog(task);
+    if (!model.openLog(task)) {
+      return;
+    }
     LogPager lines = new LogPager(model.logLines());
     Label status = Controls.label("", "caption");
     status
@@ -457,11 +513,16 @@ public final class PipelinesView implements View {
     VBox body = new VBox(12, problem, lines, Controls.row(12, status, Controls.grow(), more));
     VBox.setVgrow(lines, Priority.ALWAYS);
     body.setAlignment(Pos.TOP_LEFT);
-    int attempt = Math.max(1, task.tryNumber());
+    int attempt = task.tryNumber();
+    logBody = body;
     drawer.open(
-        task.taskId() + " 的日志" + (attempt > 1 ? " · 第 " + attempt + " 次尝试" : ""),
+        task.taskId()
+            + (task.mapIndex() >= 0 ? "[" + task.mapIndex() + "]" : "")
+            + " 的日志"
+            + (attempt > 1 ? " · 第 " + attempt + " 次尝试" : ""),
         body,
         () -> {
+          logBody = null;
           lines.close();
           model.closeLog();
         });

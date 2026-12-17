@@ -13,7 +13,7 @@ first one's outputs. The version is the single version source (cicd/release/vers
 here writes it again. Standard library only; Windows x64 only.
 
 `outputs` is CI's last step of the installer job: it reads the version source and
-dist/Setup.exe.sha256 and writes version, artifact (ARTIFACT_PREFIX-DatacraftLab-<version>-windows-x64
+dist/Setup.exe.sha256, checks the lifecycle proof and writes version, artifact (ARTIFACT_PREFIX-DatacraftLab-<version>-windows-x64
 -run<number>-attempt<attempt>) and sha256 to GITHUB_OUTPUT, plus a line to the job summary.
 
 Usage: python -B cicd/desktop/release.py {build [--startup-budget-ms N] | outputs}
@@ -23,6 +23,7 @@ status.
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -108,6 +109,18 @@ def outputs(environment, root=ROOT):
         return 1
     if digest != match.group(1):
         print("::error::dist/Setup.exe differs from its recorded SHA-256")
+        return 1
+    # A stale installer and its matching sidecar are not proof of this candidate.
+    report = root / "desktop/target/installer/lifecycle.json"
+    try:
+        proof = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("::error::cannot read the installer lifecycle report")
+        return 1
+    if (not isinstance(proof, dict) or proof.get("installer") != installer.name
+            or proof.get("fixture", "") is not None or proof.get("version") != version
+            or proof.get("sha256") != digest):
+        print("::error::the installer lifecycle report does not match the product, version and digest")
         return 1
     artifact = (f"{environment.get('ARTIFACT_PREFIX', 'build')}-DatacraftLab-{version}-windows-x64"
                 f"-run{environment.get('GITHUB_RUN_NUMBER', '0')}"

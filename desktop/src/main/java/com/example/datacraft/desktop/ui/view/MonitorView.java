@@ -57,7 +57,7 @@ public final class MonitorView implements View {
   /** The sections' titles, also their accessible names. */
   static final String ATTENTION = "需要关注";
 
-  static final String TASKS = "运行中的任务";
+  static final String TASKS = "运行与等待";
   static final String POOLS = "资源池";
   static final String IMPORT_ERRORS = "DAG 导入错误";
 
@@ -112,7 +112,7 @@ public final class MonitorView implements View {
     Rows.bind(rows, model.alerts(), this::alertRow, this::updateAlert);
     Label calm = Controls.label("一切正常", "calm-title");
     Label checked = Controls.label("", "caption");
-    HBox allClear = Controls.row(10, mark(Glyph.CHECK, "success"), new VBox(0, calm, checked));
+    HBox allClear = Controls.row(10, mark(Glyph.CHECK, "success"), calm);
     allClear.getStyleClass().add("all-clear");
     var healthy =
         Bindings.createBooleanBinding(
@@ -136,14 +136,15 @@ public final class MonitorView implements View {
                 () ->
                     model.updatedAt().get() == null
                         ? ""
-                        : "检查于 " + Formats.clock(model.updatedAt().get(), ZoneId.systemDefault()),
+                        : "当前账号可见范围 · 检查于 "
+                            + Formats.clock(model.updatedAt().get(), ZoneId.systemDefault()),
                 model.updatedAt()));
     Label count = Controls.label("", "count-badge");
     count.textProperty().bind(model.alertCount().asString());
     count.visibleProperty().bind(model.alertCount().greaterThan(0));
     count.managedProperty().bind(count.visibleProperty());
     HBox heading = OverviewView.heading(Glyph.BELL, ATTENTION);
-    heading.getChildren().add(count);
+    heading.getChildren().addAll(count, Controls.grow(), checked);
     VBox section = new VBox(10, heading, pending, allClear, rows);
     section.setAccessibleText(ATTENTION);
     return section;
@@ -489,7 +490,7 @@ public final class MonitorView implements View {
             problem(model.taskCoverage(), "任务覆盖不完整"),
             rows,
             idle(
-                "没有正在运行或等待的任务",
+                "当前账号下没有可见的运行或等待任务",
                 Bindings.isEmpty(model.tasks())
                     .and(model.tasksProblem().isEmpty())
                     .and(model.taskCoverage().isEmpty())));

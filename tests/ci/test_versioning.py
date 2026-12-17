@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -59,7 +60,7 @@ class VersionSourceTests(unittest.TestCase):
         self.assertEqual("${revision}", root.findtext(f"{NAMESPACE}version"))
 
     def test_malformed_versions_are_refused(self):
-        for value in ("2.4", "2.4.1-SNAPSHOT", "02.4.1", "2.4.1.0", "65536.0.0", " 2.4.1", "v2.4.1"):
+        for value in ("2.4", "2.4.1-SNAPSHOT", "02.4.1", "2.4.1.0", "2.4.1２", "65536.0.0", " 2.4.1", "v2.4.1"):
             with self.subTest(value=value), self.assertRaises(version.InvalidVersion):
                 version.check(value)
         self.assertEqual("65535.0.9", version.check("65535.0.9"))
@@ -170,6 +171,10 @@ class InstallerOutputsTests(unittest.TestCase):
         self.installer = self.root / "dist/Setup.exe"
         self.checksum = self.root / "dist/Setup.exe.sha256"
         self.digest = hashlib.sha256(b"installer").hexdigest()
+        self.report = self.root / "desktop/target/installer/lifecycle.json"
+        self.report.parent.mkdir(parents=True)
+        self.proof = {"installer": "Setup.exe", "version": version.product_version(self.root),
+                      "fixture": None, "sha256": self.digest}
         self.output, self.summary = self.root / "out.txt", self.root / "summary.md"
         self.environment = {"ARTIFACT_PREFIX": "release", "GITHUB_RUN_NUMBER": "12",
                             "GITHUB_RUN_ATTEMPT": "2", "GITHUB_OUTPUT": str(self.output),
@@ -210,7 +215,20 @@ class InstallerOutputsTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(self.summary.exists())
 
+    def test_a_matching_sidecar_cannot_relabel_an_unverified_or_stale_installer(self):
+        self.installer.write_bytes(b"installer")
+        self.checksum.write_text(f"{self.digest}  Setup.exe\n", encoding="utf-8")
+        for change in (None, {"version": "9.8.7"}, {"sha256": "a" * 64},
+                       {"fixture": "test"}, {"installer": "other.exe"}):
+            with self.subTest(change=change), contextlib.redirect_stdout(io.StringIO()):
+                if change:
+                    self.report.write_text(json.dumps({**self.proof, **change}), encoding="utf-8")
+                self.assertEqual(1, release.outputs(self.environment, self.root))
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.summary.exists())
+
     def test_the_outputs_name_the_version_the_run_and_the_checksum(self):
+        self.report.write_text(json.dumps(self.proof), encoding="utf-8")
         self.installer.write_bytes(b"installer")
         self.checksum.write_text(f"{self.digest}  Setup.exe\n", encoding="utf-8")
         self.assertEqual(0, release.outputs(self.environment, self.root))

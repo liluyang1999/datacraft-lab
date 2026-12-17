@@ -5,21 +5,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.api.AirflowModels.Task;
+import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.TaskGraph;
+import com.example.datacraft.desktop.ui.component.TaskGraph.Coverage;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.shell.Drawer;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -57,13 +62,73 @@ class CompactContentTest {
   }
 
   @Test
+  void graphKeepsEvidenceAndKeyboardActionsScopedToTheLatestMappedInstance() {
+    FxTesting.onFx(
+        () -> {
+          AtomicReference<TaskInstance> opened = new AtomicReference<>();
+          TaskGraph graph = new TaskGraph(opened::set);
+          var shape = List.of(new Task("load", "旧名称", List.of(), "operator"));
+          var ok = mapped(0, "success", 1);
+          var failed = mapped(100, "failed", 2);
+          graph.set(shape, List.of(ok), Coverage.PARTIAL);
+          var card = graph.lookup(".task-card");
+          assertTrue(
+              card.getStyleClass().contains("none"), "a partial success is not a group success");
+          assertTrue(card.getAccessibleText().contains("已读"));
+          assertTrue(card.isFocusTraversable());
+          var renamed = List.of(new Task("load", "新名称", List.of(), "operator"));
+          graph.set(renamed, List.of(ok, failed), Coverage.CURRENT);
+          assertTrue(card.getAccessibleText().contains("新名称"));
+          assertTrue(card.getAccessibleText().contains("失败 1 / 2"));
+          assertTrue(card.getAccessibleText().contains("映射 100"));
+          assertTrue(card.getAccessibleText().contains("第 2 次"));
+          assertTrue(card.getStyleClass().contains("failed"));
+          card.fireEvent(
+              new KeyEvent(
+                  KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+          assertEquals(failed, opened.get());
+          graph.set(renamed, List.of(ok), Coverage.STALE);
+          assertTrue(card.getStyleClass().contains("none"));
+          assertTrue(card.getAccessibleText().contains("上次"));
+          graph.set(renamed, List.of(ok, mapped(1, null, 0)), Coverage.CURRENT);
+          assertFalse(card.getStyleClass().contains("success"));
+          graph.set(renamed, List.of(), Coverage.PARTIAL);
+          assertTrue(card.getAccessibleText().contains("未覆盖"));
+          assertFalse(card.isFocusTraversable());
+          opened.set(null);
+          card.fireEvent(
+              new KeyEvent(
+                  KeyEvent.KEY_PRESSED, "", "", KeyCode.SPACE, false, false, false, false));
+          assertEquals(null, opened.get());
+        });
+    FxTesting.assertHealthy();
+  }
+
+  private static TaskInstance mapped(int index, String state, int attempt) {
+    return new TaskInstance(
+        "load",
+        "Load",
+        index,
+        Optional.ofNullable(state),
+        attempt,
+        2,
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty(),
+        "operator");
+  }
+
+  @Test
   void graphAndDrawerNamesCannotDisplaceTheirControls() {
     try (AppContext context = AppContext.open(new AppPaths(home))) {
       FxTesting.onFx(
           () -> {
             String name = "很长的任务名称".repeat(100);
             TaskGraph graph = new TaskGraph(task -> {});
-            graph.set(List.of(new Task("id", name, List.of(), "operator")), List.of());
+            graph.set(
+                List.of(new Task("id", name, List.of(), "operator")),
+                List.of(),
+                TaskGraph.Coverage.NO_RUN);
             Drawer drawer = new Drawer();
             drawer.open(name, graph, () -> {});
             StackPane root = new StackPane(drawer);

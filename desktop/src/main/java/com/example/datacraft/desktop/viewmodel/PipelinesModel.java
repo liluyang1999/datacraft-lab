@@ -3,8 +3,10 @@ package com.example.datacraft.desktop.viewmodel;
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
 import com.example.datacraft.desktop.api.AirflowModels.DagRun;
 import com.example.datacraft.desktop.api.AirflowModels.LogChunk;
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.AirflowModels.Task;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
+import com.example.datacraft.desktop.api.ApiException;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.service.JobCatalog;
 import com.example.datacraft.desktop.service.PipelineService;
@@ -27,6 +29,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -57,7 +61,7 @@ public final class PipelinesModel implements Visibility {
   record DagRuns(String dagId, List<DagRun> runs) {}
 
   /** The tasks fetched for one run: an answer for a run no longer selected is not shown. */
-  record RunTasks(String runId, List<TaskInstance> tasks) {}
+  record RunTasks(String dagId, String runId, MonitorPage<TaskInstance> page) {}
 
   /** A task log being read: which try, and the lines so far. */
   public record LogTarget(String dagId, String runId, String taskId, int mapIndex, int tryNumber) {}
@@ -79,7 +83,9 @@ public final class PipelinesModel implements Visibility {
 
   private final ObservableList<DagRow> dags = FXCollections.observableArrayList();
   private final ObservableList<DagRun> runs = FXCollections.observableArrayList();
-  private final ObservableList<TaskInstance> tasks = FXCollections.observableArrayList();
+  private final ReadOnlyObjectWrapper<MonitorPage<TaskInstance>> taskPage =
+      new ReadOnlyObjectWrapper<>();
+  private final StringProperty taskProblem = new SimpleStringProperty("");
   // The selected DAG's tasks and their order, for the graph; read once per DAG and connection.
   private final ObservableList<Task> structure = FXCollections.observableArrayList();
   private final Map<String, List<Task>> structures = new java.util.HashMap<>();
@@ -141,13 +147,13 @@ public final class PipelinesModel implements Visibility {
               String dagId = polledDag;
               String runId = polledRun;
               return dagId == null || runId == null
-                  ? CompletableFuture.completedFuture(new RunTasks(null, List.of()))
+                  ? CompletableFuture.completedFuture(new RunTasks(null, null, null))
                   : service
                       .taskInstances(dagId, runId)
-                      .thenApply(list -> new RunTasks(runId, list));
+                      .thenApply(page -> new RunTasks(dagId, runId, page));
             },
             this::applyTasks,
-            failure -> detailProblem.set(PipelineService.describe(failure)),
+            this::taskFailed,
             () -> preferences.refresh().scale(ACTIVE),
             ui);
     connected.set(session.current().isPresent());
@@ -158,7 +164,6 @@ public final class PipelinesModel implements Visibility {
                   connectionGeneration++;
                   pausesInFlight = 0;
                   connected.set(connection.isPresent());
-                  closeLog();
                   dagProblem.set("");
                   dags.clear();
                   structures.clear();
@@ -204,17 +209,41 @@ public final class PipelinesModel implements Visibility {
   }
 
   void applyTasks(RunTasks answer) {
-    // The answer may have waited for the UI while the user selected another run.
-    if (!java.util.Objects.equals(answer.runId(), selectedRun.get())) {
+    // Scheduled runs of two DAGs can share a run id. Deliver coverage and rows together.
+    if (answer.page() == null
+        || !answer.dagId().equals(selectedDag.get())
+        || !answer.runId().equals(selectedRun.get())) {
       return;
     }
-    List<TaskInstance> fresh = answer.tasks();
-    Lists.reconcile(tasks, fresh, task -> task.taskId() + "#" + task.mapIndex());
-    boolean finished = selected().map(run -> !run.tone().active()).orElse(true);
-    boolean tasksSettled = fresh.stream().noneMatch(task -> task.tone().active());
-    if (finished && tasksSettled) {
+    taskPage.set(answer.page());
+    taskProblem.set("");
+    boolean finished = selected().map(run -> !run.tone().active()).orElse(false);
+    if (finished && tasks().stream().noneMatch(task -> task.tone().active())) {
       taskPoller.stop();
     }
+  }
+
+  private void taskFailed(Throwable failure) {
+    // A run-list refresh is not evidence that the task instances recovered. A transient outage
+    // may preserve the last read in this scope, but a loss of access must not.
+    if (ApiException.of(failure)
+        .map(
+            api ->
+                switch (api.error()) {
+                  case UNAUTHORIZED, FORBIDDEN, NOT_FOUND -> true;
+                  default -> false;
+                })
+        .orElse(false)) {
+      taskPage.set(null);
+      closeLog();
+    }
+    taskProblem.set(PipelineService.describe(failure));
+  }
+
+  private void resetTasks() {
+    closeLog();
+    taskPage.set(null);
+    taskProblem.set("");
   }
 
   public Optional<DagRun> selected() {
@@ -233,7 +262,7 @@ public final class PipelinesModel implements Visibility {
     runs.clear();
     runsLoaded.set(false);
     runsActive = false;
-    tasks.clear();
+    resetTasks();
     detailProblem.set("");
     structure.setAll(dagId == null ? List.of() : structures.getOrDefault(dagId, List.of()));
     if (dagId != null && !structures.containsKey(dagId) && !structuresLoading.containsKey(dagId)) {
@@ -276,7 +305,7 @@ public final class PipelinesModel implements Visibility {
     }
     selectedRun.set(runId);
     polledRun = runId;
-    tasks.clear();
+    resetTasks();
     if (visible && runId != null) {
       taskPoller.restart();
     } else {
@@ -435,20 +464,24 @@ public final class PipelinesModel implements Visibility {
     }
   }
 
-  /** Starts reading a task's log from the beginning. */
-  public void openLog(TaskInstance task) {
+  /** Opens only a try from the current page. Distinct runs may have identical task values. */
+  public boolean openLog(TaskInstance task) {
     String dagId = selectedDag.get();
     String runId = selectedRun.get();
-    if (dagId == null || runId == null) {
-      return;
+    if (dagId == null
+        || runId == null
+        || task == null
+        || task.tryNumber() < 1
+        || tasks().stream().noneMatch(row -> row == task)) {
+      return false;
     }
-    logTarget =
-        new LogTarget(dagId, runId, task.taskId(), task.mapIndex(), Math.max(1, task.tryNumber()));
+    logTarget = new LogTarget(dagId, runId, task.taskId(), task.mapIndex(), task.tryNumber());
     logLines.clear();
     logChars = 0;
     logNext.set("");
     logProblem.set("");
     loadLog();
+    return true;
   }
 
   /** Reads the next part of the open log. */
@@ -557,8 +590,17 @@ public final class PipelinesModel implements Visibility {
     return runs;
   }
 
-  public ObservableList<TaskInstance> tasks() {
-    return tasks;
+  /** Null until a successful read in the selected DAG and run. */
+  public ReadOnlyObjectProperty<MonitorPage<TaskInstance>> taskPage() {
+    return taskPage.getReadOnlyProperty();
+  }
+
+  public List<TaskInstance> tasks() {
+    return taskPage.get() == null ? List.of() : taskPage.get().rows();
+  }
+
+  public ReadOnlyStringProperty taskProblem() {
+    return taskProblem;
   }
 
   /** The selected DAG's tasks with their downstream tasks; empty until Airflow answered. */

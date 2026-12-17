@@ -85,7 +85,7 @@ function bars(runs, big = false, total = big ? 25 : 10) {
 }
 
 function sidebar() {
-  const alerts = state.sample === "attention" ? 3 : state.sample === "offline" ? 0 : 0;
+  const alerts = state.sample === "attention" ? 4 : 0;
   const items = VIEWS.filter(([id]) => id !== "settings").map(([id, title]) =>
     `<button class="${state.view === id ? "selected" : ""}" data-view="${id}" aria-label="${title}${id === "monitor" && alerts ? `，${alerts} 项需要关注` : ""}">${icon(id)}<span>${title}</span>${
       id === "monitor" && alerts ? `<b class="badge">${alerts}</b>` : ""}</button>`).join("");
@@ -95,7 +95,7 @@ function sidebar() {
         ${["ok", "ok", "run", "ok", "light"].map((tone, index) =>
           `<rect class="${tone}" x="${5.76 + index * 4.5}" y="9.6" width="2.5" height="12.8" rx="0.8"/>`).join("")}
       </svg>
-      <div class="text"><div class="name">数艺工坊</div><div class="version latin">v1.0.1</div></div>
+      <div class="text"><div class="name">数艺工坊</div><div class="version latin">v${PRODUCT_VERSION}</div></div>
     </div>
     <nav class="nav">${items}</nav>
     <div class="grow"></div>
@@ -188,9 +188,9 @@ function pipelines() {
     <div class="section">${heading("pipelines", "datacraft_engine_jobs", `<span style="flex:1"></span><span class="primary">▷ 触发运行</span>`)}
       ${heading("activity", "运行")}${bars("ssssssssfsss", true)}
       <div style="display:flex;gap:8px">${["成功", "定时", "01:39:00", "48 s"].map((text) => `<span class="chip">${text}</span>`).join("")}</div>
-      ${heading("pipelines", "任务")}
+      ${heading("pipelines", "任务", '<span class="chip task-scope">可见实例  3</span>')}
       <div class="graph">${["noop", "echo", "spark_version"].map((task) =>
-        `<div class="card">${dot("success")}<div><div class="latin">${task}</div><div class="caption latin">18 s</div></div></div>`).join("")}</div>
+        `<div class="card">${dot("success")}<div><div class="latin">${task}</div><div class="caption">成功 · 18 s</div></div></div>`).join("")}</div>
     </div>`;
 }
 
@@ -225,13 +225,19 @@ function monitor() {
   const alerts = attention ? [
     ["failed", "cross", "1 个 DAG 文件无法解析", "/opt/airflow/dags/broken_dag.py", "详情"],
     ["warning", "warning", "资源池 default_pool 已满", "共 16 个槽位，运行 16，排队 4，空闲 0。", "详情"],
+    ["warning", "warning", "1 个任务等待人工输入", "datacraft_review · approve[2] · manual__2026-12-17", "详情"],
     ["warning", "warning", "引擎拒绝了 2 次运行", "同时运行数已达上限 4，新的运行请求被拒绝。", "详情"],
   ] : [];
+  const tasks = [
+    ["running", "datacraft_spark_etl", "csv_to_parquet", "运行中", "1 min 36 s"],
+    ["waiting", "datacraft_engine_jobs", "spark_version", "排队", "12 秒前"],
+  ];
+  if (attention) tasks.push(["waiting", "datacraft_review", "approve[2]", "等待人工输入", ""]);
   const alertRows = alerts.length
     ? `<div class="alerts">${alerts.map(([level, glyph, title, detail, action]) => `<div class="alert ${level}">
         <span class="mark">${icon(glyph)}</span><div class="text"><div class="title">${title}</div><div class="caption">${detail}</div></div>
         <button class="quiet-button" aria-label="${title}" data-detail="${detail}">${action}</button></div>`).join("")}</div>`
-    : `<div class="all-clear"><span class="mark-disc">${icon("check")}</span><div><div class="title">一切正常</div><div class="caption">检查于 02:46:43</div></div></div>`;
+    : `<div class="all-clear"><span class="mark-disc">${icon("check")}</span><div class="title">一切正常</div></div>`;
   const cells = (filled, total) => `<div class="meter">${Array.from({ length: total }, (_, index) => `<i class="${index < filled ? "running" : ""}"></i>`).join("")}</div>`;
   const component = (name, beat) => `<div class="component">${dot("success")}<span>${name}</span><span class="grow"></span><span class="caption">${beat}</span></div>`;
   const latency = (glyph, name, samples, latest, spread, share, tone) => `<div class="latency-row">${icon(glyph)}<span>${name}</span>
@@ -242,9 +248,11 @@ function monitor() {
     <span class="caption" style="width:168px;text-align:right">运行 ${running}  排队 ${queued}  ${Math.max(0, slots - running - queued)} / ${slots} 空闲</span>
     ${details("资源池详情", `${name}\n容量  ${slots}\n运行  ${running}\n排队  ${queued}\n空闲  ${Math.max(0, slots - running - queued)}`)}</div>`;
   return `
-    <div class="section">${heading("bell", "需要关注", alerts.length ? `<span class="count">${alerts.length}</span>` : "")}${alertRows}</div>
+    <div class="section">${heading("bell", "需要关注",
+      (alerts.length ? `<span class="count">${alerts.length}</span>` : "") +
+      '<span class="caption checked">当前账号可见范围 · 检查于 02:46:43</span>')}${alertRows}</div>
     <div class="tiles two">
-      <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v1.0.1</span>
+      <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v${PRODUCT_VERSION}</span>
         ${details("引擎运行详情", `同时运行  ${attention ? 4 : 1} / 4\n开始  ${attention ? 45 : 42}\n成功  38\n失败  3\n拒绝  ${attention ? 2 : 0}`)}</div>
         <div><span class="figure latin">${attention ? "4 / 4" : "1 / 4"}</span> <span class="caption">同时运行</span></div>
         ${cells(attention ? 4 : 1, 4)}
@@ -257,9 +265,8 @@ function monitor() {
     <div class="section">${heading("pulse", "延迟与可用性")}
       ${latency("engine", "引擎 API", engineSamples, "6 ms", "中位 6 ms，最慢 17 ms", attention ? "94.8%" : "100.0%", attention ? "text-warning" : "text-success")}
       ${latency("airflow", "Airflow", airflowSamples, "7 ms", "中位 7 ms，最慢 21 ms", "100.0%", "text-success")}</div>
-    <div class="section">${heading("play", "运行中的任务", `<span class="count quiet">2</span>`)}
-      ${[["running", "datacraft_spark_etl", "csv_to_parquet", "运行中", "1 min 36 s"], ["waiting", "datacraft_engine_jobs", "spark_version", "排队", "12 秒前"]]
-        .map(([tone, dag, task, label, time]) => `<div class="row clickable">${dot(tone)}<span class="grow"><span class="latin">${dag}</span> <span class="secondary">›</span> <span class="latin secondary">${task}</span></span>
+    <div class="section">${heading("play", "运行与等待", `<span class="count quiet">${tasks.length}</span>`)}
+      ${tasks.map(([tone, dag, task, label, time]) => `<div class="row clickable">${dot(tone)}<span class="grow"><span class="latin">${dag}</span> <span class="secondary">›</span> <span class="latin secondary">${task}</span></span>
         <span class="chip">${label}</span><span class="caption latin" style="width:72px;text-align:right">${time}</span></div>`).join("")}</div>
     <div class="section">${heading("all", "资源池")}${attention ? pool("default_pool", 16, 4, 16) : pool("default_pool", 2, 1, 16)}</div>
     <div class="section">${heading("log", "DAG 导入错误", attention ? `<span class="count">1</span>` : "")}
@@ -304,8 +311,8 @@ function settings() {
         <rect width="48" height="48" rx="10.5" fill="url(#plate)"/>
         ${["#4CC2B2", "#4CC2B2", "#5DB2E6", "#4CC2B2", "#E6EEF5"].map((colour, index) =>
           `<rect x="${8.64 + index * 6.53}" y="14.4" width="4.13" height="19.2" rx="1.2" fill="${colour}"/>`).join("")}</svg>
-      <div><div class="metric">数艺工坊</div><div class="secondary latin">版本 1.0.1</div></div></div>
-      <div class="form"><span class="secondary">引擎 API</span><span class="latin">1.0.1</span><span class="secondary">Airflow</span><span class="latin">3.3.2</span></div></div>`;
+      <div><div class="metric">数艺工坊</div><div class="secondary latin">版本 ${PRODUCT_VERSION}</div></div></div>
+      <div class="form"><span class="secondary">引擎 API</span><span class="latin">${PRODUCT_VERSION}</span><span class="secondary">Airflow</span><span class="latin">3.3.2</span></div></div>`;
 }
 
 const RENDER = { overview, jobs, pipelines, monitor, activity, settings };

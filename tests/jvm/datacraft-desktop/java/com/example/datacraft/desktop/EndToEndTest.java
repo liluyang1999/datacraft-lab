@@ -252,7 +252,9 @@ class EndToEndTest {
                   .orElseThrow();
         }
         assertEquals(RunTone.SUCCESS, run.tone(), "run " + run.runId() + " ended " + run.state());
-        var tasks = airflow.taskInstances(DAG, run.runId()).join();
+        var page = airflow.taskInstances(DAG, run.runId()).join();
+        assertTrue(page.complete(), "the demonstration run must fit the bounded graph read");
+        var tasks = page.rows();
         assertFalse(tasks.isEmpty());
         assertTrue(
             tasks.stream().allMatch(task -> task.tone() == RunTone.SUCCESS), tasks.toString());

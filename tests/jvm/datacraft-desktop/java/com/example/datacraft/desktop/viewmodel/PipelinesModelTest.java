@@ -88,6 +88,92 @@ class PipelinesModelTest {
   }
 
   @Test
+  void aFailureOnTheSecondPageIsPresentAndItsExactTryCanBeOpened() throws Exception {
+    var run = etlRuns().getFirst();
+    String route = runPath(run) + "/taskInstances";
+    backends.airflow.on(
+        "GET " + route,
+        request -> {
+          boolean second = request.query().contains("offset=100");
+          return StubServer.Answer.json(
+              200,
+              FakeBackends.mappedPage(ETL, run.runId(), second ? 100 : 0, second ? 1 : 100, "101"));
+        });
+    ticker.advance(Duration.ZERO);
+    ui.until("the run tasks arrived", () -> !model.tasks().isEmpty());
+    assertEquals(101, model.tasks().size());
+    TaskInstance failed = model.tasks().getLast();
+    assertEquals(RunTone.FAILED, failed.tone());
+    assertEquals(100, failed.mapIndex());
+    String log = route + "/load/logs/2";
+    backends.airflow.on("GET " + log, 200, "{\"content\":[\"mapped log\"]}");
+    model.openLog(failed);
+    ui.until("the mapped log arrived", () -> !model.logLoading().get());
+    assertTrue(
+        backends.airflow.requests().stream()
+            .anyMatch(r -> r.path().equals(log) && r.query().contains("map_index=100")));
+  }
+
+  @Test
+  void taskAccessIsBoundToTheRunThatSuppliedTheCard() throws Exception {
+    var runs = etlRuns();
+    ticker.advance(Duration.ZERO);
+    ui.until("the first run is loaded", () -> model.tasks().size() == 2);
+    var first = model.tasks().getFirst();
+    model.openLog(first);
+    ui.until("the first log is visible", () -> !model.logLines().isEmpty());
+    model.selectRun(runs.get(1).runId());
+    assertTrue(model.logLines().isEmpty(), "changing scope clears the previous log");
+    assertTrue(model.tasks().isEmpty());
+    assertFalse(model.openLog(first));
+    assertFalse(model.logLoading().get(), "the old card must not request the new run's log");
+    ticker.advance(Duration.ZERO);
+    ui.until("the new run is loaded", () -> model.tasks().size() == 2);
+    assertFalse(model.openLog(first), "a delayed action must not be rebound to a different run");
+    assertTrue(model.openLog(model.tasks().getFirst()));
+  }
+
+  @Test
+  void aFailedPageDoesNotMasqueradeAsACurrentResultOrSurviveAccessLoss() throws Exception {
+    var run = etlRuns().getFirst();
+    String path = "GET " + runPath(run) + "/taskInstances";
+    ticker.advance(Duration.ZERO);
+    ui.until("a successful first read", () -> model.tasks().size() == 2);
+    var last = model.taskPage().get();
+    model.applyTasks(
+        new PipelinesModel.RunTasks(
+            "anotherDag",
+            run.runId(),
+            new com.example.datacraft.desktop.api.AirflowModels.MonitorPage<>(
+                List.of(), java.util.OptionalLong.of(0))));
+    assertEquals(last, model.taskPage().get(), "DAGs can share a run id");
+    backends.airflow.on(
+        path,
+        request ->
+            request.query().contains("offset=")
+                ? StubServer.Answer.json(503, "{}")
+                : StubServer.Answer.json(
+                    200, FakeBackends.mappedPage(ETL, run.runId(), 0, 100, "101")));
+    model.refresh();
+    ticker.advance(Duration.ZERO);
+    ui.until("second page failure", () -> !model.taskProblem().get().isBlank());
+    assertEquals(
+        last, model.taskPage().get(), "do not replace a good read with half a failed fetch");
+    model.applyRuns(new PipelinesModel.DagRuns(ETL, List.copyOf(model.runs())));
+    assertFalse(model.taskProblem().get().isBlank(), "run status is independent");
+    backends.airflow.on(path, 403, "{}");
+    model.refresh();
+    ticker.advance(Duration.ZERO);
+    ui.until("loss of access clears stale rows", () -> model.taskPage().get() == null);
+    assertFalse(model.taskProblem().get().isBlank());
+    backends.airflow.on(path, 200, FakeBackends.mappedPage(ETL, run.runId(), 0, 1, "1"));
+    model.refresh();
+    ticker.advance(Duration.ZERO);
+    ui.until("recovered", () -> model.taskProblem().get().isBlank() && model.tasks().size() == 1);
+    assertTrue(model.taskPage().get().complete());
+  }
+
+  @Test
   void jsonConfigurationKeepsTypesAndNullsAndRequiresOneUnambiguousObject() {
     var parsed =
         model.parseConf(

@@ -21,7 +21,7 @@ import sys
 import xml.etree.ElementTree as ElementTree
 
 POM_NAMESPACE = "{http://maven.apache.org/POM/4.0.0}"
-RELEASE = re.compile(r"(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})")
+RELEASE = re.compile(r"(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})")
 MAX_COMPONENT = 65535
 
 

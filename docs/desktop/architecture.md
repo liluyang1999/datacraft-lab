@@ -36,7 +36,7 @@
 | `desktop.app` | `AppContext` 组合根、`AppPaths`（`~/.datacraft` 的位置）、`Preferences`（启动时读入内存的设置，后台写回）、`Logging`（日志文件与格式）、`BuildInfo`（产品名与构建写入的版本）、`SingleInstance`（每个数据目录一个进程：锁、唤回窗口与安装程序检测的互斥体） |
 | `desktop.api` | `HttpTransport`、`EngineClient`、`AirflowClient`、模型记录（`EngineModels`、`AirflowModels`）、`RunTone`（五类状态）、`ApiError` 与 `ApiException` |
 | `desktop.store` | `LocalStore`（连接、迁移、写入串行化）、`SettingsRepository`、`ProfileRepository` 与 `Profile`、`PresetRepository`、`RecentRunRepository`、`ActivityRepository`、`SecretVault`（`DpapiVault`、`FileKeyVault`） |
-| `desktop.service` | `Session`（当前连接与两个客户端）、`ProfileService`（连接配置、测试连接、内存中的秘密）、`ConnectionMonitor` 与 `BackendStatus`、`Poller` 与 `Ticker`（含失败退避）、`JobService`、`PipelineService`、`MonitorService`（监控的实时数据：引擎状态、运行中的任务、资源池、导入错误，各部分独立成败）、`JobCatalog`（已知参数）、`ActivityLog`、`Messages`（出错时的说明） |
+| `desktop.service` | `Session`（当前连接与两个客户端）、`ProfileService`（连接配置、测试连接、内存中的秘密）、`ConnectionMonitor` 与 `BackendStatus`、`Poller` 与 `Ticker`（含失败退避）、`JobService`、`PipelineService`、`MonitorService`（监控的实时数据：引擎状态、运行与等待的任务、资源池、导入错误，各部分独立成败）、`JobCatalog`（已知参数）、`ActivityLog`、`Messages`（出错时的说明） |
 | `desktop.viewmodel` | `StatusModel`、`OverviewModel`、`JobsModel`、`PipelinesModel`、`MonitorModel`、`ActivityModel`、`SettingsModel`；`Alerts`（由后台状态与实时数据推出的提醒，纯函数）、`LatencyStats`（延迟与可用性）；`ParamRow`（可观察参数行）、`ParamForm`（共享参数构造与收集规则）、`DagRow`、`Labels`（状态与类型的中文名）、`Visibility` |
 | `desktop.ui.shell` | `MainWindow`、`Navigator`（视图切换与懒加载）、`Sidebar`（含提醒计数）、`BrandMark`（侧栏标志）、`TopBar`、`Toasts`、`Drawer`（侧滑面板）、`Dialogs`、`AppIcon` |
 | `desktop.ui.view` | 六个视图（含 `MonitorView`），各自只做布局与绑定；`Segments`（运行柱的高度、提示与选择键） |
@@ -198,6 +198,11 @@ Windows 安装包由 `build.bat` 生成：`cicd/desktop/build_installer.py` 用 
 [开发指南](../guides/development.md#desktop-release-buildbat-runbat-and-the-installer-lifecycle)。
 
 ## 监控与提醒
+
+`PipelinesModel` 将所选运行的实例列表和总数一同交给任务图。返回结果须同时匹配 DAG 和运行；
+运行列表、任务实例的故障分别记录，列表刷新不会冲掉实例读取错误。任务图保留卡片与焦点，但每次都更新
+动作目标，即使新旧页的值相等。日志操作只接受当前页中的实例对象，并使用映射序号和实际尝试次数；
+切换作用域清空内容、废弃在途日志。任务图与全局监控使用独立的读取预算，见[接口约定](api-integration.md)。
 
 `MonitorModel` 随窗口创建，而不是随视图：侧栏的提醒计数需要它。视图在屏幕上时每 5 s 读取一次（节能 15 s），
 离开时每 60 s，窗口最小化时停止；一次读取由 `MonitorService.live()` 并行发出四个请求（引擎 `/status`、

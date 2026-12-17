@@ -54,7 +54,11 @@ public final class TopBar extends HBox {
             detail.getStyleClass().remove("latin");
           }
           tooltip.setText(status.summary());
-          box.setAccessibleText(name + " " + Labels.status(status));
+          box.setAccessibleText(
+              name
+                  + " "
+                  + Labels.status(status)
+                  + (status.state() == BackendStatus.State.UP ? " " + detail.getText() : ""));
         };
     value.addListener((property, before, now) -> show.run());
     show.run();

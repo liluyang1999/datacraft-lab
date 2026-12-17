@@ -532,7 +532,7 @@ Steps: [deployment guide](../docs/guides/deployment.md) (Chinese).
 
 ## 15. One product version, written once as the root POM's revision
 
-**Status:** Accepted (2026-11-20, version 1.0.0).
+**Status:** Accepted (2026-11-20).
 
 **Context.** The version `0.1.0-SNAPSHOT` was written in the root POM, again in each of the eight
 module POMs and the desktop POM, and once more in the CLI's usage header, which a documentation test
@@ -545,7 +545,7 @@ with every part at most 65535 and no suffix. The root's `<version>` and every `<
 header, the engine's `GET /status` and the desktop; `cicd/release/version.py` prints and checks it
 for packaging, the installer and CI. `tests/ci/test_versioning.py` fails on a second literal in a
 build manifest, source, script, workflow, installer or test, and on a changelog without the version.
-The changelog records changes per version from 1.0.0; the pre-1.0 log stays below it as history.
+The changelog groups unreleased work under the current candidate and preserves earlier engineering notes.
 
 **Consequences.** A release changes one line and moves the changelog's entries. Because nothing is
 installed into or deployed to a Maven repository, the unresolved `${revision}` in installed POMs does

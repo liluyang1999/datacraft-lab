@@ -116,7 +116,7 @@ def monitor_failures(airflow, api, values):
         return failures + ["Airflow returned no access token for the monitor"]
     tasks = ("dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date"
              "&state=running&state=queued&state=scheduled&state=deferred"
-             "&state=up_for_retry&state=up_for_reschedule&state=restarting")
+             "&state=up_for_retry&state=up_for_reschedule&state=restarting&state=awaiting_input")
     for query, key in ((tasks, "task_instances"), ("pools?limit=50&order_by=name", "pools"),
                        ("importErrors?limit=50&order_by=-timestamp", "import_errors")):
         status, result = request_json(f"{airflow}/api/v2/{query}", token=token, read=True)

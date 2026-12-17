@@ -158,19 +158,19 @@ jobs:
       - name: Build the Windows installer from build.bat
         run: ./build.bat
 
-      # Rebuild the actual predecessor from this repository. Never edit either version in place.
-      - name: Check out the previous Windows installer source
+      # Rebuild the last higher-numbered rehearsal, not a release. Never edit either POM.
+      - name: Check out the retired Windows rehearsal for the migration probe
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 6badeaae17d59fae88153422863b65528a914f9d
-          path: previous
+          ref: ab1927bb17346f21fd3e59b7505d957233fb0ff0
+          path: retired
           persist-credentials: false
 
-      - name: Build the previous Windows installer with its own entry point
-        run: ./previous/build.bat
+      - name: Rebuild the retired Windows installer with its own entry point
+        run: ./retired/build.bat
 
-      - name: Install, refuse, repair, change folder, upgrade and refuse the actual older package
-        run: python -B cicd/desktop/verify_install.py --installer dist/Setup.exe --previous-root previous
+      - name: Install, repair, check upgrade protection and migrate a retained profile
+        run: python -B cicd/desktop/verify_install.py --installer dist/Setup.exe --retired-root retired
 
       - name: Name the verified installer and its checksum
         id: release
@@ -195,7 +195,7 @@ jobs:
           name: desktop-installer-evidence
           path: |
             desktop/target/installer/lifecycle.json
-            desktop/target/installer/previous-startup.json
+            desktop/target/installer/*-startup.json
             desktop/target/package/startup.json
             desktop/target/package/javafx-natives.json
           if-no-files-found: ignore

@@ -3,6 +3,7 @@ package com.example.datacraft.desktop.service;
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
 import com.example.datacraft.desktop.api.AirflowModels.DagRun;
 import com.example.datacraft.desktop.api.AirflowModels.LogChunk;
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.AirflowModels.Task;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
 import com.example.datacraft.desktop.api.ApiException;
@@ -39,7 +40,7 @@ public final class PipelineService {
     return call(client -> client.tasks(dagId));
   }
 
-  public CompletableFuture<List<TaskInstance>> taskInstances(String dagId, String runId) {
+  public CompletableFuture<MonitorPage<TaskInstance>> taskInstances(String dagId, String runId) {
     return call(client -> client.taskInstances(dagId, runId));
   }
 
