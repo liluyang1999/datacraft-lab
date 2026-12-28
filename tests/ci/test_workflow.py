@@ -157,6 +157,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("check_test_counts.py --project desktop-compose", script)
         self.assertLess(script.index("dropdb"), script.index("-Pe2e clean test"))
         self.assertIn("unset DATACRAFT_E2E_DATA_DIR", script)
+        self.assertIn("export DATACRAFT_E2E_VOLUME_DIR=", script)
+        self.assertLess(script.index("export DATACRAFT_E2E_VOLUME_DIR="), script.index("-Pe2e clean test"))
+        self.assertIn("exec -T airflow-scheduler", script.split("export DATACRAFT_E2E_VOLUME_DIR=")[1])
+        self.assertIn("tests/jvm/datacraft-desktop/resources/e2e/", script)
+        self.assertIn('ro = options[1] == "ro"', script)
 
     def test_compose_imports_the_api_run_after_the_desktop_has_exercised_it(self):
         # The scheduled DAG invokes the CLI. Only the desktop exercises the HTTP run counters.

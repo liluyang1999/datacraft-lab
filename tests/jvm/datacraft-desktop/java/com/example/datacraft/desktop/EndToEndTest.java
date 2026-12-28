@@ -14,13 +14,15 @@ import com.example.datacraft.desktop.api.EngineModels.JobResult;
 import com.example.datacraft.desktop.api.EngineModels.JobStatus;
 import com.example.datacraft.desktop.api.HttpTransport;
 import com.example.datacraft.desktop.api.RunTone;
+import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,6 +32,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /**
@@ -38,7 +41,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  *
  * <ul>
  *   <li>DATACRAFT_E2E_ENGINE_URL and DATACRAFT_E2E_ENGINE_TOKEN (empty when the API has none);
- *       DATACRAFT_E2E_DATA_DIR, a directory both this test and the engine read, for csv-profile;
+ *       DATACRAFT_E2E_DATA_DIR for local CSV files or DATACRAFT_E2E_VOLUME_DIR for the engine's
+ *       read-only, preloaded Compose fixtures;
  *   <li>DATACRAFT_E2E_AIRFLOW_URL, DATACRAFT_E2E_AIRFLOW_USER and DATACRAFT_E2E_AIRFLOW_PASSWORD.
  * </ul>
  *
@@ -93,52 +97,81 @@ class EndToEndTest {
       assertEquals("数艺工坊 端到端 ok", result.message());
     }
 
+    static boolean csvAvailable() {
+      return !env("DATACRAFT_E2E_DATA_DIR").isEmpty() || !env("DATACRAFT_E2E_VOLUME_DIR").isEmpty();
+    }
+
+    private record CsvInput(String path, String digest, Path temporary) implements AutoCloseable {
+      static CsvInput open(String name) throws Exception {
+        byte[] content;
+        try (var resource = EndToEndTest.class.getResourceAsStream("/e2e/" + name)) {
+          if (resource == null) {
+            throw new IOException("Missing CSV fixture " + name);
+          }
+          content = resource.readAllBytes();
+        }
+        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        String volume = env("DATACRAFT_E2E_VOLUME_DIR");
+        String local = env("DATACRAFT_E2E_DATA_DIR");
+        if (!volume.isEmpty()) {
+          assertTrue(local.isEmpty(), "Choose one CSV fixture source");
+          return new CsvInput(volume + "/" + name, sha, null);
+        }
+        Path file = Files.createTempFile(Path.of(local), "e2e-", ".csv");
+        try {
+          Files.write(file, content);
+          return new CsvInput(file.toString(), sha, file);
+        } catch (IOException failure) {
+          Files.deleteIfExists(file);
+          throw failure;
+        }
+      }
+
+      @Override
+      public void close() throws IOException {
+        if (temporary != null) {
+          Files.deleteIfExists(temporary);
+        }
+      }
+    }
+
     @Test
-    @EnabledIfEnvironmentVariable(named = "DATACRAFT_E2E_DATA_DIR", matches = ".+")
+    @EnabledIf("csvAvailable")
     void profilesACsvFileAndReportsItsMetrics() throws Exception {
-      Path input = Files.createTempFile(Path.of(env("DATACRAFT_E2E_DATA_DIR")), "e2e-", ".csv");
-      try {
-        Files.writeString(input, "id,note\n1,\"a, b\"\n2,c\n3,数据\n", StandardCharsets.UTF_8);
+      try (CsvInput input = CsvInput.open("profile.csv")) {
         JobResult result =
             engine
                 .run(
                     "csv-profile",
-                    Map.of("input", input.toString(), "expectedRows", "3"),
+                    Map.of("input", input.path(), "expectedRows", "3"),
                     Duration.ofSeconds(60))
                 .join();
         assertEquals(JobStatus.SUCCEEDED, result.status(), result.message());
         assertEquals("3", result.metrics().get("rows"));
         assertEquals("2", result.metrics().get("columns"));
-      } finally {
-        Files.deleteIfExists(input);
+        assertEquals(input.digest(), result.metrics().get("sha256"));
       }
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "DATACRAFT_E2E_DATA_DIR", matches = ".+")
+    @EnabledIf("csvAvailable")
     void qualityFailuresRetainMetricsAndExplicitThresholdsCanAcceptThem() throws Exception {
-      Path input = Files.createTempFile(Path.of(env("DATACRAFT_E2E_DATA_DIR")), "quality-", ".csv");
-      try {
-        Files.writeString(input, "id,note\n1,\n1,\n", StandardCharsets.UTF_8);
+      try (CsvInput input = CsvInput.open("quality.csv")) {
         JobResult rejected =
-            engine
-                .run("csv-quality", Map.of("input", input.toString()), Duration.ofSeconds(30))
-                .join();
+            engine.run("csv-quality", Map.of("input", input.path()), Duration.ofSeconds(30)).join();
         assertEquals(JobStatus.FAILED, rejected.status());
         assertEquals("2", rejected.metrics().get("blankCells"));
         assertEquals("1", rejected.metrics().get("duplicateRows"));
+        assertEquals(input.digest(), rejected.metrics().get("sha256"));
         JobResult accepted =
             engine
                 .run(
                     "csv-quality",
-                    Map.of(
-                        "input", input.toString(), "maxBlankCells", "2", "maxDuplicateRows", "1"),
+                    Map.of("input", input.path(), "maxBlankCells", "2", "maxDuplicateRows", "1"),
                     Duration.ofSeconds(30))
                 .join();
         assertEquals(JobStatus.SUCCEEDED, accepted.status());
         assertEquals(rejected.metrics().get("sha256"), accepted.metrics().get("sha256"));
-      } finally {
-        Files.deleteIfExists(input);
       }
     }
 

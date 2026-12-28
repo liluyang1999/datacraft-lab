@@ -284,16 +284,16 @@ class DesktopProjectTests(unittest.TestCase):
         self.assertNotIn("datacraft-desktop", output)
 
     def test_compose_requires_the_window_and_both_live_clients(self):
-        # Two CSV cases need a host path shared with the engine. Compose mounts a named volume.
-        for skipped, expected in ((2, 0), (3, 1), (6, 1)):
-            with self.subTest(skipped=skipped):
+        for total, skipped, expected in ((12, 0, 0), (12, 1, 1), (12, 2, 1), (12, 3, 1), (12, 6, 1),
+                                         (11, 0, 1), (13, 1, 1)):
+            with self.subTest(total=total, skipped=skipped):
                 self.reports.mkdir(parents=True, exist_ok=True)
                 (self.reports / "TEST-EndToEndTest.xml").write_text(
-                    f'<testsuite tests="12" skipped="{skipped}"/>', encoding="utf-8")
+                    f'<testsuite tests="{total}" skipped="{skipped}"/>', encoding="utf-8")
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     status = counts.main(["--project", "desktop-compose", str(self.root)])
                 self.assertEqual(expected, status, output.getvalue())
-                self.assertIn(f"executed {12 - skipped}", output.getvalue())
+                self.assertIn(f"executed {total - skipped}", output.getvalue())
 
     def test_windows_also_requires_the_native_text_range_regression(self):
         self.write(self.floor)

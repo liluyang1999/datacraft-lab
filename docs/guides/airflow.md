@@ -178,5 +178,8 @@ Build the JAR with `./mvnw verify` first (it writes
 build requires, and run it with a Java 25 runtime. The runtime smoke initializes an isolated metadata database twice, runs all three
 DAGs (the ETL three times: twice on the same UTF-8 file, to show a retry does not duplicate rows,
 and once on a GBK copy with `encoding=GBK`) with `DATACRAFT_DATA_ROOT` set to its temporary data
-directory, verifies SFTP bytes and the row count and exact `note` values of the three Parquet
-outputs, and cleans its temporary credentials, files and logs. It does not contact a real SFTP account or deploy a stack.
+directory. It checks the bytes and exact Parquet rows before and after the two SFTP refusals.
+Disabled verification must stop before a connection. A different valid key must stop before
+password authentication. Neither attempt may leave a download or output. Restoring the original
+pin must produce new files with the expected contents. The temporary server and all run state
+are isolated from real SFTP accounts.

@@ -199,6 +199,10 @@ class InstallerOutputsTests(unittest.TestCase):
         self.report.parent.mkdir(parents=True)
         self.proof = {"installer": "Setup.exe", "version": version.product_version(self.root),
                       "fixture": None, "sha256": self.digest}
+        self.transition = {"from": self.proof["version"], "to": "3.0.1", "older_setup_exit": 1,
+                           "profile_preserved": True, "reinstalled_version": self.proof["version"],
+                           "retired_settings_and_activity_restored": True}
+        self.proof.update(retired_transition=self.transition, retired_sha256="b" * 64, retired_commit="a" * 40)
         self.output, self.summary = self.root / "out.txt", self.root / "summary.md"
         self.environment = {"ARTIFACT_PREFIX": "release", "GITHUB_RUN_NUMBER": "12",
                             "GITHUB_RUN_ATTEMPT": "2", "GITHUB_OUTPUT": str(self.output),
@@ -250,6 +254,32 @@ class InstallerOutputsTests(unittest.TestCase):
                 self.assertEqual(1, release.outputs(self.environment, self.root))
                 self.assertFalse(self.output.exists())
                 self.assertFalse(self.summary.exists())
+
+    def test_handoff_requires_both_packages_and_the_complete_transition(self):
+        self.installer.write_bytes(b"installer")
+        self.checksum.write_text(f"{self.digest}  Setup.exe\n", encoding="utf-8")
+        for change in ({"retired_transition": None}, {"retired_commit": ""}, {"retired_sha256": self.digest},
+                       {"retired_transition": {**self.transition, "older_setup_exit": 0}},
+                       {"retired_transition": {**self.transition, "reinstalled_version": "0.0.0"}},
+                       {"retired_transition": {**self.transition, "profile_preserved": False}},
+                       {"retired_transition": {**self.transition, "retired_settings_and_activity_restored": False}},
+                       {"retired_transition": {**self.transition, "to": self.proof["version"]}},
+                       {"retired_transition": {**self.transition, "from": "0.0.0"}},
+                       {"upgrade": self.transition}):
+            with self.subTest(change=change), contextlib.redirect_stdout(io.StringIO()):
+                self.report.write_text(json.dumps({**self.proof, **change}), encoding="utf-8")
+                self.assertEqual(1, release.outputs(self.environment, self.root))
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.summary.exists())
+
+    def test_a_genuine_previous_version_still_uses_its_own_handoff(self):
+        self.installer.write_bytes(b"installer")
+        self.checksum.write_text(f"{self.digest}  Setup.exe\n", encoding="utf-8")
+        upgrade = {"from": "0.0.0", "to": self.proof["version"], "older_setup_exit": 1, "profile_preserved": True}
+        proof = {key: value for key, value in self.proof.items() if not key.startswith("retired_")}
+        proof.update(upgrade=upgrade, previous_commit="d" * 40, previous_sha256="c" * 64)
+        self.report.write_text(json.dumps(proof), encoding="utf-8")
+        self.assertEqual(0, release.outputs(self.environment, self.root))
 
     def test_the_outputs_name_the_version_the_run_and_the_checksum(self):
         self.report.write_text(json.dumps(self.proof), encoding="utf-8")

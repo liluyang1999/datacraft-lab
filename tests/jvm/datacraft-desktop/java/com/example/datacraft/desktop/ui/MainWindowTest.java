@@ -534,6 +534,13 @@ class MainWindowTest {
 
   @Test
   void focusedMappedCardIdentifiesTheCurrentLogAcrossPolls() {
+    onFx(
+        () -> {
+          stage.setMinWidth(800);
+          stage.setMinHeight(560);
+          stage.setWidth(853);
+          stage.setHeight(560);
+        });
     String runs = "/api/v2/dags/datacraft_engine_jobs/dagRuns";
     String tasks = runs + "/mapped/taskInstances";
     backends.airflow.on(
@@ -567,6 +574,7 @@ class MainWindowTest {
     Parent focused = onFx(() -> (Parent) card(root, "load").orElseThrow());
     onFx(focused::requestFocus);
     waitUntil("keyboard focus", () -> focused.getScene().getFocusOwner() == focused);
+    assertCardInView(focused);
     boolean first = onFx(() -> shows(focused, "映射 0 · 第 1 次"));
     changed.set(true);
     refreshView(root);
@@ -579,6 +587,7 @@ class MainWindowTest {
                 focused == card(root, "load").orElseThrow()
                     && focused.getScene().getFocusOwner() == focused));
     boolean second = onFx(() -> shows(focused, "映射 1 · 第 2 次"));
+    assertCardInView(focused);
     snapshot(scene(), "focused-mapped-light");
     onFx(() -> focused.fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
     waitUntil("current log", () -> shows(root, "load[1] 的日志 · 第 2 次尝试") && shows(root, "1 行"));
@@ -597,9 +606,28 @@ class MainWindowTest {
     assertFalse(onFx(() -> find(root, Drawer.class).getFirst().isOpen()));
   }
 
+  private static void assertCardInView(Parent card) {
+    settle();
+    onFx(
+        () -> {
+          var bounds = card.localToScene(card.getLayoutBounds());
+          int ancestors = 0;
+          for (Parent node = card.getParent(); node != null; node = node.getParent()) {
+            if (node instanceof javafx.scene.control.ScrollPane scroll) {
+              var viewport = scroll.lookup(".viewport");
+              var clip = viewport.localToScene(viewport.getLayoutBounds());
+              assertTrue(clip.contains(bounds), "focused card " + bounds + " outside " + clip);
+              ancestors++;
+            }
+          }
+          assertEquals(2, ancestors);
+        });
+  }
+
   @Test
   void aMappedFailureOpensItsExactLogAndAccessLossClosesIt() {
     String dag = "datacraft_engine_jobs";
+    backends.structure(dag, "start", "extract", "validate", "transform", "stage", "commit", "load");
     String runs = "/api/v2/dags/" + dag + "/dagRuns";
     String tasks = runs + "/mapped/taskInstances";
     backends.airflow.on(
@@ -632,8 +660,12 @@ class MainWindowTest {
             shows(root, "可见实例  101")
                 && shows(root, "失败 1 / 101")
                 && cardIs(root, "load", "failed"));
+    Parent current = onFx(() -> (Parent) card(root, "load").orElseThrow());
+    onFx(current::requestFocus);
+    waitUntil("rightmost task focused", () -> current.getScene().getFocusOwner() == current);
+    assertCardInView(current);
     snapshot(scene(), "pipelines-mapped-light");
-    onFx(() -> card(root, "load").orElseThrow().fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
+    onFx(() -> current.fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
     waitUntil(
         "the mapped log belongs to the right attempt",
         () -> shows(root, "load[100] 的日志 · 第 2 次尝试") && shows(root, "1 行"));

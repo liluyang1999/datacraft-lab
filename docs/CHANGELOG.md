@@ -58,8 +58,10 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
 ### Changed
 
 - The design prototype takes the same product version as the desktop from the root POM.
-- The Windows gate checks migration after uninstall, including the retained test profile.
-  Installer handoff now requires a matching lifecycle report as well as its checksum.
+- The Windows gate checks both a retained profile and a separate backup created by the
+  historical desktop. Installer handoff requires the matching two-package evidence and checksum.
+- Focusing a pipeline task brings the card and log target into view on compact screens.
+  Background polling leaves the scroll position alone.
 
 ### Fixed
 

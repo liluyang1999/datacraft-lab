@@ -115,7 +115,8 @@ JavaFX 窗口继续使用应用图标；不会自动固定任务栏。验证器�
 
 **如果已安装编号更高的历史演练包，先看[备份与迁移步骤](../versioning.md)，不要直接覆盖。**
 CI 在隔离 Windows 上用 `build.bat` 分别构建当前候选和历史对照包，验证默认与自选目录、运行中拒绝安装、
-原位修复、按数字升级、拒绝降级、卸载高编号构建后重装候选并核对原测试数据。每用户测试变体只检查本身的安装流程。
+原位修复、按数字升级、拒绝降级、卸载高编号构建后重装候选并核对原测试数据。
+另从历史应用实际保存的无凭据备份恢复，检查主题、当前连接和对应的活动。每用户测试变体只检查本身的安装流程。
 跨版本、公共桌面和机器级注册表检查仅在托管环境进行，见[开发指南](../guides/development.md#desktop-release-buildbat-runbat-and-the-installer-lifecycle)。
 
 ## 打包
@@ -167,7 +168,8 @@ JavaFX 构建含 [版本锁定的无障碍修补](javafx-patch.md)。
 它从环境变量读取后台：`DATACRAFT_E2E_ENGINE_URL`、`DATACRAFT_E2E_ENGINE_TOKEN`、
 `DATACRAFT_E2E_DATA_DIR`（引擎与测试都能读的目录，用于 `csv-profile` 和 `csv-quality`）、`DATACRAFT_E2E_AIRFLOW_URL`、
 `DATACRAFT_E2E_AIRFLOW_USER`、`DATACRAFT_E2E_AIRFLOW_PASSWORD`；没有设置的后台对应的测试会跳过。
-CI 在临时 Compose 栈中连接两个后台，单独核对实际执行的[端到端测试](testing.md#端到端)数量。
+CI 在临时 Compose 栈中连接两个后台，用 `DATACRAFT_E2E_VOLUME_DIR` 指向预装样本的只读卷目录，
+与本机共享目录二选一。单独核对[端到端测试](testing.md#端到端)数量和零跳过。
 
 ## 文档
 

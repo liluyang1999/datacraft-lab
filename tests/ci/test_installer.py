@@ -3,6 +3,7 @@ build it (cicd/desktop/build_installer.py, prepare_inno.py) and walk its lifecyc
 (cicd/desktop/verify_install.py). The lifecycle itself runs in CI's build stage and, with a
 per-user fixture, on a workstation (docs/desktop/README.md)."""
 
+from contextlib import closing
 import importlib.util
 import os
 from pathlib import Path
@@ -144,18 +145,72 @@ sys.exit(lifecycle.main([]))
                   patch.object(lifecycle, "smoke"),
                   patch.object(lifecycle, "install", side_effect=step),
                   patch.object(lifecycle, "refused", side_effect=step) as refusal,
+                  patch.object(lifecycle, "capture_retired", side_effect=lambda *_: events.append("backup")),
+                  patch.object(lifecycle, "restore_retired", side_effect=lambda *_: events.append("restore")),
                   patch.object(lifecycle, "uninstall", side_effect=lambda *_: events.append("remove"))):
                 proof = lifecycle.check_upgrade(layout, "retired", "2.3.9", "candidate",
                                                 "0.3.8", folder, folder, reinstall_lower=True)
-                self.assertEqual(["candidate", "retired", "candidate", "remove", "candidate", "remove"],
+                self.assertEqual(["candidate", "retired", "candidate", "backup", "remove",
+                                  "candidate", "restore", "remove"],
                                  events)
                 self.assertIn("不会降级", refusal.call_args.kwargs["reason"])
                 self.assertEqual("0.3.8", proof["reinstalled_version"])
                 self.assertTrue(proof["profile_preserved"])
+                self.assertTrue(proof["retired_settings_and_activity_restored"])
             with self.assertRaises(lifecycle.Failed):
                 lifecycle.check_profile(database, "replaced")
             with self.assertRaises(sqlite3.Error):
                 lifecycle.check_profile(folder / "absent.db", "absent")
+
+    def test_retired_archive_requires_the_actual_settings_connection_and_activity_without_secrets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            database = home / "datacraft.db"
+            with self.assertRaises(sqlite3.Error):
+                lifecycle.retired_state(home)
+            self.assertFalse(database.exists())
+            with closing(sqlite3.connect(database)) as db:
+                db.executescript("""
+                    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+                    INSERT INTO settings VALUES ('ui.theme', 'DARK'), ('ui.lastView', 'settings'),
+                                                ('connection.activeProfile', '9');
+                    CREATE TABLE profiles (id, name, engine_url, airflow_url, airflow_user,
+                                           engine_token, airflow_password, remember_secrets, created_at, updated_at);
+                    INSERT INTO profiles VALUES (9, '本机部署', 'http://127.0.0.1:8088',
+                                                 'http://127.0.0.1:8080', 'admin', NULL, NULL, 1, 42, 42);
+                    CREATE TABLE activity (id, at, level, source, text, detail);
+                    INSERT INTO activity VALUES (7, 43, 'INFO', 'APP', '已保存连接 本机部署', '');
+                """)
+            original = database.read_bytes()
+            expected = lifecycle.retired_state(home)
+            for mutation in ("DELETE FROM activity", "UPDATE activity SET at=72",
+                             "UPDATE activity SET source='ENGINE'", "UPDATE profiles SET id=2",
+                             "UPDATE profiles SET engine_token=zeroblob(1)",
+                             "UPDATE profiles SET airflow_password=zeroblob(1)",
+                             "UPDATE profiles SET name='different'", "UPDATE settings SET value='LIGHT'"):
+                with self.subTest(mutation=mutation):
+                    database.write_bytes(original)
+                    with closing(sqlite3.connect(database)) as db, db:
+                        db.execute(mutation)
+                    with self.assertRaises(lifecycle.Failed):
+                        lifecycle.retired_state(home, expected)
+
+    def test_retired_copy_checks_every_file_and_refuses_existing_destinations(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "new"
+            backup = Path(temp) / "backup"
+            (home / "logs").mkdir(parents=True)
+            (home / "datacraft.db").write_bytes(b"db")
+            (home / "logs/entry").write_bytes(b"log")
+            content = lifecycle.home_manifest(home)
+            lifecycle.copy_home(home, backup, content)
+            self.assertEqual(content, lifecycle.home_manifest(backup))
+            with self.assertRaises(FileExistsError):
+                lifecycle.copy_home(home, backup, content)
+            (backup / "logs/entry").write_bytes(b"bad")
+            with self.assertRaises(lifecycle.Failed):
+                lifecycle.copy_home(backup, Path(temp) / "restored", content)
+            self.assertFalse((Path(temp) / "restored").exists())
 
     def test_a_changed_installer_cannot_be_used_in_the_upgrade(self):
         with tempfile.TemporaryDirectory() as temp:

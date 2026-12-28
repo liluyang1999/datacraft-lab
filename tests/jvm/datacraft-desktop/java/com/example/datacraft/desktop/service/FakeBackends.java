@@ -189,7 +189,7 @@ public final class FakeBackends implements AutoCloseable {
    * A DAG's tasks as a chain, each the downstream of the one before, listed as Airflow lists them:
    * by task id ({@code order_by=task_id} is the endpoint's default), not in the order they run.
    */
-  private void structure(String dagId, String... chain) {
+  public void structure(String dagId, String... chain) {
     StringBuilder body = new StringBuilder("{\"tasks\":[");
     List<String> byId = java.util.Arrays.stream(chain).sorted().toList();
     List<String> order = List.of(chain);

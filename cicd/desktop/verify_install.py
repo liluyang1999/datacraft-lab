@@ -19,6 +19,8 @@ without administrator rights and without touching a real installation.
 10. On clean hosted Windows only, exercise two real packages in numeric order, refuse a
     downgrade, verify and uninstall. With --retired-root, the higher build is a historical
     rehearsal: the current package must then reinstall and reopen its retained profile.
+11. Also restore a separate, closed home created by the retired UI into an empty folder,
+    reopen it with the current build and check the actual preference, connection and activity.
 
 Every data folder is a new temporary directory, never the user's ~/.datacraft. A JSON report of the
 steps is written to desktop/target/installer/lifecycle.json (or --report). Standard library only.
@@ -28,6 +30,7 @@ Exit status: 0 when every step passed, 1 on the first failed step.
 """
 
 import argparse
+from contextlib import closing
 import ctypes
 import io
 import json
@@ -36,6 +39,7 @@ import re
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,6 +54,7 @@ import build_installer as builder  # noqa: E402
 PRODUCT = "数艺工坊"
 PROGRAM = "DatacraftLab.exe"
 SHORTCUT_READER = "cicd/desktop/SetupShellLink.cs"
+PROFILE_PROBE = "cicd/desktop/verify_profile.ps1"
 MUTEX = "com.datacraft.lab"
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
 SETUP_TIMEOUT = 600
@@ -426,6 +431,104 @@ def check_profile(database, token):
         connection.close()
 
 
+def exercise_settings(program, home, *, create):
+    """Drive only the test launcher's window. Do not echo the UI tree or PowerShell output."""
+    if mutex_held(MUTEX):
+        raise Failed("another desktop app is running before the profile check")
+    script = (Path(__file__).resolve().parents[2] / PROFILE_PROBE).read_text(encoding="utf-8")
+    app = subprocess.Popen([str(program)], env=app_environment(home),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        window = check_window_icons(app, program, time.monotonic() + SMOKE_TIMEOUT)
+        mode = "create" if create else "restore"
+        env = dict(os.environ, DATACRAFT_TEST_MODE=mode, DATACRAFT_TEST_HWND=str(window[0]),
+                   DATACRAFT_TEST_PID=str(window[1]))
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                                env=env, capture_output=True, timeout=SMOKE_TIMEOUT)
+        close_window(app, window)
+        if result.returncode or result.stdout.strip() != mode.encode("ascii"):
+            raise Failed(f"profile UI {mode} failed at check {result.returncode}")
+    finally:
+        if app.poll() is None:
+            app.terminate()
+            app.wait(timeout=60)
+
+
+def retired_state(home, expected=None):
+    """Only read the disposable profile. Never fetch credential bytes or log row contents."""
+    uri = (home / "datacraft.db").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=3)) as db:
+        db.execute("BEGIN")
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise Failed("damaged retired database")
+        settings = dict(db.execute("SELECT key, value FROM settings WHERE key IN "
+                                   "('ui.theme', 'ui.lastView', 'connection.activeProfile')"))
+        profiles = db.execute("SELECT id, name, engine_url, airflow_url, airflow_user, "
+                              "engine_token IS NULL, airflow_password IS NULL, remember_secrets, "
+                              "created_at, updated_at FROM profiles").fetchall()
+        if (len(profiles) != 1 or profiles[0][1:8] != (
+                "本机部署", "http://127.0.0.1:8088", "http://127.0.0.1:8080", "admin", 1, 1, 1)):
+            raise Failed("expected exactly the credential-free local connection saved by the retired UI")
+        if settings != {"connection.activeProfile": str(profiles[0][0]), "ui.theme": "DARK",
+                        "ui.lastView": "settings"}:
+            raise Failed("missing retired theme, view or active profile")
+        entries = db.execute("SELECT id, at FROM activity WHERE level='INFO' AND source='APP' "
+                             "AND text='已保存连接 本机部署' AND detail='' ORDER BY id").fetchall()
+        state = (profiles[0], entries)
+        if len(entries) != 1 or (expected is not None and state != expected):
+            raise Failed("retired connection or its save event missing or changed")
+        return state
+
+
+def home_manifest(home):
+    """Hash the entire closed profile, including any journal files, without following links."""
+    files = {}
+    pending = [home]
+    while pending:
+        path = pending.pop()
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise Failed("unexpected link in test profile")
+        if stat.S_ISREG(info.st_mode):
+            files[path.relative_to(home)] = builder.sha256(path)
+        elif stat.S_ISDIR(info.st_mode):
+            pending.extend(path.iterdir())
+        else:
+            raise Failed("unexpected file type in test profile")
+    if Path("datacraft.db") not in files:
+        raise Failed("no retired database to back up")
+    return files
+
+
+def copy_home(source, destination, expected):
+    if home_manifest(source) != expected:
+        raise Failed("test profile changed before copying")
+    shutil.copytree(source, destination)
+    if home_manifest(destination) != expected:
+        raise Failed("incomplete test profile copy")
+
+
+def capture_retired(program, root):
+    root.mkdir()
+    home = root / "created"
+    home.mkdir()
+    exercise_settings(program, home, create=True)
+    state = retired_state(home)
+    manifest = home_manifest(home)
+    copy_home(home, root / "backup", manifest)
+    return state, manifest
+
+
+def restore_retired(program, root, archive):
+    state, manifest = archive
+    if home_manifest(root / "created") != manifest:
+        raise Failed("uninstall changed the original retired profile")
+    restored = root / "restored"
+    copy_home(root / "backup", restored, manifest)
+    exercise_settings(program, restored, create=False)
+    retired_state(restored, state)
+
+
 def check_upgrade(layout, setup, version, previous, old, work, home, *, reinstall_lower=False):
     directory = layout.default_dir
     install(previous, work, "10-predecessor")
@@ -454,17 +557,24 @@ def check_upgrade(layout, setup, version, previous, old, work, home, *, reinstal
     if [builder.sha256(path) for path in files] != before:
         raise Failed("downgrade changed the installed application")
     smoke(layout, program, home)
+    # The SQL marker checks continuity across numeric upgrades. Use a separate profile
+    # created entirely by the higher-numbered app for the backup and restore journey.
+    archive_root = work / "retired-profile"
+    archive = capture_retired(program, archive_root) if reinstall_lower else None
     uninstall(layout, directory, "10-uninstall")
     check_profile(database, token)
     evidence = {"from": old, "to": version, "older_setup_exit": code, "profile_preserved": True}
     if reinstall_lower:
         # Migration is not an in-place downgrade. Reopen the very same profile after removal.
         install(previous, work, "11-reinstall")
-        smoke(layout, check_installed(layout, directory, old), home)
+        candidate = check_installed(layout, directory, old)
+        smoke(layout, candidate, home)
         check_profile(database, token)
+        restore_retired(candidate, archive_root, archive)
         uninstall(layout, directory, "11-uninstall")
         check_profile(database, token)
         evidence["reinstalled_version"] = old
+        evidence["retired_settings_and_activity_restored"] = True
     return evidence
 
 
@@ -617,7 +727,8 @@ def verify(setup, fixture=None, report=None, root=None, previous_root=None, reti
                 layout, other, other_version, setup, version, work, homes / "migration", reinstall_lower=True)
             steps.append(f"10 tested numeric upgrade to rehearsal {other_version}, refused {version}, "
                          "verified files, reopened and uninstalled")
-            steps.append(f"11 reinstalled {version}, verified the same profile and uninstalled")
+            steps.append(f"11 reinstalled {version}, verified the same profile, restored the retired "
+                         "UI backup into a fresh home, checked settings and activity and uninstalled")
         elif other:
             evidence["upgrade"] = check_upgrade(layout, setup, version, other, other_version, work,
                                                 homes / "upgrade")

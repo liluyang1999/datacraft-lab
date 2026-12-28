@@ -174,6 +174,18 @@ snapshot_sql < tests/smoke/postgres_contract.sql
 # Read only the three generated values as data. Never source .env or put credentials on argv.
 (
   unset DATACRAFT_E2E_DATA_DIR DATACRAFT_E2E_ENGINE_TOKEN DATACRAFT_E2E_AIRFLOW_USER DATACRAFT_E2E_AIRFLOW_PASSWORD
+  # Stage the exact JUnit inputs through the existing writer. The engine stays read-only
+  # and the isolated stack's named volume is removed by cleanup, even if the suite fails.
+  export DATACRAFT_E2E_VOLUME_DIR=/opt/datacraft/data/desktop-e2e
+  for csv in profile.csv quality.csv; do
+    "${compose[@]}" exec -T airflow-scheduler python -c '
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+path.parent.mkdir(exist_ok=True)
+with path.open("xb") as output:
+    output.write(sys.stdin.buffer.read())
+path.chmod(0o644)' "$DATACRAFT_E2E_VOLUME_DIR/$csv" < "tests/jvm/datacraft-desktop/resources/e2e/$csv"
+  done
   while IFS='=' read -r key value; do
     case "$key" in
       DATACRAFT_API_TOKEN) export DATACRAFT_E2E_ENGINE_TOKEN="$value" ;;

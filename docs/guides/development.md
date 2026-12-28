@@ -229,7 +229,7 @@ steps of the build stage's `images` job and live with the pipeline scripts in `c
 
 | Script | Needs | What it proves | CI job |
 | --- | --- | --- | --- |
-| `tests/smoke/airflow_runtime_smoke.py --jar <jar>` | The Airflow environment plus `pyspark==4.2.0`, Java 25, Bash | Runs the three DAGs for real against the packaged CLI, local Spark and a temporary local SFTP server, including a GBK file converted with `encoding=GBK`, and then requires a run of the SFTP DAG through a connection that verifies no host key to fail before it downloads anything; all state lives in a temporary directory | test stage `airflow`, and inside the Airflow image in `smoke-images.sh` |
+| `tests/smoke/airflow_runtime_smoke.py --jar <jar>` | The Airflow environment plus `pyspark==4.2.0`, Java 25, Bash | Runs the three DAGs with the packaged CLI, local Spark and a temporary SFTP server. Checks GBK conversion, rejection of disabled host verification and a mismatched key, then fresh output with the correct pin | test stage `airflow`, and inside the Airflow image in `smoke-images.sh` |
 | `cicd/images/smoke-images.sh` | Docker | Builds the images, the optional `datacraft/spark` among them; checks that the builder and the three runtime images run the Temurin release pinned in `deploy/docker/Dockerfile.temurin`, at least 25.0.5, the API image (no start without a token, health, 401 without the token, non-root user, read-only jar, a Spark job answering 500 FAILED), the Airflow image's dependency and security floors (`cicd/airflow/check_security_floor.py`, run inside the image), the shared data volume's permissions, a conversion and a count inside the Spark image's data directory and the refusal of an output outside it, and the stacks' one-shot initializer under UID 1000; then runs the Airflow smoke test inside the Airflow image | build stage `images` |
 | `cicd/images/smoke-compose.sh` | Docker, the images, `CI=true`, JDK 25, D-Bus, Xvfb, xauth, desktop fonts and accessibility services | Starts the stack with fresh credentials, checks authentication and monitor queries, waits for all three image-baked DAGs, runs the engine DAG through the scheduler and restores its metadata into a separate database. The desktop then runs against both services. On failure the script reports service logs, task logs and container states before removing the stack and volumes | build stage `images` |
 | `cicd/images/smoke-swarm.sh` | Docker outside any swarm, the images, `CI=true` | Rehearses the documented Swarm deployment on a swarm of one node: a loopback registry, both images under an exact tag, `swarm-deploy.sh` and `airflow-init.sh`; requires every service to run (healthy where it has a health check), the engine API to answer its token only and only on the overlay network, the generated admin to sign in through the routing mesh, and the engine DAG to run through Redis and a Celery worker; then deploys a second tag and requires the initializer to run again, the idle worker to stop, the earlier run to survive and the DAG to run again. Leaves the swarm and removes the stack, its volumes, the registry and the names it gave the images, and fails when a volume stays. One node says nothing about placement or failover | build stage `images` |
@@ -426,6 +426,10 @@ through their own `build.bat`, checks both hashes and verifies the optional desk
 live window icon handles and a numeric upgrade followed by an actual refused downgrade.
 For the [version realignment](../versioning.md), `--retired-root retired` designates the
 higher-numbered rehearsal. After its removal the current installer must reopen the same profile.
+In a second, empty home the retired UI saves a dark theme and a credential-free connection.
+After a clean exit the gate verifies the backup file by file. It restores into another empty
+home, checks the active connection and settings controls, opens Activity and compares the save
+event and profile identities in read-only SQLite. Only the result goes into lifecycle evidence.
 Switch back to `--previous-root` once there is a verified lower-numbered predecessor.
 The launcher may re-execute its own executable. The visible window must belong to that process
 or its direct child and the image path must match the installed launcher in either case.
@@ -490,9 +494,10 @@ pom's `<modules>`.
 floor is 220 on Linux and 223 on Windows, which also runs three real native accessibility tests.
 Each runs its own `VaultPlatformTest` case; `verify` excludes `e2e`. The desktop matrix checks the
 floor after `verify`. The Compose rehearsal runs `-Pe2e clean test` after the single-run database
-restore check. The separate `--project desktop-compose` gate requires ten executions across the
-engine, Airflow and the native window. Its named data volume has no matching host path for the two
-CSV cases. Run those locally with `DATACRAFT_E2E_DATA_DIR` as described in the [desktop tests](../desktop/testing.md#端到端).
+restore check. The separate `--project desktop-compose` gate requires twelve executions and zero
+skips across the engine, Airflow and the native window. The scheduler stages both CSV inputs in
+the named volume, read-only for the API. The client uses `DATACRAFT_E2E_VOLUME_DIR` and checks each
+digest. Local runs use `DATACRAFT_E2E_DATA_DIR` instead, as described in the [desktop tests](../desktop/testing.md#端到端).
 
 ## Zero-warning policy
 

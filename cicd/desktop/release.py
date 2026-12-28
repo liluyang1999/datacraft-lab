@@ -85,6 +85,35 @@ def build(startup_budget_ms):
         lock.close()
 
 
+def verified_transition(proof, version, digest):
+    """A marker from the numeric upgrade cannot certify a retired UI backup."""
+    retired = "retired_transition" in proof
+    if retired == ("upgrade" in proof):
+        return False
+    role = "retired" if retired else "previous"
+    other = proof.get(f"{role}_sha256")
+    commit = proof.get(f"{role}_commit")
+    step = proof["retired_transition" if retired else "upgrade"]
+    if (not isinstance(other, str) or not re.fullmatch("[a-f0-9]{64}", other) or other == digest
+            or not isinstance(commit, str) or not re.fullmatch("[a-f0-9]{40}", commit)
+            or not isinstance(step, dict) or step.get("profile_preserved") is not True):
+        return False
+    code = step.get("older_setup_exit")
+    lower, higher = step.get("from"), step.get("to")
+    if (type(code) is not int or code <= 0 or not isinstance(lower, str) or not isinstance(higher, str)):
+        return False
+    try:
+        numbers = [tuple(map(int, version_source.check(value).split("."))) for value in (lower, higher)]
+    except version_source.InvalidVersion:
+        return False
+    if numbers[0] >= numbers[1]:
+        return False
+    if retired:
+        return (lower == version == step.get("reinstalled_version")
+                and step.get("retired_settings_and_activity_restored") is True)
+    return higher == version
+
+
 def outputs(environment, root=ROOT):
     """CI's outputs of a verified installer: version, artifact name and SHA-256."""
     version = version_source.product_version(root)
@@ -119,7 +148,7 @@ def outputs(environment, root=ROOT):
         return 1
     if (not isinstance(proof, dict) or proof.get("installer") != installer.name
             or proof.get("fixture", "") is not None or proof.get("version") != version
-            or proof.get("sha256") != digest):
+            or proof.get("sha256") != digest or not verified_transition(proof, version, digest)):
         print("::error::the installer lifecycle report does not match the product, version and digest")
         return 1
     artifact = (f"{environment.get('ARTIFACT_PREFIX', 'build')}-DatacraftLab-{version}-windows-x64"

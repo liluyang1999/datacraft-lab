@@ -21,10 +21,16 @@ import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
+import javafx.application.Platform;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
+import javafx.beans.value.ObservableValue;
 import javafx.scene.Group;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
@@ -64,6 +70,7 @@ public final class TaskGraph extends Pane {
 
   private final Group edges = new Group();
   private final Group cards = new Group();
+  private final ObservableValue<Node> focus = sceneProperty().flatMap(Scene::focusOwnerProperty);
   private final Map<String, Card> byId = new LinkedHashMap<>();
   private final List<Edge> edgeList = new ArrayList<>();
   private final DoubleProperty flowOffset = new SimpleDoubleProperty();
@@ -78,6 +85,12 @@ public final class TaskGraph extends Pane {
     this.open = open;
     getStyleClass().add("task-graph");
     getChildren().addAll(edges, cards);
+    focus.addListener(
+        (property, before, now) -> {
+          if (now instanceof Card card && card.getParent() == cards) {
+            Platform.runLater(card::reveal);
+          }
+        });
     flow =
         new Timeline(
             new KeyFrame(javafx.util.Duration.ZERO, new KeyValue(flowOffset, 0)),
@@ -229,6 +242,23 @@ public final class TaskGraph extends Pane {
     return new Edge(fromId, toId, curve, head);
   }
 
+  /** Both scroll panes use JavaFX's default 0..1 range. Keep a margin for the focus ring. */
+  private static double revealOffset(
+      double value, double size, double view, double start, double end) {
+    double extent = size - view;
+    if (extent <= 0 || view <= 0) {
+      return value;
+    }
+    double position = value * extent;
+    if (start - GUTTER < position) {
+      return Math.max(0, (start - GUTTER) / extent);
+    }
+    if (end + GUTTER > position + view) {
+      return Math.min(1, (end + GUTTER - view) / extent);
+    }
+    return value;
+  }
+
   /** One task: a ring in its tone, its name, and how long it took or what it waits for. */
   private final class Card extends HBox {
     final String id;
@@ -263,6 +293,35 @@ public final class TaskGraph extends Pane {
               open.accept(current);
             }
           });
+    }
+
+    /** Reveal the log target in both the graph and the page, only when focus moves. */
+    private void reveal() {
+      if (focus.getValue() != this || !isFocusTraversable() || getParent() != cards) {
+        return;
+      }
+      for (Parent node = getParent(); node != null; node = node.getParent()) {
+        if (node instanceof ScrollPane pane) {
+          var content = pane.getContent();
+          var bounds = content.sceneToLocal(localToScene(getLayoutBounds()));
+          var size = content.getLayoutBounds();
+          var view = pane.getViewportBounds();
+          pane.setHvalue(
+              revealOffset(
+                  pane.getHvalue(),
+                  size.getWidth(),
+                  view.getWidth(),
+                  bounds.getMinX(),
+                  bounds.getMaxX()));
+          pane.setVvalue(
+              revealOffset(
+                  pane.getVvalue(),
+                  size.getHeight(),
+                  view.getHeight(),
+                  bounds.getMinY(),
+                  bounds.getMaxY()));
+        }
+      }
     }
 
     void show(String displayName, List<TaskInstance> instances, Coverage coverage) {

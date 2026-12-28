@@ -69,8 +69,8 @@ MODULE_DIRS = {
 DESKTOP_DIRS = {"datacraft-desktop": "desktop"}
 DESKTOP_FLOORS = {"datacraft-desktop": 220}
 DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 223}
-# Five engine cases, four Airflow cases and the real window. Two CSV cases need a shared host path.
-COMPOSE_FLOORS = {"datacraft-desktop": 10}
+# Seven engine cases (including both CSV jobs), four Airflow cases and the real window.
+COMPOSE_FLOORS = {"datacraft-desktop": 12}
 
 # What --project selects: the module directories, the floors per platform, and the notice's title.
 PROJECTS = {
@@ -138,7 +138,7 @@ def host_platform():
     return "windows" if sys.platform == "win32" else "linux"
 
 
-def check(root, floors=None, executed_by_module=None, module_dirs=None):
+def check(root, floors=None, executed_by_module=None, module_dirs=None, *, reject_skipped=False):
     """Returns the list of failure messages; empty when every module meets its floor.
 
     executed_by_module, when given, receives the executed count of each module that has reports.
@@ -159,6 +159,8 @@ def check(root, floors=None, executed_by_module=None, module_dirs=None):
         print(f"{module}: executed {executed} (skipped {skipped}), floor {floor} - {status}")
         if executed < floor:
             failures.append(f"{module} executed {executed} tests, expected at least {floor}")
+        if reject_skipped and skipped:
+            failures.append(f"{module} skipped {skipped} required tests")
     return failures
 
 
@@ -174,7 +176,8 @@ def main(argv=None):
     print(f"floors for tests run on {args.platform}" +
           ("" if args.project == "backend" else f" ({args.project})"))
     executed = {}
-    failures = check(Path(args.root), platform_floors[args.platform], executed, module_dirs)
+    failures = check(Path(args.root), platform_floors[args.platform], executed, module_dirs,
+                     reject_skipped=args.project == "desktop-compose")
     for failure in failures:
         print(f"::error::{failure}")
     if not failures and os.environ.get("GITHUB_ACTIONS"):

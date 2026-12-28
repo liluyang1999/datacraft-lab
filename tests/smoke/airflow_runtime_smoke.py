@@ -28,9 +28,11 @@ def sftp_source(source):
 
     key = paramiko.RSAKey.generate(2048)
     secret = secrets.token_urlsafe(24)
+    contact, auth = threading.Event(), threading.Event()
 
     class Server(paramiko.ServerInterface):
         def check_auth_password(self, username, password):
+            auth.set()
             return AUTH_SUCCESSFUL if username == "datacraft-test" and password == secret else AUTH_FAILED
 
         def get_allowed_auths(self, username):
@@ -77,6 +79,7 @@ def sftp_source(source):
                 if not stop.is_set():
                     failures.append("SFTP listener closed unexpectedly")
                 break
+            contact.set()
             transport = paramiko.Transport(client)
             transports.append(transport)
             transport.add_server_key(key)
@@ -90,11 +93,12 @@ def sftp_source(source):
     thread = threading.Thread(target=serve, name="datacraft-test-sftp")
     thread.start()
     try:
-        yield {
+        connection = {
             "conn_type": "sftp", "host": "127.0.0.1", "port": listener.getsockname()[1],
             "login": "datacraft-test", "password": secret,
             "extra": {"no_host_key_check": False, "host_key": key.get_base64()},
         }
+        yield connection, contact, auth
     finally:
         stop.set()
         listener.close()
@@ -119,8 +123,23 @@ def verify_output(path):
     print(f"Verified output rows: {path.name}", flush=True)
 
 
+def expect_refusal(dag, data, contact, auth, *, mismatch):
+    """The guard blocks an unsafe policy before connecting. A wrong pin stops before login."""
+    name = "mismatch" if mismatch else "unverified"
+    local = data / "nested" / f"{name}.csv"
+    output = data / f"{name}.parquet"
+    contact.clear()
+    auth.clear()
+    refused = dag.test(run_conf={"remote_path": "/input.csv", "local_path": str(local), "output": str(output)})
+    if (refused.state != "failed" or contact.is_set() != mismatch or auth.is_set()
+            or local.exists() or output.exists()):
+        raise AssertionError(f"SFTP {name} did not stop at the expected trust boundary")
+    print(f"Verified host-key guard: {name} refused before authentication and download", flush=True)
+
+
 def run_dags(data):
     from airflow.dag_processing.dagbag import DagBag
+    import paramiko
 
     sys.path.insert(0, str(ROOT / "orchestration/airflow/dags"))
     bag = DagBag(dag_folder=str(ROOT / "orchestration/airflow/dags"))
@@ -147,29 +166,33 @@ def run_dags(data):
     run("datacraft_spark_etl", {"input": str(legacy), "output": str(data / "converted-gbk.parquet"),
                                 "encoding": "GBK"})
     verify_output(data / "converted-gbk.parquet")
-    with sftp_source(source) as connection:
-        os.environ["AIRFLOW_CONN_DATACRAFT_SFTP"] = json.dumps(connection)
+    with sftp_source(source) as (connection, contact, auth):
+        dag = bag.dags["datacraft_sftp_ingest"]
+
+        def download(name):
+            contact.clear()
+            auth.clear()
+            os.environ["AIRFLOW_CONN_DATACRAFT_SFTP"] = json.dumps(connection)
+            local = data / "nested" / f"{name}.csv"
+            output = data / f"{name}.parquet"
+            run("datacraft_sftp_ingest", {"remote_path": "/input.csv", "local_path": str(local),
+                                          "output": str(output)})
+            if not contact.is_set() or not auth.is_set() or local.read_bytes() != source.read_bytes():
+                raise AssertionError("SFTP did not authenticate and download the exact source")
+            verify_output(output)
+
         try:
-            run("datacraft_sftp_ingest", {
-                "remote_path": "/input.csv", "local_path": str(data / "nested/ingest.csv"),
-                "output": str(data / "ingested.parquet"),
-            })
-            if (data / "nested/ingest.csv").read_bytes() != source.read_bytes():
-                raise AssertionError("SFTP content differs from source")
-            verify_output(data / "ingested.parquet")
+            download("ingested")
             # The same server through a connection that would accept any host key. The guard is a
             # hook the task runner calls, so only a real run shows that it still gets called.
             os.environ["AIRFLOW_CONN_DATACRAFT_SFTP"] = json.dumps(
                 {**connection, "extra": {"no_host_key_check": True}})
-            refused = bag.dags["datacraft_sftp_ingest"].test(run_conf={
-                "remote_path": "/input.csv", "local_path": str(data / "nested/unverified.csv"),
-                "output": str(data / "unverified.parquet"),
-            })
-            if refused.state != "failed" or (data / "nested/unverified.csv").exists():
-                raise AssertionError("datacraft_sftp_ingest downloaded through a connection that "
-                                     f"verifies no host key (run state {refused.state})")
-            print("Verified host-key guard: a connection without host-key verification is refused",
-                  flush=True)
+            expect_refusal(dag, data, contact, auth, mismatch=False)
+            other = paramiko.RSAKey.generate(2048).get_base64()
+            os.environ["AIRFLOW_CONN_DATACRAFT_SFTP"] = json.dumps(
+                {**connection, "extra": {"no_host_key_check": False, "host_key": other}})
+            expect_refusal(dag, data, contact, auth, mismatch=True)
+            download("recovered")
         finally:
             os.environ.pop("AIRFLOW_CONN_DATACRAFT_SFTP", None)
 

@@ -204,4 +204,5 @@ notice "Runtime images verified" "The jar builder, datacraft/jvm, datacraft/airf
   "datacraft/spark were built from this commit; the three runtime images run Java $base_runtime;" \
   "the API starts only with a token and answers 401 without it; the Spark image converted and" \
   "counted a file inside its data directory; the initializer ran under UID 1000; the three" \
-  "pipelines ran inside the Airflow image, and the SFTP pipeline was refused without a host key."
+  "pipelines ran inside the Airflow image. SFTP refused disabled checks and a wrong pin," \
+  "then recovered with the original pin."
