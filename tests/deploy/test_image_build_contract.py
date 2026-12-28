@@ -212,18 +212,18 @@ class ImageBuildContractTests(unittest.TestCase):
     def test_a_failed_pull_is_retried_before_the_build_goes_on(self):
         # Docker Hub drops a token request now and then ("failed to fetch anonymous token ... EOF"),
         # which once stopped a local build that a plain rerun then finished.
-        calls = self.run_build(FAILING_PULL="apache/airflow:3.3.2", PULL_FAILURES="2")
-        self.assertEqual(3, calls.count(["pull", "apache/airflow:3.3.2"]))
+        calls = self.run_build(FAILING_PULL="apache/airflow:3.4.1", PULL_FAILURES="2")
+        self.assertEqual(3, calls.count(["pull", "apache/airflow:3.4.1"]))
         built = [(dockerfile(call), target(call)) for call in calls if call[:1] == ["build"]]
         self.assertEqual(BUILD_ORDER[:5], built)
-        self.assertIn("apache/airflow:3.3.2", self.stderr)
+        self.assertIn("apache/airflow:3.4.1", self.stderr)
 
     def test_a_pull_that_keeps_failing_stops_the_build(self):
-        calls = self.run_build(status=1, FAILING_PULL="apache/airflow:3.3.2", PULL_FAILURES="99")
-        self.assertEqual(3, calls.count(["pull", "apache/airflow:3.3.2"]))
+        calls = self.run_build(status=1, FAILING_PULL="apache/airflow:3.4.1", PULL_FAILURES="99")
+        self.assertEqual(3, calls.count(["pull", "apache/airflow:3.4.1"]))
         built = [(dockerfile(call), target(call)) for call in calls if call[:1] == ["build"]]
         self.assertEqual(BUILD_ORDER[:4], built)
-        self.assertIn("apache/airflow:3.3.2", self.stderr)
+        self.assertIn("apache/airflow:3.4.1", self.stderr)
 
     def test_airflow_base_carries_the_fab_security_fixes(self):
         tag = arg_defaults("Dockerfile.airflow")["AIRFLOW_IMAGE"].rsplit(":", 1)[1]
@@ -287,9 +287,8 @@ class ImageBuildContractTests(unittest.TestCase):
         self.assertEqual(2, len(re.findall(r"apt-get -o Acquire::Retries=", jvm)))
 
     def test_the_image_and_the_dag_tests_install_the_security_overrides_last(self):
-        # The Airflow 3.3.2 constraints pin certifi and urllib3 releases that advisories published
-        # later affect. The fixed releases go on top of the constrained install, which would
-        # otherwise put the old ones back, and pip check then proves the result is consistent.
+        # Reassert the TLS pins after pyspark, even when they match the constraints.
+        # pip check must run on the final resolution.
         dockerfile = (DOCKERFILES / "Dockerfile.airflow").read_text(encoding="utf-8")
         self.assertIn("COPY orchestration/airflow/security-overrides.txt /tmp/security-overrides.txt",
                       dockerfile)

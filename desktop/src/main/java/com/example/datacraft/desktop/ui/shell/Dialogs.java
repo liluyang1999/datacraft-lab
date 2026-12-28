@@ -63,6 +63,15 @@ public final class Dialogs {
 
   /** Asks before an action that cannot be undone; the action button names the action. */
   public boolean confirm(String title, String text, String action) {
+    return confirm(title, text, action, false);
+  }
+
+  /** A new intent after an ambiguous write must require explicit selection of the action. */
+  public boolean confirmWithCancelDefault(String title, String text, String action) {
+    return confirm(title, text, action, true);
+  }
+
+  private boolean confirm(String title, String text, String action, boolean cancelDefault) {
     Alert alert = new Alert(Alert.AlertType.NONE);
     ButtonType confirm = new ButtonType(action, ButtonBar.ButtonData.OK_DONE);
     ButtonType cancel = new ButtonType("取消", ButtonBar.ButtonData.CANCEL_CLOSE);
@@ -70,6 +79,13 @@ public final class Dialogs {
     alert.setTitle(title);
     alert.setHeaderText(null);
     alert.setContentText(text);
+    if (cancelDefault) {
+      var accept = (javafx.scene.control.Button) alert.getDialogPane().lookupButton(confirm);
+      var dismiss = (javafx.scene.control.Button) alert.getDialogPane().lookupButton(cancel);
+      accept.setDefaultButton(false);
+      dismiss.setDefaultButton(true);
+      alert.setOnShown(event -> dismiss.requestFocus());
+    }
     style(alert);
     return alert.showAndWait().filter(confirm::equals).isPresent();
   }

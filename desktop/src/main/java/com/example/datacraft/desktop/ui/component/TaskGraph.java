@@ -57,7 +57,7 @@ public final class TaskGraph extends Pane {
   }
 
   static final double CARD_WIDTH = 176;
-  static final double CARD_HEIGHT = 52;
+  static final double CARD_HEIGHT = 72;
   private static final double GUTTER = 12;
   static final double COLUMN_GAP = 56;
   static final double ROW_GAP = 18;
@@ -234,6 +234,7 @@ public final class TaskGraph extends Pane {
     final String id;
     private final StatusRing ring = StatusRing.dot();
     private final Label name = Controls.compactLabel("");
+    private final Label target = Controls.compactLabel("", "caption");
     private final Label meta = Controls.compactLabel("");
     private final Tooltip tip = new Tooltip();
     private RunTone tone;
@@ -245,7 +246,7 @@ public final class TaskGraph extends Pane {
       getStyleClass().addAll("task-card", "none");
       name.getStyleClass().addAll("task-name", "latin");
       meta.getStyleClass().add("caption");
-      VBox text = new VBox(2, name, meta);
+      VBox text = new VBox(1, name, meta, target);
       text.setMinWidth(0);
       HBox.setHgrow(text, javafx.scene.layout.Priority.ALWAYS);
       getChildren().addAll(ring, text);
@@ -267,7 +268,7 @@ public final class TaskGraph extends Pane {
     void show(String displayName, List<TaskInstance> instances, Coverage coverage) {
       name.setText(displayName == null || displayName.isBlank() ? id : displayName);
       TaskInstance shown = representative(instances);
-      current = shown;
+      current = coverage == Coverage.STALE ? null : shown;
       setUserData(shown);
       RunTone next = shown == null ? RunTone.NONE : shown.tone();
       boolean partial = coverage == Coverage.PARTIAL;
@@ -281,7 +282,7 @@ public final class TaskGraph extends Pane {
         getStyleClass().removeAll(Tones.ALL);
         getStyleClass().add(toneClass);
       }
-      boolean openable = shown != null && shown.tryNumber() >= 1;
+      boolean openable = current != null && current.tryNumber() >= 1;
       if (openable != getStyleClass().contains("openable")) {
         if (openable) {
           getStyleClass().add("openable");
@@ -310,13 +311,16 @@ public final class TaskGraph extends Pane {
               (shown.mapIndex() >= 0 ? "映射 " + shown.mapIndex() + " · " : "")
                   + "第 "
                   + shown.tryNumber()
-                  + " 次尝试";
+                  + " 次";
         }
       }
+      target.setText(log);
+      target.setVisible(openable);
+      target.setManaged(openable);
       ring.set(toneClass, detail);
       meta.setText(detail);
       String description =
-          name.getText() + "\n" + detail + (openable ? "\n" + log + " · 查看日志" : "");
+          name.getText() + "\n" + detail + (openable ? "\n" + log + "尝试 · 查看日志" : "");
       tip.setText(description);
       setAccessibleText(description.replace('\n', ' '));
       if (tone != next || Motion.reduced()) {
@@ -345,7 +349,8 @@ public final class TaskGraph extends Pane {
       return tries.stream()
           .max(
               Comparator.comparingInt((TaskInstance task) -> weight(task.tone()))
-                  .thenComparing(task -> task.startDate().orElse(Instant.MIN)))
+                  .thenComparing(task -> task.startDate().orElse(Instant.MIN))
+                  .thenComparingInt(TaskInstance::mapIndex))
           .orElse(null);
     }
 

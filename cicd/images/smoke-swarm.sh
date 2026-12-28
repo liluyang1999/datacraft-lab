@@ -223,10 +223,16 @@ settle "$timeout" "First deployment"
 # The engine API has no published port: it answers on the overlay network, and its token only.
 [[ "$(docker service inspect --format '{{len .Endpoint.Ports}}' "${stack}_datacraft-api")" == 0 ]] ||
   fail "The stack publishes a port of datacraft-api."
-docker run --rm --network "${stack}_datacraft-net" --env-file "$env_file" \
-  --volume "$PWD/cicd/images/check_access.py:/check_access.py:ro" --entrypoint python \
-  datacraft/airflow:latest -B /check_access.py --api http://datacraft-api:8080 ||
-  fail "datacraft-api on the overlay network does not answer its token, or answers without it."
+revision=$(python3 -B cicd/release/version.py)
+check_runtime() {
+  check_running_cli "$(container datacraft-api)" datacraft/jvm:latest "$revision"
+  check_running_cli "$(container airflow-worker)" datacraft/airflow:latest "$revision"
+  docker run --rm --network "${stack}_datacraft-net" --env-file "$env_file" \
+    --volume "$PWD/cicd/images/check_access.py:/check_access.py:ro" --entrypoint python \
+    datacraft/airflow:latest -B /check_access.py --expected-version "$revision" --api http://datacraft-api:8080 ||
+    fail "datacraft-api on the overlay network does not answer its token, or answers without it."
+}
+check_runtime
 # The Airflow UI is published through the routing mesh and signs the generated admin in.
 web_port=$(docker service inspect --format '{{(index .Endpoint.Ports 0).PublishedPort}}' "${stack}_airflow-apiserver")
 python3 -B cicd/images/check_access.py --env-file "$env_file" --airflow "http://127.0.0.1:$web_port" ||
@@ -284,6 +290,7 @@ for service in airflow-init "${services[@]:2}"; do
   [[ "$(specified_image "$service")" == "$registry/datacraft-"*":$second"* ]] ||
     fail "${stack}_$service was not moved to the tag $second."
 done
+check_runtime
 grep -qx success <<< "$(airflow_cli dags state datacraft_engine_jobs swarm-rehearsal)" ||
   fail "The run from before the upgrade is not in the metadata database any more."
 run_dag swarm-rehearsal-upgraded

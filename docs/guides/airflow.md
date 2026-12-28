@@ -2,7 +2,7 @@
 
 Airflow is the **orchestrator only** — it schedules and sequences the JVM artifacts (the
 `datacraft-cli` jar) and never re-implements business logic. DAGs target **Apache Airflow 3.x** and
-are tested against **3.3.2** with its matching provider constraints.
+are tested against **3.4.1** with its matching provider constraints.
 
 ## Layout
 
@@ -104,8 +104,8 @@ See section 6 of the [deployment guide](deployment.md) (in Chinese).
 type). The SFTP provider is required: a missing provider is a visible DAG import error. Downloads
 create parent directories after the [data-path guard](#data-paths), and a failed download blocks conversion.
 
-The SSH provider accepts any server key unless the connection says otherwise: without `host_key` it
-defaults `no_host_key_check` to true and only logs a warning. Pin the server key in the connection
+The download requires an explicit trust choice even when the SSH provider defaults to checking
+known hosts. Pin the server key in the connection
 extra, for example `{"host_key": "ssh-ed25519 AAAA..."}`, or set `"no_host_key_check": false` and
 provide a `known_hosts` file for the Airflow user. Never set `no_host_key_check: true` or
 `allow_host_key_change: true`. The download task checks the connection before connecting and fails
@@ -139,56 +139,36 @@ networked storage before removing that placement constraint.
 
 ## Security fixes over the constraints
 
-The constraints of Airflow 3.3.2 fix every Python dependency at its release of 2026-09-17, and the
-official `apache/airflow:3.3.2` image is built with them. Advisories published since then affect
-18 of the image's 440 Python packages (OSV, 2026-10-26). Two of them can be reached by this
-deployment and have a fix in a compatible release, so `orchestration/airflow/security-overrides.txt`
-installs the fixed release over the constrained one, in the image (`deploy/docker/Dockerfile.airflow`)
-and in CI (`cicd/airflow/install-airflow.sh`), followed by `pip check`:
+Use the [Airflow 3.4.1 constraints](https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.13.txt)
+and the matching FAB provider 3.12.0. The connections API in older versions can disclose
+provider-specific configuration. See [CVE-2026-107474](https://airflow.apache.org/security/cve-2026-107474/)
+and [CVE-2026-101030](https://airflow.apache.org/security/cve-2026-101030/).
+The security check requires 3.4.1 or later for both the meta-package and core.
+The image and CI reassert certifi 2026.11.20 and urllib3 2.8.0 after installing pyspark.
+These versions match the constraints. Both remain in the installed-package and OSV checks.
 
-| Package | Constrained | Installed | Advisory |
-| --- | --- | --- | --- |
-| certifi | 2026.7.22 | 2026.10.23 | GHSA-6q48-6c7w-9gw2 (critical): the bundle trusts `emSign ECC Root CA - G3`, below which eight intermediate CAs have compromised keys; every outbound TLS connection through requests or httpx trusts them. 2026.10.23 no longer carries that root. |
-| urllib3 | 2.7.0 | 2.8.0 | GHSA-8988-9cw3-xx77 and GHSA-vxq7-64xx-v4gw (high): the TLS settings of an HTTPS proxy can be ignored, and an unbounded chunk-size line is buffered. |
-
-`cicd/airflow/check_security_floor.py` requires each of these releases, in the dags job and inside
-the image, and the weekly advisory check asks OSV about them. Remove a line once the constraints of
-the Airflow version in use pin that release or a newer one. The other advisories wait for the next
-Airflow release, because this deployment does not reach them:
-
-- Windows only: Werkzeug 3.1.8, Mako 1.4.1, setuptools 84.0.0, two of the three filelock
-  advisories and uv's wheel path traversal.
-- Code the deployment does not run: the Google and Snowflake providers, litellm, GitPython (Git DAG
-  bundles), virtualenv and uv (virtual-environment operators, uv's own CA store), tornado (no
-  Airflow module imports it; Flower is not deployed), oauthlib (FAB is configured for password
-  login), opentelemetry-api (tracing is off) and the third filelock advisory (`ReadWriteLock`).
-- aiohttp 3.14.3 and multidict 6.8.0: most advisories concern aiohttp's server, and nothing here
-  runs one (the API server and the worker log server run on uvicorn); the client-side ones need
-  HTTP hooks or triggers, which no DAG uses.
-- PyJWT 2.14.0: both advisories need a remote JWKS client or OKP (EdDSA) keys. Airflow uses those
-  only with `jwt_private_key_path` or `trusted_jwks_url`; the stacks sign task tokens with
-  `AIRFLOW__API_AUTH__JWT_SECRET` instead.
+Before an upgrade, rehearse with an isolated metadata backup, the matching encryption key,
+DAGs and provider list. Verify FAB permissions, the API and all three DAGs before switching.
+See the [3.4 release notes](https://airflow.apache.org/docs/apache-airflow/3.4.1/release_notes.html)
+for connection updates, retention and role changes. To recover, restore the pre-upgrade database
+and matching runtime together in isolation. Do not start the old runtime on a migrated database.
 
 ## Tests (Linux / WSL)
 
 Run these commands from the repository root. Install Airflow with the constraints file for your
-environment's own Python minor version; the commands below derive it the same way
+environment's own Python minor version; the install script derives it the same way
 `deploy/docker/Dockerfile.airflow` does. CI does the same with `cicd/airflow/install-airflow.sh`
-on Python 3.13, the Python of the `apache/airflow:3.3.2` base image; inside an activated virtual
+on Python 3.13, the Python of the `apache/airflow:3.4.1` base image; inside an activated virtual
 environment the script installs the providers, pyspark and the security overrides in one step.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python_minor=$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-pip install 'apache-airflow==3.3.2' -r orchestration/airflow/requirements.txt \
-  --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-${python_minor}.txt"
-pip install 'apache-airflow==3.3.2' -r orchestration/airflow/security-overrides.txt
+bash cicd/airflow/install-airflow.sh
 python -B cicd/airflow/check_security_floor.py
 PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests/orchestration -v
 
 # Real DAG execution, packaged CLI, Spark, and a temporary local SFTP server:
-pip install 'apache-airflow==3.3.2' 'pyspark==4.2.0'
 python -B tests/smoke/airflow_runtime_smoke.py \
   --jar modules/interfaces/datacraft-cli/target/datacraft-cli.jar
 ```

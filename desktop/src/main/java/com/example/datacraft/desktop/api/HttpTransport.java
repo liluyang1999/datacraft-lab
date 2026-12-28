@@ -1,5 +1,6 @@
 package com.example.datacraft.desktop.api;
 
+import com.example.datacraft.desktop.app.BuildInfo;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,7 +52,7 @@ public final class HttpTransport implements AutoCloseable {
 
   public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
   public static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
-  static final String USER_AGENT = "datacraft-desktop/0.1";
+  static final String USER_AGENT = "datacraft-desktop/" + BuildInfo.version();
 
   private final ObjectMapper json =
       new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);

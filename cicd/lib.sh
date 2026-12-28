@@ -8,6 +8,19 @@ export REPO_ROOT
 # The shaded CLI jar the build produces, relative to REPO_ROOT; CI sets CLI_JAR to the same path.
 export CLI_JAR=${CLI_JAR:-modules/interfaces/datacraft-cli/target/datacraft-cli.jar}
 
+# Compare the running container's immutable image ID to the build, then exercise its own jar.
+# --help is a usage error (exit 2). Do not print arbitrary output from an unexpected image.
+check_running_cli() { # container image expected-version
+  local built running usage rc=0
+  built=$(docker image inspect --format '{{.Id}}' "$2")
+  running=$(docker container inspect --format '{{.Image}}' "$1")
+  [[ "$built" =~ ^sha256:[0-9a-f]{64}$ && "$running" == "$built" ]] || fail "unexpected image"
+  usage=$(docker exec "$1" java -jar /opt/datacraft/datacraft-cli.jar --help 2>&1) || rc=$?
+  if [[ "$rc" != 2 ]] || ! grep -Fxq "datacraft-lab $3" <<< "$usage"; then
+    fail "unexpected CLI"
+  fi
+}
+
 # workflow_data TEXT: TEXT as the message of a GitHub workflow command. Without the escapes a
 # message would end at its first line break, and the rest would be ordinary log output.
 workflow_data() {

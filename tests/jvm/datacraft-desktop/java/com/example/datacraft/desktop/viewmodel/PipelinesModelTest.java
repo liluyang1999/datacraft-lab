@@ -106,12 +106,28 @@ class PipelinesModelTest {
     assertEquals(RunTone.FAILED, failed.tone());
     assertEquals(100, failed.mapIndex());
     String log = route + "/load/logs/2";
-    backends.airflow.on("GET " + log, 200, "{\"content\":[\"mapped log\"]}");
+    backends.airflow.on(
+        "GET " + log, 200, "{\"content\":[\"mapped log\"],\"continuation_token\":\"more\"}");
     model.openLog(failed);
     ui.until("the mapped log arrived", () -> !model.logLoading().get());
     assertTrue(
         backends.airflow.requests().stream()
             .anyMatch(r -> r.path().equals(log) && r.query().contains("map_index=100")));
+    assertFalse(model.logLines().isEmpty());
+    backends.airflow.on("GET " + log, 403, "{}");
+    model.loadMoreLog();
+    ui.until("losing access discards the old part", () -> !model.logProblem().get().isBlank());
+    assertTrue(model.logLines().isEmpty());
+    assertTrue(model.logNext().get().isEmpty());
+    model.applyTasks(
+        new PipelinesModel.RunTasks(
+            ETL,
+            run.runId(),
+            new com.example.datacraft.desktop.api.AirflowModels.MonitorPage<>(
+                List.of(model.tasks().getFirst()), java.util.OptionalLong.of(1))));
+    assertFalse(model.hasLogTarget());
+    assertTrue(model.logLines().isEmpty());
+    assertFalse(model.openLog(failed));
   }
 
   @Test
@@ -159,6 +175,7 @@ class PipelinesModelTest {
     ui.until("second page failure", () -> !model.taskProblem().get().isBlank());
     assertEquals(
         last, model.taskPage().get(), "do not replace a good read with half a failed fetch");
+    assertFalse(model.openLog(model.tasks().getFirst()));
     model.applyRuns(new PipelinesModel.DagRuns(ETL, List.copyOf(model.runs())));
     assertFalse(model.taskProblem().get().isBlank(), "run status is independent");
     backends.airflow.on(path, 403, "{}");
@@ -215,13 +232,63 @@ class PipelinesModelTest {
   }
 
   @Test
+  void aLostTriggerReceiptIsConfirmedByExactReadWithoutResubmission() throws Exception {
+    String path = "/api/v2/dags/" + ETL + "/dagRuns";
+    AtomicReference<String> issued = new AtomicReference<>();
+    backends.airflow.on(
+        "POST " + path,
+        request -> {
+          String id = request.runId();
+          issued.set(id);
+          backends.airflow.on(
+              "GET " + path + "/" + id,
+              200,
+              "{\"dag_run_id\":\""
+                  + id
+                  + "\",\"dag_id\":\""
+                  + ETL
+                  + "\",\"state\":\"queued\",\"run_type\":\"manual\",\"run_after\":\"2026-10-27T10:00:00Z\"}");
+          return StubServer.Answer.disconnect();
+        });
+    model.selectDag(ETL);
+    model.trigger(ETL, java.util.Map.of("private", "synthetic-value"), "synthetic-note").join();
+    assertFalse(issued.get().isBlank());
+    ui.until("the confirmed run is selected", () -> issued.get().equals(model.selectedRun().get()));
+    assertEquals(
+        1L,
+        backends.airflow.requests().stream()
+            .filter(request -> request.method().equals("POST") && request.path().equals(path))
+            .count());
+    assertEquals(
+        1L,
+        backends.airflow.requests().stream()
+            .filter(request -> request.path().equals(path + "/" + issued.get()))
+            .count());
+    var entry =
+        context.activity().recent(10).join().stream()
+            .filter(
+                item ->
+                    item.source()
+                        == com.example.datacraft.desktop.store.ActivityRepository.Source.AIRFLOW)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(
+        com.example.datacraft.desktop.store.ActivityRepository.Level.SUCCESS, entry.level());
+    assertFalse(entry.toString().contains("synthetic-"));
+  }
+
+  @Test
   void triggeringSendsPreciseConfigurationAsJsonNumbers() throws Exception {
     backends.airflow.on(
         "POST /api/v2/dags/" + ETL + "/dagRuns",
-        200,
-        "{\"dag_run_id\":\"manual-precision\",\"dag_id\":\""
-            + ETL
-            + "\",\"state\":\"queued\",\"conf\":{}}");
+        request ->
+            StubServer.Answer.json(
+                200,
+                "{\"dag_run_id\":\""
+                    + request.runId()
+                    + "\",\"dag_id\":\""
+                    + ETL
+                    + "\",\"state\":\"queued\",\"run_type\":\"manual\",\"run_after\":\"2026-10-27T10:00:00Z\",\"conf\":{}}"));
     String configuration =
         "{\"decimal\":0.12345678901234567890123456789,\"large\":1e400,\"small\":1e-400}";
     model.trigger(ETL, model.parseConf(configuration).value().orElseThrow(), "").join();

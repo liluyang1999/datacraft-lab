@@ -13,6 +13,7 @@ import com.example.datacraft.desktop.service.PipelineService;
 import com.example.datacraft.desktop.service.Poller;
 import com.example.datacraft.desktop.service.Session;
 import com.example.datacraft.desktop.service.Ticker;
+import com.example.datacraft.desktop.service.TriggerService;
 import com.example.datacraft.desktop.util.Lists;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -75,6 +76,8 @@ public final class PipelinesModel implements Visibility {
   private final Poller<RunTasks> taskPoller;
   private boolean visible;
   private int pausesInFlight;
+  private Session.Connection active;
+  private DagRun confirmed;
   private long connectionGeneration;
   // Read by the pollers off the UI thread, written on it.
   private volatile String polledDag;
@@ -156,11 +159,13 @@ public final class PipelinesModel implements Visibility {
             this::taskFailed,
             () -> preferences.refresh().scale(ACTIVE),
             ui);
-    connected.set(session.current().isPresent());
+    active = session.current().orElse(null);
+    connected.set(active != null);
     session.subscribe(
         connection ->
             ui.execute(
                 () -> {
+                  active = connection.orElse(null);
                   connectionGeneration++;
                   pausesInFlight = 0;
                   connected.set(connection.isPresent());
@@ -192,6 +197,16 @@ public final class PipelinesModel implements Visibility {
     }
     List<DagRun> fresh = answer.runs();
     detailProblem.set("");
+    // Keep the exact receipt visible until it reaches the recent-runs page.
+    if (confirmed != null
+        && fresh.stream().noneMatch(run -> run.runId().equals(confirmed.runId()))) {
+      fresh =
+          java.util.stream.Stream.concat(java.util.stream.Stream.of(confirmed), fresh.stream())
+              .limit(RUNS)
+              .toList();
+    } else {
+      confirmed = null;
+    }
     Lists.reconcile(runs, fresh, DagRun::runId);
     runsLoaded.set(true);
     runsActive = runs.stream().anyMatch(run -> run.tone().active());
@@ -215,6 +230,15 @@ public final class PipelinesModel implements Visibility {
         || !answer.runId().equals(selectedRun.get())) {
       return;
     }
+    if (logTarget != null
+        && answer.page().rows().stream()
+            .noneMatch(
+                task ->
+                    task.taskId().equals(logTarget.taskId())
+                        && task.mapIndex() == logTarget.mapIndex()
+                        && task.tryNumber() == logTarget.tryNumber())) {
+      closeLog();
+    }
     taskPage.set(answer.page());
     taskProblem.set("");
     boolean finished = selected().map(run -> !run.tone().active()).orElse(false);
@@ -226,18 +250,22 @@ public final class PipelinesModel implements Visibility {
   private void taskFailed(Throwable failure) {
     // A run-list refresh is not evidence that the task instances recovered. A transient outage
     // may preserve the last read in this scope, but a loss of access must not.
-    if (ApiException.of(failure)
+    closeLog();
+    if (accessLost(failure)) {
+      taskPage.set(null);
+    }
+    taskProblem.set(PipelineService.describe(failure));
+  }
+
+  private static boolean accessLost(Throwable failure) {
+    return ApiException.of(failure)
         .map(
-            api ->
-                switch (api.error()) {
+            error ->
+                switch (error.error()) {
                   case UNAUTHORIZED, FORBIDDEN, NOT_FOUND -> true;
                   default -> false;
                 })
-        .orElse(false)) {
-      taskPage.set(null);
-      closeLog();
-    }
-    taskProblem.set(PipelineService.describe(failure));
+        .orElse(false);
   }
 
   private void resetTasks() {
@@ -257,6 +285,7 @@ public final class PipelinesModel implements Visibility {
     }
     selectedDag.set(dagId);
     polledDag = dagId;
+    confirmed = null;
     selectedRun.set(null);
     polledRun = null;
     runs.clear();
@@ -302,6 +331,9 @@ public final class PipelinesModel implements Visibility {
   public void selectRun(String runId) {
     if (runId != null && runId.equals(selectedRun.get())) {
       return;
+    }
+    if (confirmed != null && !confirmed.runId().equals(runId)) {
+      confirmed = null;
     }
     selectedRun.set(runId);
     polledRun = runId;
@@ -365,27 +397,64 @@ public final class PipelinesModel implements Visibility {
     }
   }
 
-  /** Triggers a run of the selected DAG; on success the new run is selected and followed. */
-  public CompletableFuture<DagRun> trigger(String dagId, Map<String, Object> conf, String note) {
+  public CompletableFuture<Optional<String>> pendingTrigger(String dagId) {
+    return active == null
+        ? CompletableFuture.completedFuture(Optional.empty())
+        : service.triggers().pending(active, dagId);
+  }
+
+  public CompletableFuture<TriggerService.Result> trigger(
+      String dagId, Map<String, Object> conf, String note) {
+    return active == null
+        ? disconnected()
+        : follow(dagId, service.triggers().submit(active, dagId, conf, note));
+  }
+
+  public CompletableFuture<TriggerService.Result> confirmTrigger(String dagId, String id) {
+    return active == null
+        ? disconnected()
+        : follow(dagId, service.triggers().confirm(active, dagId, id));
+  }
+
+  public CompletableFuture<Boolean> abandonTrigger(String dagId, String id) {
+    return active == null ? disconnected() : service.triggers().abandon(active, dagId, id);
+  }
+
+  private static <T> CompletableFuture<T> disconnected() {
+    return CompletableFuture.failedFuture(new IllegalStateException("连接已断开。"));
+  }
+
+  private CompletableFuture<TriggerService.Result> follow(
+      String dagId, CompletableFuture<TriggerService.Result> request) {
     long generation = connectionGeneration;
-    return service
-        .trigger(dagId, conf, note)
-        .whenComplete(
-            (run, failure) -> {
-              if (failure == null) {
-                ui.execute(
-                    () -> {
-                      if (generation != connectionGeneration) {
-                        return;
+    return request.thenApply(
+        result -> {
+          if (result instanceof TriggerService.Confirmed receipt) {
+            ui.execute(
+                () -> {
+                  if (generation != connectionGeneration || !service.current(active)) {
+                    return;
+                  }
+                  if (dagId.equals(selectedDag.get())) {
+                    DagRun run = receipt.run();
+                    if (runs.stream().noneMatch(item -> item.runId().equals(run.runId()))) {
+                      confirmed = run;
+                      runs.addFirst(run);
+                      if (runs.size() > RUNS) {
+                        runs.removeLast();
                       }
-                      if (dagId.equals(selectedDag.get())) {
-                        selectRun(run.runId());
-                        runPoller.refresh();
-                      }
-                      dagPoller.refresh();
-                    });
-              }
-            });
+                      runsLoaded.set(true);
+                    }
+                    selectRun(run.runId());
+                    if (visible) {
+                      runPoller.restart();
+                    }
+                  }
+                  dagPoller.refresh();
+                });
+          }
+          return result;
+        });
   }
 
   /** The known parameters of a DAG, for the trigger form. */
@@ -470,6 +539,8 @@ public final class PipelinesModel implements Visibility {
     String runId = selectedRun.get();
     if (dagId == null
         || runId == null
+        || !service.current(active)
+        || !taskProblem.get().isBlank()
         || task == null
         || task.tryNumber() < 1
         || tasks().stream().noneMatch(row -> row == task)) {
@@ -489,6 +560,10 @@ public final class PipelinesModel implements Visibility {
     if (logTarget != null && !logNext.get().isEmpty()) {
       loadLog();
     }
+  }
+
+  public boolean hasLogTarget() {
+    return logTarget != null;
   }
 
   public void closeLog() {
@@ -511,6 +586,7 @@ public final class PipelinesModel implements Visibility {
     logLoading.set(true);
     service
         .log(
+            active,
             target.dagId(),
             target.runId(),
             target.taskId(),
@@ -529,6 +605,11 @@ public final class PipelinesModel implements Visibility {
                         return;
                       }
                       if (failure != null) {
+                        if (accessLost(failure)) {
+                          logLines.clear();
+                          logChars = 0;
+                          logNext.set("");
+                        }
                         logProblem.set(PipelineService.describe(failure));
                         return;
                       }

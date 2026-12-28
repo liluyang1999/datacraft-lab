@@ -335,7 +335,8 @@ class ViewContentTest {
                       true,
                       RunTone.SUCCESS,
                       "成功",
-                      context.clock().instant(),
+                      Optional.of(context.clock().instant()),
+                      Optional.empty(),
                       Optional.of(Duration.ofSeconds(1))));
           root.applyCss();
           root.layout();

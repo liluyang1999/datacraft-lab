@@ -34,7 +34,10 @@
   `bytes` 显示为大小；`rows`、`columns`、`expectedRows` 的小计数按千分位，大计数可缩写为万、亿或科学计数法。
   “指标详情”保留全部原始键和值，复制不使用缩写后的显示值；未知指标不按计数猜测转换。
 
-## Airflow 3.3.2 REST API v2（`AirflowClient`）
+## Airflow REST API v2（`AirflowClient`）
+
+部署目标为 3.4.1。桌面保留 3.3.2 的接口回归，包括 `awaiting_input`。
+这项兼容性不改变[部署安全下限](../guides/airflow.md#security-fixes-over-the-constraints)。
 
 接口取自 `apache/airflow:3.3.2` 镜像内的 OpenAPI 定义（`v2-rest-api-generated.yaml` 与 FAB 的
 `v2-fab-auth-manager-generated.yaml`）。
@@ -48,19 +51,28 @@
 | `setPaused(dag, paused)` | `PATCH /api/v2/dags/{dag_id}` `{"is_paused":…}` | 暂停或恢复调度 |
 | `runs(dag, limit)` | `GET /api/v2/dags/{dag_id}/dagRuns?limit={limit}&order_by=-run_after` | 泳道最多 20 次，选中后最多 25 次 |
 | `tasks(dag)` | `GET /api/v2/dags/{dag_id}/tasks` → `{"tasks":[{"task_id","task_display_name","downstream_task_ids","operator_name"…}]}` | DAG 的形状：任务与下游任务，画成流水线视图的图；每个 DAG 每个连接只读一次 |
-| `trigger(dag, conf, note)` | `POST /api/v2/dags/{dag_id}/dagRuns` `{"logical_date":null,"conf":{…},"note":…}` | 触发一次运行 |
+| `trigger(dag, id, conf, note)` | `POST /api/v2/dags/{dag_id}/dagRuns`，含 `dag_run_id`、`logical_date: null`、`conf` 和可选 `note` | 发送一次意图，认证续期保留请求体 |
+| `triggeredRun(dag, id)` | `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}` | 只核对指定 ID，无需依赖近期列表 |
 | `taskInstances(dag, run)` | `GET /api/v2/dags/{dag_id}/dagRuns/{run_id}/taskInstances?limit=100&order_by=id[&offset=…]` | 所选运行的任务状态与可见总数 |
 | `importErrors()` | `GET /api/v2/importErrors?limit=50&order_by=-timestamp` | 首屏与可见总数，含解析失败的文件、时间与堆栈 |
 | `pools()` | `GET /api/v2/pools?limit=50&order_by=name` | 首屏与可见总数，含总数、运行、排队、已调度、延后和空闲槽位，`slots` 为 -1 表示不限 |
 | `activeTasks()` | `GET /api/v2/dags/~/dagRuns/~/taskInstances?limit=50&order_by=-start_date&state=running&state=queued&state=scheduled&state=deferred&state=up_for_retry&state=up_for_reschedule&state=restarting&state=awaiting_input` | 当前连接可见的任务首屏与 total_entries（`~` 表示任意 DAG 与运行） |
 | `log(dag, run, task, map_index, try, token)` | `GET …/taskInstances/{task_id}/logs/{try_number}?full_content=false[&map_index=…][&token=…]`，`Accept: application/json` | 分段读取日志，`continuation_token` 取下一段；映射任务带上 `map_index` |
 
+- 每次新提交分配 `manual__datacraft_<UUID>`。核对两处返回的 DAG、运行 ID、手动类型、已知运行状态和有效
+  `run_after`。丢失回执、5xx、409 或无法验证的成功响应，最多自动读一次原 ID。409 本身不能确认。
+  读到 403、404、错误身份或非法内容仍待确认。人工核对也只读。登录失败、写请求明确收到 400、401、403、
+  404 或 422 才按未触发处理。收到 401 最多重新登录一次，发送前复核原连接。
+  参考 Airflow 3.3.2 的[请求结构](https://github.com/apache/airflow/blob/3.3.2/airflow-core/src/airflow/api_fastapi/core_api/datamodels/dag_run.py#L206-L243)
+  和[触发路由](https://github.com/apache/airflow/blob/3.3.2/airflow-core/src/airflow/api_fastapi/core_api/routes/public/dag_run.py#L715-L766)。
+- 列表仍按 `run_after` 排序。时间线和开始时间只使用 `start_date`，没有实际开始时不推算耗时或生成纪元时间。
+  详情展示原始时刻在本地时区的偏移和 UTC 值。已确认运行可在列表刷新追上之前立即选中。
 - 所选运行按不可变的实例 `id` 排序。首批非空、总数可信且仍有余项时，以实际已读行数为 `offset` 再读一次。
   每页至多 100 行。两次请求不是事务快照；总数变化仅保留首批并提示总数未知，超出两页则明示部分覆盖。
   两页都验证 DAG 与运行、任务标识、映射序号和尝试次数；跨页任务与映射序号组合不能重复。
   `state: null` 表示未开始，与未读取到实例不同。非法或缺失总数、总数小于已读行数、
   达到 `total_entries_limit` 的计数下限都不能判为完整。映射日志精确传递 `map_index` 和 `try_number`。
-  同一运行的暂时故障标为上次数据，最终 401、403、404 清除任务页和日志。切换运行不携带旧日志。
+  同一运行的暂时故障标为上次数据，关闭日志并停用入口。最终 401、403、404 清除任务页和日志。日志续读失权也清除已读段。
 - 监控三项独立读取。仅当 `total_entries` 是非负长整数、与有效行数相等且每个标识唯一时，才能判为完整。
   等待人工输入和等待重试分别提醒，数量及详情仅来自可见页。任务键包含 DAG、运行、任务和映射序号。丢失或不合法的总数保留可用行并给出范围提醒。
   重复键、超过 50 行、标识无效或 HTTP 故障仅使该项未更新，不覆盖已有行。
@@ -72,11 +84,12 @@
 - 认证：先用配置中的用户名与口令换取 JWT，放在内存里，按令牌里的 `exp` 提前 60 s 续期；
   任一请求得到 401 时重新登录一次并重试，仍是 401 即报 `UNAUTHORIZED`（“用户名或口令不正确”）。
   JWT 不写入磁盘。
-- 路径中的 `dag_id`、`dag_run_id`、`task_id` 逐段百分号编码（手动触发的运行 ID 含 `:` 与 `+`）。
+- 路径中的 `dag_id`、`dag_run_id`、`task_id` 逐段百分号编码（兼容含 `:` 与 `+` 的运行 ID）。
 - 状态：DAG 运行 `queued`、`running`、`success`、`failed`；任务实例另有 `scheduled`、`up_for_retry`、
   `up_for_reschedule`、`upstream_failed`、`skipped`、`deferred`、`removed`、`restarting`、
   `awaiting_input`，以及尚未调度时的 `null`。界面把它们归为成功、运行中、等待、失败、无五类（见界面设计）。
-- 错误：409（运行 ID 冲突）与 422（请求体校验失败）→ `REJECTED`，附服务端 `detail`（422 的字段列表写成一行，
+- 客户端协议层将 409 和 422 映射为 `REJECTED`，触发服务按上面的规则单独处理冲突并屏蔽服务端正文。
+  其他调用的 `detail` 由客户端提取（422 的字段列表写成一行，
   409 的对象只取 `reason`，不显示其中的 SQL 语句）；403 → `FORBIDDEN`
   （账号没有对应权限）；404 → `NOT_FOUND`。
 

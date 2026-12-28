@@ -47,7 +47,8 @@ public final class OverviewModel implements Visibility {
       boolean pipeline,
       RunTone tone,
       String state,
-      Instant startedAt,
+      Optional<Instant> startedAt,
+      Optional<Instant> queuedAt,
       Optional<Duration> duration) {}
 
   /** How the runs on screen ended: the donut of the overview. */
@@ -195,7 +196,8 @@ public final class OverviewModel implements Visibility {
               false,
               RunTone.of(run.status()),
               Labels.state(run.status()),
-              run.startedAt(),
+              Optional.of(run.startedAt()),
+              Optional.empty(),
               Optional.of(run.duration())));
     }
     for (DagRow row : dags) {
@@ -207,7 +209,8 @@ public final class OverviewModel implements Visibility {
                 true,
                 run.tone(),
                 Labels.state(run.state()),
-                run.startDate().orElse(run.runAfter()),
+                run.startDate(),
+                run.queuedAt(),
                 run.duration()));
       }
     }
@@ -216,7 +219,10 @@ public final class OverviewModel implements Visibility {
       counted = counted.with(item.tone());
     }
     mix.set(counted);
-    items.sort(Comparator.comparing(RecentItem::startedAt).reversed());
+    items.sort(
+        Comparator.comparing(
+                (RecentItem item) -> item.startedAt().or(item::queuedAt).orElse(Instant.MIN))
+            .reversed());
     Lists.reconcile(recent, items.subList(0, Math.min(RECENT, items.size())), RecentItem::key);
   }
 

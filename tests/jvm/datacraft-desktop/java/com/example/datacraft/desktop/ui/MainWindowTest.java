@@ -147,7 +147,133 @@ class MainWindowTest {
                 .orElseThrow()
                 .fire());
     settle(); // ScrollPane's skin attaches the form to the scene during a real pulse.
-    return onFx(() -> find(root, Drawer.class).getFirst());
+    Drawer opened = onFx(() -> find(root, Drawer.class).getFirst());
+    waitUntil("the local receipt is loaded", () -> shows(opened, "触发运行") || shows(opened, "核对运行"));
+    return opened;
+  }
+
+  private static void fireButton(Parent root, String text) {
+    onFx(
+        () ->
+            find(root, Button.class).stream()
+                .filter(b -> text.equals(b.getText()))
+                .findFirst()
+                .orElseThrow()
+                .fire());
+  }
+
+  @Test
+  void aLostReceiptSurvivesClosingThePanelAndRecheckingNeverPosts() {
+    String runs = "/api/v2/dags/datacraft_engine_jobs/dagRuns";
+    var issued = new java.util.concurrent.atomic.AtomicReference<String>();
+    backends.airflow.on(
+        "POST " + runs,
+        request -> {
+          issued.set(request.runId());
+          backends.airflow.on("GET " + runs + "/" + request.runId(), 404, "{}");
+          return StubServer.Answer.disconnect();
+        });
+    Drawer drawer = openFirstTrigger();
+    fireButton(drawer, "触发运行");
+    waitUntil("pending receipt", () -> shows(drawer, "核对运行") && shows(drawer, "另建运行"));
+    assertTrue(onFx(() -> shows(drawer, "尚未查到该运行，请稍后核对。")));
+    settle();
+    snapshot(scene(), "pending-trigger-light");
+    onFx(drawer::close);
+    settle();
+    openFirstTrigger();
+    assertTrue(onFx(() -> shows(drawer, "触发待确认") && !shows(drawer, "触发运行")));
+    String read = "GET " + runs + "/" + issued.get();
+    backends.airflow.on(read, 403, "{}");
+    fireButton(drawer, "核对运行");
+    waitUntil("forbidden read leaves pending", () -> shows(drawer, "核对运行"));
+    backends.airflow.on(
+        read,
+        200,
+        """
+        {"dag_run_id":"%s","dag_id":"datacraft_engine_jobs","state":"queued",
+         "run_type":"manual","run_after":"2026-10-27T10:00:00Z"}
+        """
+            .formatted(issued.get()));
+    fireButton(drawer, "核对运行");
+    waitUntil("the matching receipt closes the drawer", () -> !drawer.isOpen());
+    assertEquals(
+        1L,
+        backends.airflow.requests().stream()
+            .filter(r -> r.path().equals(runs) && r.method().equals("POST"))
+            .count());
+    assertEquals(
+        3L,
+        backends.airflow.requests().stream()
+            .filter(r -> r.path().equals(runs + "/" + issued.get()))
+            .count());
+  }
+
+  @Test
+  void startingOverRequiresAnExplicitDecisionAndASeparateSubmit() {
+    String runs = "/api/v2/dags/datacraft_engine_jobs/dagRuns";
+    backends.airflow.on("POST " + runs, 409, "{}");
+    Drawer drawer = openFirstTrigger();
+    fireButton(drawer, "触发运行");
+    waitUntil("first intent pending", () -> shows(drawer, "另建运行"));
+    chooseNewRun(drawer, "取消");
+    assertTrue(onFx(() -> shows(drawer, "核对运行")));
+    chooseNewRun(drawer, "停止核对");
+    waitUntil("a separate form", () -> shows(drawer, "触发运行"));
+    assertEquals(
+        1,
+        backends.airflow.requests().stream()
+            .filter(r -> r.path().equals(runs) && r.method().equals("POST"))
+            .count());
+    fireButton(drawer, "触发运行");
+    waitUntil("new intent pending", () -> shows(drawer, "核对运行"));
+    assertEquals(
+        2,
+        backends.airflow.requests().stream()
+            .filter(r -> r.path().equals(runs) && r.method().equals("POST"))
+            .map(StubServer.Request::runId)
+            .distinct()
+            .count());
+  }
+
+  private static void chooseNewRun(Drawer drawer, String choice) {
+    onFx(
+        () -> {
+          var original = List.copyOf(Window.getWindows());
+          var defaultAction = new java.util.concurrent.atomic.AtomicReference<String>();
+          javafx.application.Platform.runLater(
+              () -> {
+                Window prompt =
+                    Window.getWindows().stream()
+                        .filter(w -> !original.contains(w))
+                        .findFirst()
+                        .orElseThrow();
+                try {
+                  var actions = find(prompt.getScene().getRoot(), Button.class);
+                  defaultAction.set(
+                      actions.stream()
+                          .filter(Button::isDefaultButton)
+                          .map(Button::getText)
+                          .findFirst()
+                          .orElse(""));
+                  actions.stream()
+                      .filter(b -> choice.equals(b.getText()))
+                      .findFirst()
+                      .orElseThrow()
+                      .fire();
+                } finally {
+                  if (prompt.isShowing()) {
+                    prompt.hide();
+                  }
+                }
+              });
+          find(drawer, Button.class).stream()
+              .filter(b -> "另建运行".equals(b.getText()))
+              .findFirst()
+              .orElseThrow()
+              .fire();
+          assertEquals("取消", defaultAction.get());
+        });
   }
 
   @Test
@@ -169,11 +295,12 @@ class MainWindowTest {
           return StubServer.Answer.json(
               200,
               """
-              {"dag_run_id":"manual__held","dag_id":"datacraft_engine_jobs",
+              {"dag_run_id":"%s","dag_id":"datacraft_engine_jobs",
                "state":"queued","run_type":"manual","run_after":"2026-10-27T10:00:00Z",
                "conf":{},"queued_at":"2026-10-27T10:00:00Z","start_date":null,
                "end_date":null,"duration":null}
-              """);
+              """
+                  .formatted(request.runId()));
         });
     Drawer drawer = openFirstTrigger();
     Button submit =
@@ -349,6 +476,125 @@ class MainWindowTest {
         "a visible human wait is not all clear",
         () -> shows(root, "1 个任务等待人工输入") && shows(root, "等待输入") && !shows(root, "一切正常"));
     snapshot(scene(), "monitor-human-light");
+  }
+
+  @Test
+  void queuedTimeAndActualStartAreDistinctAndDetailsAreKeyboardAccessible() {
+    String runs = "GET /api/v2/dags/datacraft_engine_jobs/dagRuns";
+    String queued =
+        """
+        {"dag_runs":[{"dag_id":"datacraft_engine_jobs","dag_run_id":"time-check","state":"queued",
+        "run_type":"manual","run_after":"2031-12-31T23:59:00.125Z","start_date":null}],"total_entries":1}
+        """;
+    backends.airflow.on(runs, 200, queued);
+    Parent root = root();
+    go(Destination.PIPELINES);
+    waitUntil("queued run", () -> shows(root, "time-check") || pickableRuns(root) == 1);
+    assertTrue(onFx(() -> shows(root, "未开始")), "run_after is not a start date");
+    assertTimeDetail(root, "实际开始  未开始");
+    backends.airflow.on(
+        runs,
+        200,
+        queued.replace("queued", "running").replace("null", "\"2032-01-01T00:02:00.567Z\""));
+    refreshView(root);
+    waitUntil("actual start is visible", () -> showsPrefix(root, "开始 "));
+    assertTimeDetail(root, "2032-01-01T00:02:00.567Z");
+  }
+
+  private static void assertTimeDetail(Parent root, String expected) {
+    onFx(
+        () -> {
+          Button time =
+              find(root, Button.class).stream()
+                  .filter(b -> "运行时间详情".equals(b.getAccessibleText()))
+                  .findFirst()
+                  .orElseThrow();
+          assertTrue(time.isFocusTraversable());
+          var existing = List.copyOf(Window.getWindows());
+          time.fire();
+          var opened =
+              Window.getWindows().stream()
+                  .filter(w -> !existing.contains(w))
+                  .findFirst()
+                  .orElseThrow();
+          try {
+            var area = find(opened.getScene().getRoot(), TextArea.class).getFirst();
+            String text = area.getText();
+            assertFalse(area.isEditable());
+            assertTrue(text.contains(expected), text);
+            assertTrue(text.contains("最早调度") && text.contains("2031-12-31T23:59:00.125Z"));
+            assertTrue(
+                text.contains("UTC") && text.contains(java.time.ZoneId.systemDefault().getId()));
+            assertTrue(text.contains("time-check"));
+          } finally {
+            opened.hide();
+          }
+        });
+  }
+
+  @Test
+  void focusedMappedCardIdentifiesTheCurrentLogAcrossPolls() {
+    String runs = "/api/v2/dags/datacraft_engine_jobs/dagRuns";
+    String tasks = runs + "/mapped/taskInstances";
+    backends.airflow.on(
+        "GET " + runs,
+        200,
+        """
+        {"dag_runs":[{"dag_id":"datacraft_engine_jobs","dag_run_id":"mapped",
+          "state":"running","run_type":"manual","run_after":"2026-12-17T00:00:00Z"}],"total_entries":1}
+        """);
+    var changed = new java.util.concurrent.atomic.AtomicBoolean();
+    backends.airflow.on(
+        "GET " + tasks,
+        request -> {
+          int index = request.query().contains("offset=1") ? 1 : 0;
+          String state =
+              changed.get()
+                  ? (index == 0 ? "success" : "failed")
+                  : (index == 0 ? "failed" : "running");
+          return StubServer.Answer.json(
+              200,
+              """
+          {"task_instances":[{"dag_id":"datacraft_engine_jobs","dag_run_id":"mapped","task_id":"load",
+           "map_index":%d,"state":"%s","try_number":%d,"max_tries":2}],"total_entries":2}
+          """
+                  .formatted(index, state, index + 1));
+        });
+    backends.airflow.on("GET " + tasks + "/load/logs/2", 200, "{\"content\":[\"second\"]}");
+    Parent root = root();
+    go(Destination.PIPELINES);
+    waitUntil("first aggregate", () -> shows(root, "失败 1 / 2"));
+    Parent focused = onFx(() -> (Parent) card(root, "load").orElseThrow());
+    onFx(focused::requestFocus);
+    waitUntil("keyboard focus", () -> focused.getScene().getFocusOwner() == focused);
+    boolean first = onFx(() -> shows(focused, "映射 0 · 第 1 次"));
+    changed.set(true);
+    refreshView(root);
+    waitUntil(
+        "new representative",
+        () -> focused.getAccessibleText().contains("映射 1") && shows(focused, "失败 1 / 2"));
+    assertTrue(
+        onFx(
+            () ->
+                focused == card(root, "load").orElseThrow()
+                    && focused.getScene().getFocusOwner() == focused));
+    boolean second = onFx(() -> shows(focused, "映射 1 · 第 2 次"));
+    snapshot(scene(), "focused-mapped-light");
+    onFx(() -> focused.fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
+    waitUntil("current log", () -> shows(root, "load[1] 的日志 · 第 2 次尝试") && shows(root, "1 行"));
+    var reads =
+        backends.airflow.requests().stream().filter(r -> r.path().contains("/load/logs/")).toList();
+    assertEquals(1, reads.size());
+    assertEquals(tasks + "/load/logs/2", reads.getFirst().path());
+    assertTrue(reads.getFirst().query().contains("map_index=1"));
+    assertTrue(first && second, "visible target before=" + first + ", after=" + second);
+    backends.airflow.on("GET " + tasks, 503, "{}");
+    refreshView(root);
+    waitUntil(
+        "a stale page cannot keep a readable log",
+        () -> !find(root, Drawer.class).getFirst().isOpen() && !focused.isFocusTraversable());
+    onFx(() -> focused.fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
+    assertFalse(onFx(() -> find(root, Drawer.class).getFirst().isOpen()));
   }
 
   @Test

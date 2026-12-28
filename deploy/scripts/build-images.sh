@@ -19,7 +19,7 @@ TEMURIN_JRE_IMAGE="datacraft/jre:latest"
 # Public bases; keep the Airflow and Spark defaults equal to the ARG defaults in deploy/docker.
 MAVEN_IMAGE="${MAVEN_IMAGE:-maven:3.10.0-eclipse-temurin-25}"
 JRE_IMAGE="${JRE_IMAGE:-eclipse-temurin:25-jre}"
-AIRFLOW_IMAGE="${AIRFLOW_IMAGE:-apache/airflow:3.3.2}"
+AIRFLOW_IMAGE="${AIRFLOW_IMAGE:-apache/airflow:3.4.1}"
 SPARK_IMAGE="${SPARK_IMAGE:-apache/spark:4.2.0-scala2.13-java25-python3-ubuntu}"
 
 # A registry drops a request now and then ("failed to fetch anonymous token ... EOF"); a second try

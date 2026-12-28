@@ -185,9 +185,9 @@ class EndToEndTest {
     }
 
     @Test
-    void isHealthyRunsVersion332AndHasTheProjectsDags() {
+    void isHealthyRunsVersion341AndHasTheProjectsDags() {
       assertTrue(airflow.health().join().healthy());
-      assertEquals("3.3.2", airflow.version().join());
+      assertEquals("3.4.1", airflow.version().join());
       List<String> dags = airflow.dags().join().stream().map(dag -> dag.dagId()).toList();
       assertTrue(
           dags.containsAll(
@@ -239,7 +239,10 @@ class EndToEndTest {
         airflow.setPaused(DAG, false).join(); // a paused DAG queues the run but never starts it
       }
       try {
-        DagRun triggered = airflow.trigger(DAG, Map.of(), "数艺工坊端到端测试").join();
+        String id = AirflowClient.newRunId();
+        DagRun triggered = airflow.trigger(DAG, id, Map.of(), "数艺工坊端到端测试").join();
+        assertEquals(id, triggered.runId());
+        assertEquals(id, airflow.triggeredRun(DAG, id).join().runId());
         Instant deadline = Instant.now().plus(Duration.ofMinutes(5));
         DagRun run = triggered;
         while (run.tone().active() && Instant.now().isBefore(deadline)) {
@@ -252,6 +255,8 @@ class EndToEndTest {
                   .orElseThrow();
         }
         assertEquals(RunTone.SUCCESS, run.tone(), "run " + run.runId() + " ended " + run.state());
+        assertTrue(run.startDate().isPresent());
+        assertTrue(run.runAfter().isPresent());
         var page = airflow.taskInstances(DAG, run.runId()).join();
         assertTrue(page.complete(), "the demonstration run must fit the bounded graph read");
         var tasks = page.rows();

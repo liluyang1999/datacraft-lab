@@ -71,7 +71,10 @@ engine_address=$("${compose[@]}" port datacraft-api 8080)
 for address in "$airflow_address" "$engine_address"; do
   [[ "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail "Expected a loopback port for the Compose probe."
 done
-python3 -B cicd/images/check_access.py --monitor --env-file "$env_file" \
+revision=$(python3 -B cicd/release/version.py)
+check_running_cli "$("${compose[@]}" ps -q datacraft-api)" datacraft/jvm:latest "$revision"
+check_running_cli "$("${compose[@]}" ps -q airflow-scheduler)" datacraft/airflow:latest "$revision"
+python3 -B cicd/images/check_access.py --monitor --expected-version "$revision" --env-file "$env_file" \
   --airflow "http://$airflow_address" --api "http://$engine_address"
 
 # Airflow tasks can write the shared data volume even though the API may have mounted it first; the

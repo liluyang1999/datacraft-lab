@@ -25,8 +25,7 @@ final class Segments {
                     run.duration(),
                     Labels.state(run.state())
                         + "  "
-                        + Formats.when(
-                            run.startDate().orElse(run.runAfter()), now, ZoneId.systemDefault())
+                        + RunTimes.compact(run, now)
                         + run.duration()
                             .map(duration -> "  " + Formats.duration(duration))
                             .orElse("")

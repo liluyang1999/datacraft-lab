@@ -208,8 +208,14 @@ body {
     padding: 12px; border-radius: 12px; border: 1px solid var(--dc-line);
     background: linear-gradient(to bottom right, var(--dc-tile-tint), var(--dc-surface));
 }
+.run-facts { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+button.chip { border: 1px solid var(--dc-line-strong); }
+button.chip:hover, .card:hover { background: var(--dc-surface-hover); }
+button.chip:active, .card:active { background: var(--dc-surface-selected); }
+.card .caption { display: block; }
 .card {
-    position: relative; flex: none; width: 176px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid var(--dc-success);
+    text-align: left; min-height: 72px; color: var(--dc-text);
+    position: relative; flex: none; width: 176px; padding: 8px 12px; border-radius: 10px; border: 1.5px solid var(--dc-success);
     background: var(--dc-surface); display: flex; gap: 10px; align-items: center;
 }
 .card.running { border-color: var(--dc-running); }

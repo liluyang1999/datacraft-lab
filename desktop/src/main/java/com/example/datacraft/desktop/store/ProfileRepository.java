@@ -119,6 +119,7 @@ public final class ProfileRepository {
               connection.prepareStatement("DELETE FROM profiles WHERE id = ?")) {
             statement.setLong(1, profileId);
             statement.executeUpdate();
+            TriggerRepository.removeProfile(connection, profileId);
           }
           return null;
         });

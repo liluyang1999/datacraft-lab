@@ -31,7 +31,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -206,9 +208,33 @@ public final class AirflowClient {
         });
   }
 
-  /** Triggers a run now ({@code logical_date: null}) with the given configuration. */
+  /** A new intent. A 401 renewal must send exactly the same identity and body. */
   public CompletableFuture<DagRun> trigger(String dagId, Map<String, Object> conf, String note) {
+    return trigger(dagId, newRunId(), conf, note);
+  }
+
+  public static String newRunId() {
+    return "manual__datacraft_" + UUID.randomUUID();
+  }
+
+  public CompletableFuture<DagRun> trigger(
+      String dagId, String runId, Map<String, Object> conf, String note) {
+    return trigger(dagId, runId, conf, note, () -> true);
+  }
+
+  /** Authentication failed or the connection changed before the server could accept the trigger. */
+  public static final class TriggerNotSent extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    private TriggerNotSent() {
+      super("触发前登录失败或连接已切换。");
+    }
+  }
+
+  public CompletableFuture<DagRun> trigger(
+      String dagId, String runId, Map<String, Object> conf, String note, BooleanSupplier active) {
     ObjectNode body = transport.json().createObjectNode();
+    body.put("dag_run_id", runId);
     body.putNull("logical_date");
     body.set("conf", transport.json().valueToTree(conf));
     if (note != null && !note.isBlank()) {
@@ -218,7 +244,36 @@ public final class AirflowClient {
         "POST",
         "/api/v2/dags/" + HttpTransport.encode(dagId) + "/dagRuns",
         body.toString(),
-        AirflowClient::run);
+        answer -> receipt(answer, dagId, runId),
+        () ->
+            withToken()
+                .handle(
+                    (value, loginFailure) -> {
+                      if (loginFailure != null || !active.getAsBoolean()) {
+                        throw new TriggerNotSent();
+                      }
+                      return value;
+                    }));
+  }
+
+  /** Exact read, independent of the recent-runs page and any other concurrent triggers. */
+  public CompletableFuture<DagRun> triggeredRun(String dagId, String runId) {
+    return authorized(
+        "GET",
+        "/api/v2/dags/" + HttpTransport.encode(dagId) + "/dagRuns/" + HttpTransport.encode(runId),
+        null,
+        answer -> receipt(answer, dagId, runId));
+  }
+
+  private static DagRun receipt(JsonNode answer, String dagId, String runId) {
+    if (!dagId.equals(text(answer, "dag_id"))
+        || !runId.equals(text(answer, "dag_run_id"))
+        || !"manual".equals(text(answer, "run_type"))
+        || !List.of("queued", "running", "success", "failed").contains(text(answer, "state"))
+        || instant(answer, "run_after").isEmpty()) {
+      throw new ApiException(ApiError.PROTOCOL, 200, "unconfirmed DAG run");
+    }
+    return run(answer);
   }
 
   /** The tasks of a DAG with their downstream tasks: the shape of the pipeline graph. */
@@ -517,7 +572,17 @@ public final class AirflowClient {
 
   private <T> CompletableFuture<T> authorized(
       String method, String path, String json, Function<JsonNode, T> read) {
-    return withToken()
+    return authorized(method, path, json, read, this::withToken);
+  }
+
+  private <T> CompletableFuture<T> authorized(
+      String method,
+      String path,
+      String json,
+      Function<JsonNode, T> read,
+      java.util.function.Supplier<CompletableFuture<String>> authorize) {
+    return authorize
+        .get()
         .thenCompose(value -> send(method, path, json, value))
         .thenCompose(
             response -> {
@@ -526,7 +591,7 @@ public final class AirflowClient {
               }
               // The token expired or the server restarted: sign in once more, then give up.
               token = null;
-              return withToken().thenCompose(value -> send(method, path, json, value));
+              return authorize.get().thenCompose(value -> send(method, path, json, value));
             })
         .thenApply(
             response -> {
@@ -651,7 +716,7 @@ public final class AirflowClient {
         instant(run, "start_date"),
         instant(run, "end_date"),
         duration(run),
-        instant(run, "run_after").orElse(Instant.EPOCH),
+        instant(run, "run_after"),
         conf,
         text(run, "note"),
         text(run, "triggered_by"));

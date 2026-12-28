@@ -1,6 +1,6 @@
 """Real DAG runs against the packaged CLI, Spark and a temporary local SFTP server.
 
-Run with Python from an Airflow 3.3.2 environment that also has pyspark 4.2.0.
+Run with Python from an Airflow 3.4.1 environment that also has pyspark 4.2.0.
 All metadata, credentials, logs, downloads and Parquet outputs live in a temporary directory.
 """
 

@@ -4,6 +4,7 @@ import com.example.datacraft.desktop.api.AirflowModels.DagRun;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
 import com.example.datacraft.desktop.service.JobCatalog;
 import com.example.datacraft.desktop.service.PipelineService;
+import com.example.datacraft.desktop.service.TriggerService;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.EmptyState;
 import com.example.datacraft.desktop.ui.component.Icons;
@@ -30,6 +31,8 @@ import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
@@ -126,9 +129,31 @@ public final class PipelinesView implements View {
         };
     model.runs().addListener((ListChangeListener<DagRun>) change -> showRuns.run());
     model.selectedRun().addListener((property, before, now) -> showRuns.run());
-    HBox runFacts = new HBox(10);
+    javafx.scene.layout.FlowPane runFacts = new javafx.scene.layout.FlowPane(10, 6);
+    Button time =
+        Controls.button(
+            "",
+            () ->
+                model
+                    .selected()
+                    .ifPresent(
+                        run ->
+                            dialogs.details(
+                                "运行时间详情", RunTimes.details(run, ZoneId.systemDefault()))),
+            "chip");
+    time.setGraphic(Icons.of(Glyph.CLOCK, 16));
+    time.setAccessibleText("运行时间详情");
+    time.setTooltip(new Tooltip("核对本地时间与 UTC"));
     runFacts.setAlignment(Pos.CENTER_LEFT);
-    Runnable showFacts = () -> runFacts.getChildren().setAll(facts(model.selected()));
+    Runnable showFacts =
+        () -> {
+          Optional<DagRun> selected = model.selected();
+          if (selected.equals(runFacts.getUserData())) {
+            return;
+          }
+          runFacts.setUserData(selected);
+          runFacts.getChildren().setAll(facts(selected, time));
+        };
     model.runs().addListener((ListChangeListener<DagRun>) change -> showFacts.run());
     model.selectedRun().addListener((property, before, now) -> showFacts.run());
     Label noRuns = Controls.label("", "secondary");
@@ -189,11 +214,11 @@ public final class PipelinesView implements View {
     boolean failed = !model.taskProblem().get().isBlank();
     Coverage coverage;
     String summary;
+    // A changed attempt or failed poll retires the log, never a newer trigger form.
+    if (!model.hasLogTarget() && drawer.isShowing(logBody)) {
+      drawer.close();
+    }
     if (page == null) {
-      // Retiring a run also retires the visible log title; never close a newer trigger form.
-      if (drawer.isShowing(logBody)) {
-        drawer.close();
-      }
       if (model.selectedRun().get() == null) {
         coverage = Coverage.NO_RUN;
         summary = "仅显示结构";
@@ -223,7 +248,7 @@ public final class PipelinesView implements View {
   }
 
   /** The picked run in a few chips: how it started, when, how long, how it stands. */
-  private Node[] facts(Optional<DagRun> picked) {
+  private Node[] facts(Optional<DagRun> picked, Button start) {
     if (picked.isEmpty()) {
       return new Node[0];
     }
@@ -236,11 +261,8 @@ public final class PipelinesView implements View {
         Controls.chip(
             "manual".equals(run.runType()) ? Glyph.MANUAL : Glyph.CLOCK,
             Labels.runType(run.runType()));
-    Label start =
-        Controls.chip(
-            Glyph.CLOCK,
-            Formats.when(
-                run.startDate().orElse(run.runAfter()), clock.instant(), ZoneId.systemDefault()));
+    start.setText(RunTimes.compact(run, clock.instant()));
+    start.setAccessibleHelp(start.getText() + "，核对本地时间与 UTC");
     Label took =
         Controls.chip(
             Glyph.TIMER,
@@ -248,7 +270,9 @@ public final class PipelinesView implements View {
                 .map(Formats::duration)
                 .orElse(run.tone().active() ? Labels.state(run.state()) : "耗时未知"));
     Tooltip.install(state, new Tooltip(run.runId()));
-    return new Node[] {state, type, start, took};
+    return run.duration().isEmpty() && run.tone().active()
+        ? new Node[] {state, type, start}
+        : new Node[] {state, type, start, took};
   }
 
   // ---------- lanes ----------
@@ -322,7 +346,7 @@ public final class PipelinesView implements View {
         .ifPresentOrElse(
             run -> {
               last.set(Tones.of(run.tone()), "上次" + Labels.state(run.state()));
-              ago.setText(Formats.ago(run.startDate().orElse(run.runAfter()), clock.instant()));
+              ago.setText(RunTimes.elapsed(run, clock.instant()));
             },
             () -> {
               last.set("none", "尚未运行");
@@ -381,7 +405,28 @@ public final class PipelinesView implements View {
     Button error = notice("运行未提交", errorText);
     Button submit = Controls.button("触发运行", () -> {}, "primary");
     submit.setGraphic(Icons.of(Glyph.PLAY));
-    VBox body = new VBox(16);
+    StringProperty receiptText = new SimpleStringProperty("");
+    Button receipt = Controls.details("触发待确认", "触发待确认", receiptText, dialogs::details, "notice");
+    Label reasonLabel = Controls.label("", "secondary");
+    reasonLabel.setWrapText(true);
+    reasonLabel.visibleProperty().bind(receipt.visibleProperty());
+    reasonLabel.managedProperty().bind(reasonLabel.visibleProperty());
+    Button separate = Controls.button("另建运行", () -> {}, "quiet");
+    separate.visibleProperty().bind(receipt.visibleProperty());
+    separate.managedProperty().bind(separate.visibleProperty());
+    VBox editor = new VBox(16);
+    editor.visibleProperty().bind(receipt.visibleProperty().not());
+    editor.managedProperty().bind(editor.visibleProperty());
+    asJson.visibleProperty().bind(editor.visibleProperty());
+    asJson.managedProperty().bind(asJson.visibleProperty());
+    VBox body =
+        new VBox(
+            16,
+            editor,
+            receipt,
+            reasonLabel,
+            error,
+            Controls.row(12, submit, Controls.grow(), separate, asJson));
     Label intro =
         Controls.label(
             known
@@ -392,15 +437,7 @@ public final class PipelinesView implements View {
     intro.setWrapText(true);
     Runnable layout =
         () -> {
-          body.getChildren().clear();
-          body.getChildren().add(intro);
-          if (asJson.isSelected()) {
-            body.getChildren().add(jsonField);
-          } else {
-            body.getChildren().add(form);
-          }
-          body.getChildren()
-              .addAll(noteField, error, Controls.row(12, submit, Controls.grow(), asJson));
+          editor.getChildren().setAll(intro, asJson.isSelected() ? jsonField : form, noteField);
         };
     asJson.setOnAction(
         event -> {
@@ -445,9 +482,117 @@ public final class PipelinesView implements View {
     layout.run();
     ScrollPane scroll = new ScrollPane(body);
     scroll.setFitToWidth(true);
+    class Submission {
+      String pending;
+
+      void busy(boolean working) {
+        editor.setDisable(working);
+        asJson.setDisable(working || known.isEmpty());
+        submit.setDisable(working);
+        separate.setDisable(working);
+        if (pending == null) {
+          submit.setText(working ? "提交中…" : "触发运行");
+          submit.setGraphic(Icons.of(Glyph.PLAY));
+        } else {
+          submit.setText(working ? "核对中…" : "核对运行");
+          submit.setGraphic(Icons.of(Glyph.REFRESH));
+        }
+      }
+
+      void show(String id, String reason) {
+        pending = id;
+        reasonLabel.setText(id == null ? "" : reason);
+        receiptText.set(id == null ? "" : reason + "\n运行 ID " + id);
+        busy(false);
+      }
+
+      void read() {
+        busy(true);
+        submit.setText("读取中…");
+        model
+            .pendingTrigger(dagId)
+            .whenComplete(
+                (id, failure) ->
+                    Platform.runLater(
+                        () -> {
+                          if (!drawer.isShowing(scroll)) {
+                            return;
+                          }
+                          if (failure == null) {
+                            if (id.isPresent()) {
+                              errorText.set("");
+                            }
+                            show(id.orElse(null), "请先核对上次触发的结果。");
+                          } else {
+                            submit.setText("无法读取");
+                            errorText.set("无法读取本机提交记录，请重新打开。");
+                          }
+                        }));
+      }
+
+      void observe(CompletableFuture<TriggerService.Result> request) {
+        busy(true);
+        errorText.set("");
+        request.whenComplete(
+            (result, failure) ->
+                Platform.runLater(
+                    () -> {
+                      busy(false);
+                      if (!drawer.isShowing(scroll)) {
+                        return;
+                      }
+                      if (failure != null) {
+                        errorText.set("操作未完成，请核对本机提交记录。");
+                        read();
+                      } else {
+                        switch (result) {
+                          case TriggerService.Confirmed ignored -> {
+                            drawer.close();
+                            toasts.success("已确认触发 " + dagId);
+                          }
+                          case TriggerService.Pending check -> show(check.runId(), check.reason());
+                          case TriggerService.Rejected rejection ->
+                              errorText.set(rejection.reason());
+                        }
+                      }
+                    }));
+      }
+
+      void startOver() {
+        if (pending == null
+            || !drawer.isShowing(scroll)
+            || !dialogs.confirmWithCancelDefault("另建运行", "上次运行可能已经启动。停止核对后再提交，可能会重复执行。", "停止核对")
+            || !drawer.isShowing(scroll)) {
+          return;
+        }
+        busy(true);
+        model
+            .abandonTrigger(dagId, pending)
+            .whenComplete(
+                (removed, failure) ->
+                    Platform.runLater(
+                        () -> {
+                          if (!drawer.isShowing(scroll)) {
+                            return;
+                          }
+                          if (failure == null && removed) {
+                            errorText.set("");
+                            show(null, "");
+                          } else {
+                            read();
+                          }
+                        }));
+      }
+    }
+    Submission submission = new Submission();
+    separate.setOnAction(event -> submission.startOver());
     submit.setOnAction(
         event -> {
           if (!drawer.isShowing(scroll)) {
+            return;
+          }
+          if (submission.pending != null) {
+            submission.observe(model.confirmTrigger(dagId, submission.pending));
             return;
           }
           Map<String, Object> conf;
@@ -466,26 +611,12 @@ public final class PipelinesView implements View {
             }
             conf = PipelinesModel.conf(values.values());
           }
-          submit.setDisable(true);
-          model
-              .trigger(dagId, conf, note.getText())
-              .whenComplete(
-                  (run, failure) ->
-                      javafx.application.Platform.runLater(
-                          () -> {
-                            submit.setDisable(false);
-                            if (!drawer.isShowing(scroll)) {
-                              return;
-                            }
-                            if (failure == null) {
-                              drawer.close();
-                              toasts.success("已触发 " + dagId);
-                            } else {
-                              errorText.set(PipelineService.describe(failure));
-                            }
-                          }));
+          submission.observe(model.trigger(dagId, conf, note.getText()));
         });
     drawer.open("触发 " + dagId, scroll, () -> {});
+    if (model.connected().get()) {
+      submission.read();
+    }
   }
 
   // ---------- logs ----------

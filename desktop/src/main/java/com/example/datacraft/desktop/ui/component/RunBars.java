@@ -123,6 +123,14 @@ public final class RunBars extends Region {
   /** Marks the run with this key, or none for null. */
   public void select(String key) {
     selectedKey = key;
+    if (onPick != null) {
+      setAccessibleText(
+          shown.stream()
+              .filter(segment -> segment.key().equals(key))
+              .map(Segment::description)
+              .findFirst()
+              .orElse("选择运行"));
+    }
     for (int slot = 0; slot < size; slot++) {
       Segment segment = segmentAt(slot);
       boolean selected = segment != null && segment.key().equals(key);

@@ -1,7 +1,7 @@
 # Stage 2, test: every test suite of the repository. Called only by cicd.yml after check passed.
 #   backend   the Maven gate (format, Checkstyle, Enforcer, tests, shaded jar) and the jar's checks;
 #             it shares the verified CLI jar with the airflow job
-#   airflow   DAG contracts on Airflow 3.3.2 and the real engine, ETL retry and SFTP pipelines
+#   airflow   DAG contracts on Airflow 3.4.1 and the real engine, ETL retry and SFTP pipelines
 #   scripts   the deployment, CI tooling, design, documentation and cost calculator suites
 #   desktop   数艺工坊 on Linux (virtual display) and Windows (native UI Automation): its whole gate
 #             and its test floor
@@ -98,7 +98,7 @@ jobs:
           retention-days: 1
 
   airflow:
-    name: airflow (contracts and real pipelines, 3.3.2)
+    name: airflow (contracts and real pipelines, 3.4.1)
     needs: backend
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -111,7 +111,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # apache/airflow:3.3.2 runs Python 3.13, so the DAGs are tested on the same version;
+      # apache/airflow:3.4.1 runs Python 3.13, so the DAGs are tested on the same version;
       # cicd/airflow/install-airflow.sh picks the official constraints file for it.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -129,7 +129,7 @@ jobs:
           name: verified-cli
           path: target/runtime
 
-      # Airflow 3.3.2 with the official constraints for this Python, its providers, then pyspark,
+      # Airflow 3.4.1 with the official constraints for this Python, its providers, then pyspark,
       # then the fixed releases of orchestration/airflow/security-overrides.txt.
       - name: Install constrained Airflow, providers, the Spark runtime and the security overrides
         run: bash cicd/airflow/install-airflow.sh

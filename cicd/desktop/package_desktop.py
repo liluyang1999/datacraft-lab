@@ -59,7 +59,9 @@ MAIN_CLASS = "com.example.datacraft.desktop.Launcher"
 JVM_OPTIONS = ["-Xms32m", "-Xmx256m", "--enable-native-access=javafx.graphics,ALL-UNNAMED"]
 JAVAFX_MODULES = ("javafx.base", "javafx.graphics", "javafx.controls")
 AOT_FILE = "datacraft.aot"
-STARTUP_LINE = re.compile(r"Start-up: first frame at (\d+) ms")
+# A host clock adjustment can make the OS age negative. Only the marker establishes
+# readiness. The parent's independent monotonic observation is the sole budget input.
+STARTUP_LINE = re.compile(r"Start-up: first frame at (-?\d+) ms\b")
 BAD_DIAGNOSTIC = re.compile(r"Exception in thread|\b(?:WARNING|SEVERE|ERROR)[: ]|\[warning\]|"
                             r"(?:^|\n)\s*(?:[\w$]+\.)+[\w$]*(?:Exception|Error)(?::|\n|$)")
 # HotSpot deliberately excludes JFR event classes and generated JDK proxies from AOT archives.

@@ -20,6 +20,19 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(15)
 class HttpTransportTest {
   @Test
+  void requestIdentifiesTheExactDesktopBuild() {
+    try (var transport = new HttpTransport()) {
+      var request =
+          transport
+              .request(URI.create("http://127.0.0.1"), "/health", Duration.ofSeconds(1))
+              .build();
+      assertEquals(
+          "datacraft-desktop/" + com.example.datacraft.desktop.app.BuildInfo.version(),
+          request.headers().firstValue("User-Agent").orElseThrow());
+    }
+  }
+
+  @Test
   void anUnusedTransportDoesNotInitializeNetworkingEvenWhenClosed() {
     AtomicInteger created = new AtomicInteger();
     HttpTransport transport =

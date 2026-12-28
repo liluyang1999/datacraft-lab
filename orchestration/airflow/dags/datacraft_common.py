@@ -109,8 +109,8 @@ def data_path_param(default_name: str, description: str) -> Param:
 def require_verified_sftp_host(conn_id: str):
     """Return a ``pre_execute`` hook that fails the task unless ``conn_id`` verifies the host key.
 
-    The SSH provider accepts any server key (with only a log warning) unless the connection pins
-    ``host_key`` or sets ``no_host_key_check`` to false, so the guard refuses to download otherwise.
+    Require an explicit trust source even when the provider defaults to checking known hosts.
+    Pin ``host_key`` or set ``no_host_key_check`` to false to use the worker's known_hosts.
     Settings the provider rejects, such as a malformed or DSS ``host_key``, also fail without retry.
     """
 
@@ -120,9 +120,11 @@ def require_verified_sftp_host(conn_id: str):
 
         try:
             hook = SFTPHook(ssh_conn_id=conn_id)  # Reads the connection only; no network I/O.
-        except (ValueError, SSHException) as err:
-            raise AirflowFailException(f"Connection {conn_id!r} has invalid SSH settings: {err}") from err
-        if hook.no_host_key_check or hook.allow_host_key_change:
+            extra = hook.get_connection(conn_id).extra_dejson
+        except (ValueError, SSHException):
+            raise AirflowFailException(f"Connection {conn_id!r} has invalid SSH settings") from None
+        known_hosts = str(extra.get("no_host_key_check")).lower() == "false"
+        if hook.no_host_key_check or hook.allow_host_key_change or (hook.host_key is None and not known_hosts):
             raise AirflowFailException(
                 f"Connection {conn_id!r} must verify the SFTP host key: set the host_key extra and "
                 "do not enable no_host_key_check or allow_host_key_change"

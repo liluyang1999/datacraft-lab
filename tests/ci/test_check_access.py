@@ -42,6 +42,7 @@ def handler(faults):
                 else:
                     self.reply(200, {
                         "startedAt": "2026-10-28T23:59:59.123456789Z", "service": "private",
+                        **({} if "missing version" in faults else {"version": "9.8.7"}),
                         "jobs": 2, "maxConcurrentRuns": 0 if "zero capacity" in faults else 4,
                         "activeRuns": [{"job": "private-job"}],
                         "runs": {"active": 1, "started": 3, "succeeded": 1, "failed": 0 if "skew" in faults else 1,
@@ -149,6 +150,18 @@ class CheckAccessTests(unittest.TestCase):
     def assert_no_credential(self, result):
         for secret in (PASSWORD, TOKEN):
             self.assertNotIn(secret, result.stdout + result.stderr)
+
+    def test_expected_version_must_match_a_protected_status_and_never_echo_the_payload(self):
+        for fault, expected, code in (("", "9.8.7", 0), ("", "9.8.6", 1),
+                                      ("missing version", "9.8.7", 1), ("open status", "9.8.7", 1)):
+            with self.subTest(fault=fault, expected=expected), stack(fault) as url:
+                result = run_check("--api", url, "--expected-version", expected,
+                                   "--env-file", str(self.env_file))
+                self.assertEqual(code, result.returncode, result.stderr)
+                if code:
+                    self.assertIn("/status", result.stderr)
+                self.assertNotIn("private", result.stderr + result.stdout)
+                self.assert_no_credential(result)
 
     def test_monitor_checks_the_filtered_lists_and_one_consistent_protected_snapshot(self):
         for fault, reason in (("", ""), ("bad pools", "pools"), ("bad filter", "taskInstances"),

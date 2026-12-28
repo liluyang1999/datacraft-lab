@@ -36,15 +36,23 @@ class SecurityFloorTests(unittest.TestCase):
 
     def test_every_override_is_a_floor(self):
         floors = floor.floors()
-        self.assertEqual({"apache-airflow": "3.3.2", "apache-airflow-providers-fab": "3.9.0"},
+        self.assertEqual({"apache-airflow": "3.4.1", "apache-airflow-core": "3.4.1",
+                          "apache-airflow-providers-fab": "3.12.0"},
                          {name: floors[name] for name in floor.FLOORS})
         for name, release in floor.override_floors(OVERRIDES).items():
             self.assertEqual(release, floors[name], name)
         self.assertIn("certifi", floors)
         self.assertIn("urllib3", floors)
 
+    def test_connection_redaction_requires_the_fixed_core_even_with_the_new_meta_package(self):
+        installed = dict(floor.floors())
+        installed["apache-airflow-core"] = "3.4.0"
+        status, output = run_main(installed)
+        self.assertEqual(1, status, output)
+        self.assertIn("apache-airflow-core 3.4.0 is below the security floor", output)
+
     def test_a_release_below_an_override_fails(self):
-        # What the official apache/airflow:3.3.2 image and its constraints install.
+        # The old 3.3.2 constraints must still fail.
         installed = dict(floor.floors())
         installed.update(certifi="2026.7.22", urllib3="2.7.0")
         status, output = run_main(installed)

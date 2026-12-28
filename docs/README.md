@@ -5,7 +5,7 @@
 `datacraft-lab` is a personal data-processing factory: a Maven multi-module JVM project written in
 Java and Scala. Every job implements one `DataJob` contract and runs through one execution engine,
 whether it is started from the command line, through the JSON HTTP API, or by an Apache Airflow
-3.3.2 DAG, because the DAGs launch the same CLI jar.
+3.4.1 DAG, because the DAGs launch the same CLI jar.
 
 - **Processing**: Apache Spark 4.2.0 jobs (`spark-version`, `csv-to-parquet`, `row-count`) for heavy
   work, launched with `spark-submit`, and plain-JVM jobs (`csv-profile`, `csv-quality`, `file-checksum`) for small
@@ -34,7 +34,7 @@ below are relative to `docs/`.
 
 ## Repository layout
 
-最新工程复核见 [2026-12-17 任务图范围、人工等待与日志隔离](reports/review-2026-12-17.md)。
+最新工程复核见 [2026-12-27 触发核对、映射日志与版本验证](reports/review-2026-12-27.md)。
 
 ```text
 datacraft-lab/
@@ -151,6 +151,7 @@ Swarm, is in Chinese: [guides/deployment.md](guides/deployment.md).
 | [reports/evaluation-report.html](reports/evaluation-report.html) | Chinese | Consolidated evaluation report: architecture, quality evidence, security, the cloud platform decision with its cost model and calculator, scores and risks |
 | [reports/review-2026-10-29.md](reports/review-2026-10-29.md) | Chinese | Cross-module review: API authentication boundary, transaction atomicity, asynchronous UI ownership, current validation and cleanup evidence |
 | [reports/review-2026-11-06.md](reports/review-2026-11-06.md) | Chinese | Naming gates, shared parameter editing, cache synchronization, resource cancellation, SFTP and redirect boundaries, current validation and delivery evidence |
+| [reports/review-2026-12-27.md](reports/review-2026-12-27.md) | Chinese | Airflow receipts, mapped log identity, time and build evidence, platform and deployment boundaries |
 | [reports/review-2026-12-17.md](reports/review-2026-12-17.md) | Chinese | Selected-run pagination, human waits, log scope, version alignment, Windows lifecycle and backend verification |
 | [reports/review-2026-12-14.md](reports/review-2026-12-14.md) | Chinese | Historical development build, Wrapper verification, Airflow coverage and Windows upgrade evidence |
 | [reports/review-2026-11-20.md](reports/review-2026-11-20.md) | Chinese | The single version, the Windows installer and its lifecycle, the staged CI/CD, the UI design baseline, the live monitor and `GET /status`, with the verification evidence |

@@ -35,6 +35,10 @@ expect_exit 2 --command does-not-exist
 expect_exit 2 --command echo --param broken
 expect_exit 2 --command echo --config /nonexistent.properties
 expect_exit 2 --help
+python=$(python_command) || fail "Python is required"
+revision=$("$python" -B cicd/release/version.py)
+tr -d '\r' < "$out/stderr.txt" | grep -Fx "datacraft-lab $revision" ||
+  fail "CLI usage does not identify the Maven build"
 expect_exit 2 --version
 expect_exit 2 --command echo --command noop
 printf 'id,note\n1,a\n2,b\n' > "$out/two.csv"

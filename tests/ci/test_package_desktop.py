@@ -315,6 +315,21 @@ class CacheTests(unittest.TestCase):
                   mock.patch("time.perf_counter_ns", side_effect=[1_000_000_000, 2_234_000_001])):
                 self.assertEqual(1235, packaging.smoke(Path("launcher"), Path(directory)))
 
+    def test_clock_step_does_not_hide_a_frame_or_reduce_the_monotonic_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def launch(command, env=None, **kwargs):
+                assert env is not None
+                log = Path(env["DATACRAFT_DESKTOP_HOME"]) / "logs" / "desktop-0.log"
+                log.parent.mkdir()
+                log.write_text("Start-up: first frame at -13295 ms; process CPU 2400 ms\n", encoding="utf-8")
+                return ""
+
+            with (mock.patch.object(packaging, "run", side_effect=launch),
+                  mock.patch("time.perf_counter_ns", side_effect=[1_000_000_000, 2_500_000_001])):
+                self.assertEqual(1501, packaging.smoke(Path("launcher"), Path(directory)))
+        for age in ("", "-", "--7", "not available", "1.5"):
+            self.assertIsNone(packaging.STARTUP_LINE.search(f"Start-up: first frame at {age} ms"))
+
     def test_smoke_preserves_a_jvm_option_with_spaces_as_one_argument(self):
         # The JVM parses JAVA_TOOL_OPTIONS itself, even when no shell is used to launch it.
         option = "-Ddatacraft.probe=folder with spaces"

@@ -17,12 +17,11 @@ Docker Swarm（第 6 节）。两种方式使用同一份 `.env`、同样的两�
 （LocalExecutor 对 CeleryExecutor 加 Redis）以及镜像要先推送到各节点都能拉取的 registry。一台主机不需要
 Swarm：CI 在单节点上运行 Swarm 只是为了演练部署步骤。
 
-单台 Linux 主机运行 PostgreSQL 18、Airflow 3.3.2（LocalExecutor、API、调度器、DAG 处理器、触发器）
-与 JVM API；Spark 4.2.0 在 Airflow 容器内本地执行。Airflow 3.3.2 的约束文件把 FAB provider 从 3.8.0
-升到 3.9.0，修复多项安全公告（编号见 [CHANGELOG](../CHANGELOG.md)）。约束文件发布之后又有公告影响它固定的
-certifi 与 urllib3，Airflow 镜像因此在约束安装之后另装
-`orchestration/airflow/security-overrides.txt` 列出的修复版本（certifi 2026.10.23、urllib3 2.8.0）；
-这样选择的理由和其余暂不处理的公告见 [Airflow 指南](airflow.md#security-fixes-over-the-constraints)。规划起点为 8 GB 内存、
+单台 Linux 主机运行 PostgreSQL 18、Airflow 3.4.1（LocalExecutor、API、调度器、DAG 处理器、触发器）
+与 JVM API；Spark 4.2.0 在 Airflow 容器内本地执行。Airflow 与核心包的版本下限均为 3.4.1，
+FAB 为 3.12.0。安装完 pyspark 再核对 certifi 2026.11.20 和 urllib3 2.8.0。
+切换前在隔离环境验证元数据库备份与恢复、角色权限和实际 DAG。连接信息脱敏修复与迁移边界见
+[Airflow 指南](airflow.md#security-fixes-over-the-constraints)。规划起点为 8 GB 内存、
 至少 64 GB SSD，同时只运行一个任务。这个容量尚不是用户真实数据的性能结论。
 
 常开优先评估腾讯云国际站的小型月付主机；偶尔运行可评估 OCI A1 按需。Oracle 免费额度、ARM 可用性
@@ -32,7 +31,7 @@ certifi 与 urllib3，Airflow 镜像因此在约束安装之后另装
 需要 Docker Engine、Docker Compose v2（支持 `up --wait`）、Bash 和 Python 3。镜像内包含 Java 25 运行时、
 Spark 和 Airflow；不要求在云主机上额外安装 Maven、JDK 或 Airflow。构建时要能访问 Docker Hub：
 `build-images.sh` 每次先拉取基础镜像（`maven:3.10.0-eclipse-temurin-25`、`eclipse-temurin:25-jre`、
-`apache/airflow:3.3.2`，构建 Spark 镜像时还有 `apache/spark`），使重建的镜像带上这些标签当前的系统补丁；
+`apache/airflow:3.4.1`，构建 Spark 镜像时还有 `apache/spark`），使重建的镜像带上这些标签当前的系统补丁；
 registry 偶尔会断开一次请求，所以每个基础镜像最多尝试拉取三次，间隔 10 秒和 20 秒，三次都失败才退出。
 `MAVEN_IMAGE`、`JRE_IMAGE`、`AIRFLOW_IMAGE`、`SPARK_IMAGE` 可改用其他基础镜像。
 
@@ -59,7 +58,7 @@ CI 的 `cicd/images/smoke-images.sh` 检查构建镜像与三个运行镜像的 
 
 | 镜像 | 来源 | 用途 | 用完之后 |
 | --- | --- | --- | --- |
-| `apache/airflow:3.3.2` | 官方 | `datacraft/airflow` 的基础镜像，自带 Python 3.13 | 保留，下次构建复用 |
+| `apache/airflow:3.4.1` | 官方 | `datacraft/airflow` 的基础镜像，自带 Python 3.13 | 保留，下次构建复用 |
 | `postgres:18` | 官方 | 两种部署的 Airflow 元数据库 | 保留 |
 | `redis:8` | 官方 | 只有 Swarm 部署使用（Celery broker） | 只用 Compose 时可删除 |
 | `apache/spark:4.2.0-scala2.13-java25-python3-ubuntu` | 官方 | 可选的 `datacraft/spark` 的基础镜像，自带 Python 3 | 不构建 Spark 镜像时可删除 |
@@ -442,11 +441,11 @@ node --test tests/docs/cloud-costs.test.cjs
 ```
 
 Linux CI（ubuntu-24.04）是权威门禁：完整 JVM verify 与各模块测试数下限、jar 冒烟与退出码、真实
-Airflow 3.3.2 流程、ShellCheck、Compose/Swarm 解析与缺失密钥拒绝、镜像构建、实际 Compose 任务与备份恢复、
+Airflow 3.4.1 流程、ShellCheck、Compose/Swarm 解析与缺失密钥拒绝、镜像构建、实际 Compose 任务与备份恢复、
 单节点 Swarm 上的部署与升级演练。
 工作流只负责编排，每项检查都是 `cicd/` 下的脚本或 `tests/` 下的测试入口，也可以在本机运行；其中
 `cicd/stacks/check-stack-files.sh` 需要 Docker，并且在 `deploy/compose/.env` 已存在时拒绝运行，以免覆盖真实密钥。
-镜像检查（`cicd/images/smoke-images.sh`）还包括各镜像的 Java 为固定的 Temurin 版本且 ≥ 25.0.5、Airflow ≥ 3.3.2、FAB ≥ 3.9.0、
+镜像检查（`cicd/images/smoke-images.sh`）还包括各镜像的 Java 为固定的 Temurin 版本且 ≥ 25.0.5、Airflow ≥ 3.4.1、FAB ≥ 3.12.0、
 `security-overrides.txt` 里的 certifi 与 urllib3 版本，以及
 API 镜像没有令牌时拒绝启动、不带令牌的请求得到 401、以非 root 运行、数据挂载只读。
 `cicd/images/smoke-compose.sh` 仅限隔离 CI，会销毁其专用测试项目的数据卷，拒绝覆盖已有 `.env`；它还确认

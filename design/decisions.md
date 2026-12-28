@@ -179,7 +179,7 @@ see each other's files without shared storage. Swarm stacks can neither build im
 `.env`.
 
 **Decision.** The supported deployment is one host with Docker Compose: PostgreSQL 18, Airflow
-3.3.2 with LocalExecutor (API server, scheduler, DAG processor, triggerer and a one-shot
+3.4.1 with LocalExecutor (API server, scheduler, DAG processor, triggerer and a one-shot
 initializer) and `datacraft-api`, with conservative defaults (Airflow parallelism 1, one DAG
 parsing process, one API server worker, Spark `local[2]`). The Swarm stack (CeleryExecutor and
 Redis) is a template for later growth: every service is pinned to `DATACRAFT_DATA_NODE` because

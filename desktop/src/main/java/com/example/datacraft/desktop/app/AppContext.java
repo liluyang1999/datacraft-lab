@@ -17,6 +17,7 @@ import com.example.datacraft.desktop.store.ProfileRepository;
 import com.example.datacraft.desktop.store.RecentRunRepository;
 import com.example.datacraft.desktop.store.SecretVault;
 import com.example.datacraft.desktop.store.SettingsRepository;
+import com.example.datacraft.desktop.store.TriggerRepository;
 import java.time.Clock;
 import java.time.Duration;
 
@@ -69,7 +70,7 @@ public final class AppContext implements AutoCloseable {
             activity,
             clock,
             () -> Duration.ofMinutes(preferences.runTimeoutMinutes()));
-    this.pipelines = new PipelineService(session, activity);
+    this.pipelines = new PipelineService(session, activity, new TriggerRepository(store));
     this.live = new MonitorService(session);
     this.catalog = JobCatalog.bundled(transport.json());
   }

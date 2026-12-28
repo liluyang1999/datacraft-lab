@@ -8,10 +8,12 @@ number again, and the changelog has an entry for it. Also: the release gate of t
 """
 
 import contextlib
+from functools import partial
 import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -41,8 +43,15 @@ release = load("release", "cicd/desktop/release.py")
 # Files that consume the version and must never write it: build manifests, sources, scripts,
 # workflows, the installer, the entry points and the tests. Documents may name the current version.
 CONSUMERS = re.compile(
-    r"^(?:\.github/|cicd/|deploy/|desktop/|modules/|tests/|orchestration/|Makefile$|build\.bat$|"
+    r"^(?:\.github/|cicd/|deploy/|desktop/|modules/|tests/|orchestration/|design/ui/prototype\.js$|Makefile$|build\.bat$|"
     r"run\.bat$|pom\.xml$)")
+
+
+def product_literal(current):
+    return re.compile(
+        rf"(?<![\w.])v?{re.escape(current)}(?![\w.])"
+        r"|(?:\bdatacraft(?:-lab|-desktop)?[ /]+|数艺工坊\s*|版本\s*|\bversion\s*=\s*[\"'])"
+        r"v?[0-9]+\.[0-9]+(?:\.[0-9]+)?(?![\w.])", re.IGNORECASE)
 
 
 def tracked_files():
@@ -74,9 +83,19 @@ class VersionSourceTests(unittest.TestCase):
                 self.assertEqual("${revision}", project.findtext(f"{NAMESPACE}parent/{NAMESPACE}version"))
                 self.assertIsNone(project.find(f"{NAMESPACE}version"), "a module sets no version")
 
+    def test_stale_product_captions_are_not_dependency_versions(self):
+        current = version.product_version(REPOSITORY)
+        literal = product_literal(current)
+        for line in ("v" + current, "datacraft-lab 9.8.7", "DataCraft-Desktop/9.8", "版本 9.8.7",
+                     "数艺工坊 v9.8.7", 'String VERSION = "9.8.7";'):
+            self.assertRegex(line, literal)
+        for line in ("<sqlite.jdbc.version>3.53.4.0</sqlite.jdbc.version>", "127.0.0.1", "Airflow 3.3.2"):
+            self.assertNotRegex(line, literal)
+
     def test_no_consumer_writes_the_version_again(self):
         current = version.product_version(REPOSITORY)
-        literal = re.compile(rf"(?<![\w.]){re.escape(current)}(?![\w.])")
+        literal = product_literal(current)
+        exact = re.compile(rf"(?<![\w.])v?{re.escape(current)}(?![\w.])", re.IGNORECASE)
         offenders = []
         for name in tracked_files():
             if not CONSUMERS.match(name) or name.endswith((".jar", ".ttf", ".png", ".ico")):
@@ -85,7 +104,9 @@ class VersionSourceTests(unittest.TestCase):
             for number, line in enumerate(text.splitlines(), 1):
                 if name == "pom.xml" and "<revision>" in line:
                     continue
-                if literal.search(line):
+                # Historic test installs and third-party metadata own independent version numbers.
+                production = ("/src/main/" in name and name.endswith((".java", ".scala"))) or name == "design/ui/prototype.js"
+                if (literal if production else exact).search(line):
                     offenders.append(f"{name}:{number}: {line.strip()}")
         self.assertEqual([], offenders, "read the version from the root pom.xml revision instead")
 
@@ -134,7 +155,10 @@ class DeployGateTests(unittest.TestCase):
     def test_tag_lookup_distinguishes_missing_tags_from_invalid_repositories_and_blob_tags(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.assertRaises(deploy.Refused):
+            # TMP may itself be in the checkout. Git must not discover a parent repository.
+            git = partial(subprocess.run, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(root.parent.resolve())})
+            with patch.object(deploy.subprocess, "run", git), \
+                    self.assertRaises(deploy.Refused):
                 deploy.tagged_commit("product", root)
             subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=30)
             self.assertIsNone(deploy.tagged_commit("product", root))

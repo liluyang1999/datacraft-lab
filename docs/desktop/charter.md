@@ -19,7 +19,7 @@
 | 后台 | 地址（Compose 默认） | 认证 | 用途 |
 | --- | --- | --- | --- |
 | 引擎 API（`datacraft-api`） | `http://127.0.0.1:8088` | Bearer 令牌（`DATACRAFT_API_TOKEN`） | 健康、作业目录、同步运行作业 |
-| Airflow 3.3.2 REST API v2 | `http://127.0.0.1:8080` | `POST /auth/token` 换取 JWT（FAB 用户名与口令） | 健康、DAG、运行、任务实例、日志、触发 |
+| Airflow 3.4.1 REST API v2（保留 3.3.2 契约回归） | `http://127.0.0.1:8080` | `POST /auth/token` 换取 JWT（FAB 用户名与口令） | 健康、DAG、运行、任务实例、日志、触发 |
 
 两者都只绑定回环地址；远程主机经 SSH 隧道转发端口后同样使用。Swarm 部署不发布引擎 API，
 需要隧道到覆盖网络内的服务（见部署教程第 6 节）。

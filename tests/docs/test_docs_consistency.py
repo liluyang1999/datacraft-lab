@@ -88,6 +88,7 @@ AIRFLOW_PINS = (
 AIRFLOW_PIN_FILES = {
     CI_AIRFLOW_INSTALL: ("apache-airflow==", "constraints-"),
     "deploy/docker/Dockerfile.airflow": ("apache/airflow:",),
+    "deploy/scripts/build-images.sh": ("apache/airflow:",),
     "docs/guides/airflow.md": (),
 }
 # The jar compiles against spark.version, the Airflow image's spark-submit comes from pyspark at

@@ -61,7 +61,7 @@ public final class AirflowModels {
       Optional<Instant> startDate,
       Optional<Instant> endDate,
       Optional<Duration> duration,
-      Instant runAfter,
+      Optional<Instant> runAfter,
       Map<String, Object> conf,
       String note,
       String triggeredBy) {

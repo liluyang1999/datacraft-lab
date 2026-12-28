@@ -9,8 +9,8 @@ import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
 import com.example.datacraft.desktop.api.ApiException;
 import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
+import com.example.datacraft.desktop.store.TriggerRepository;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -23,7 +23,10 @@ public final class PipelineService {
   private final Session session;
   private final ActivityLog activity;
 
-  public PipelineService(Session session, ActivityLog activity) {
+  private final TriggerService triggers;
+
+  public PipelineService(Session session, ActivityLog activity, TriggerRepository repository) {
+    this.triggers = new TriggerService(repository, activity, session);
     this.session = session;
     this.activity = activity;
   }
@@ -44,17 +47,25 @@ public final class PipelineService {
     return call(client -> client.taskInstances(dagId, runId));
   }
 
-  public CompletableFuture<LogChunk> log(
-      String dagId, String runId, String taskId, int mapIndex, int tryNumber, String next) {
-    return call(client -> client.log(dagId, runId, taskId, mapIndex, tryNumber, next));
+  public boolean current(Session.Connection connection) {
+    return connection != null && session.current().orElse(null) == connection;
   }
 
-  public CompletableFuture<DagRun> trigger(String dagId, Map<String, Object> conf, String note) {
-    return logged(
-        call(client -> client.trigger(dagId, conf, note)),
-        run -> "已触发 " + dagId,
-        run -> run.runId(),
-        "触发 " + dagId + " 失败");
+  public CompletableFuture<LogChunk> log(
+      Session.Connection connection,
+      String dagId,
+      String runId,
+      String taskId,
+      int mapIndex,
+      int tryNumber,
+      String next) {
+    return current(connection)
+        ? connection.airflow().log(dagId, runId, taskId, mapIndex, tryNumber, next)
+        : JobService.notConnected();
+  }
+
+  public TriggerService triggers() {
+    return triggers;
   }
 
   public CompletableFuture<Void> setPaused(String dagId, boolean paused) {

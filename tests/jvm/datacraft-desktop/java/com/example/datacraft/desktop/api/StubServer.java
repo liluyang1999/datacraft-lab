@@ -21,6 +21,17 @@ public final class StubServer implements AutoCloseable {
   /** A recorded request. */
   public record Request(
       String method, String path, String query, Map<String, List<String>> headers, String body) {
+    public String runId() {
+      try {
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+            .readTree(body)
+            .path("dag_run_id")
+            .asText();
+      } catch (IOException invalid) {
+        throw new UncheckedIOException(invalid);
+      }
+    }
+
     public String header(String name) {
       return headers.entrySet().stream()
           .filter(entry -> entry.getKey().equalsIgnoreCase(name))
@@ -32,6 +43,11 @@ public final class StubServer implements AutoCloseable {
 
   /** A scripted answer. */
   public record Answer(int status, String body, Map<String, String> headers) {
+    /** The server consumed the body, then the connection vanished before it sent a response. */
+    public static Answer disconnect() {
+      return new Answer(0, "", Map.of());
+    }
+
     public static Answer json(int status, String body) {
       return new Answer(status, body, Map.of("Content-Type", "application/json"));
     }
@@ -86,6 +102,10 @@ public final class StubServer implements AutoCloseable {
     Function<Request, Answer> route = routes.get(request.method() + " " + request.path());
     Answer answer =
         route == null ? Answer.json(404, "{\"error\":\"not_found\"}") : route.apply(request);
+    if (answer.status() == 0) {
+      exchange.close();
+      return;
+    }
     answer.headers().forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
     byte[] bytes = answer.body().getBytes(StandardCharsets.UTF_8);
     exchange.sendResponseHeaders(answer.status(), bytes.length == 0 ? -1 : bytes.length);

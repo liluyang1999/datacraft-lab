@@ -1,7 +1,7 @@
 """Fail when an installed package is older than the security floor.
 
-Airflow 3.3.2 and the FAB provider 3.9.0 fix published session, logout and token CVEs, so the DAG
-tests must never run against an older resolution than the datacraft/airflow image ships. Each
+Check both the meta-package and the core that implements connection redaction (CVE-2026-101030).
+Keep FAB aligned with the official constraints and the image's authentication manager. Each
 fixed release in orchestration/airflow/security-overrides.txt, installed over the Airflow
 constraints, is a floor as well: this is where an override that did not take effect shows.
 
@@ -16,7 +16,8 @@ import sys
 
 from packaging.version import Version
 
-FLOORS = {"apache-airflow": "3.3.2", "apache-airflow-providers-fab": "3.9.0"}
+FLOORS = {"apache-airflow": "3.4.1", "apache-airflow-core": "3.4.1",
+          "apache-airflow-providers-fab": "3.12.0"}
 OVERRIDES = Path(__file__).resolve().parents[2] / "orchestration" / "airflow" / "security-overrides.txt"
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][^\s#]*)\s*(?:#.*)?$")
 

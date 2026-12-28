@@ -90,6 +90,12 @@ class CompactContentTest {
           graph.set(renamed, List.of(ok), Coverage.STALE);
           assertTrue(card.getStyleClass().contains("none"));
           assertTrue(card.getAccessibleText().contains("上次"));
+          assertFalse(card.isFocusTraversable());
+          opened.set(null);
+          card.fireEvent(
+              new KeyEvent(
+                  KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false));
+          assertEquals(null, opened.get());
           graph.set(renamed, List.of(ok, mapped(1, null, 0)), Coverage.CURRENT);
           assertFalse(card.getStyleClass().contains("success"));
           graph.set(renamed, List.of(), Coverage.PARTIAL);

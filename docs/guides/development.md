@@ -26,7 +26,7 @@ is covered in [the usage guide](usage.md); the reasoning behind the build rules 
 - **Docker Engine with Compose v2**, only for building images, deploying, and the container smoke
   tests.
 - **Python 3.12 or newer.** CI runs the Python suites and Airflow on 3.13, the Python of the
-  `apache/airflow:3.3.2` image; its test stage's `backend` job runs the two Python checks in
+  `apache/airflow:3.4.1` image; its test stage's `backend` job runs the two Python checks in
   `cicd/build` on the runner's own Python 3.12. Both desktop matrix legs and the Windows installer
   job explicitly select Python 3.13 before the first wrapped command; the Windows output-pipe
   implementation needs at least Python 3.12. The deployment, CI, design and documentation suites
@@ -217,7 +217,7 @@ python3 -B -m unittest discover -s tests/docs -v     # documentation links and c
 node --test tests/docs/cloud-costs.test.cjs          # the evaluation report's cost calculator
 ```
 
-`tests/orchestration` imports Airflow. It needs an Airflow 3.3.2 environment with the providers in
+`tests/orchestration` imports Airflow. It needs an Airflow 3.4.1 environment with the providers in
 `orchestration/airflow/requirements.txt`, installed under Airflow's constraints file for your
 Python version, and the fixed releases of `orchestration/airflow/security-overrides.txt` over
 them; [airflow.md](airflow.md) shows the setup, and `cicd/airflow/install-airflow.sh`
@@ -241,6 +241,12 @@ when the Docker engine is already part of a swarm. Both stack scripts check cred
 `cicd/images/check_access.py`, which runs anywhere: given the stack's `.env` or the same values in
 the environment, `--airflow URL` requires a token for the admin password and none for another
 password, and `--api URL` requires `/jobs` to open for the API token only.
+For both stack probes, `--expected-version` comes from `cicd/release/version.py`. Anonymous
+`/status` must return 401. The authenticated aggregate must include the exact Maven version.
+The scripts compare the running API and task executor image IDs against their local builds and
+require each container's CLI usage to show the same version and exit 2. Compose uses the scheduler
+and Swarm uses the worker. Swarm repeats both checks after the second tag has converged.
+A recorded Docker stub exercises failure handling only. A live rehearsal requires an isolated runner.
 Compose also supplies `--monitor` with both endpoints. It checks the protected engine snapshot
 and the desktop's filtered Airflow task, pool and import error queries using the signed-in session.
 The probe connects directly, ignores proxy environment settings and never follows redirects,

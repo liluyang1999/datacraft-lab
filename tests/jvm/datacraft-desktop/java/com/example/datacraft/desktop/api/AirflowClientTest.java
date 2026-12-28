@@ -145,10 +145,14 @@ class AirflowClientTest {
             + "\"queued_at\":\"2026-10-27T10:00:01.123456Z\",\"start_date\":null,\"end_date\":null,\"duration\":null}");
     var run =
         client(Clock.fixed(NOW, ZoneOffset.UTC))
-            .trigger("datacraft_spark_etl", Map.of("input", "/a.csv"), " 桌面端触发 ")
+            .trigger(
+                "datacraft_spark_etl",
+                "manual__2026-10-27T10:00:00+00:00",
+                Map.of("input", "/a.csv"),
+                " 桌面端触发 ")
             .join();
     assertEquals(
-        "{\"logical_date\":null,\"conf\":{\"input\":\"/a.csv\"},\"note\":\"桌面端触发\"}",
+        "{\"dag_run_id\":\"manual__2026-10-27T10:00:00+00:00\",\"logical_date\":null,\"conf\":{\"input\":\"/a.csv\"},\"note\":\"桌面端触发\"}",
         server.requests().get(1).body());
     assertEquals(RunTone.WAITING, run.tone());
     assertEquals(Map.of("input", "/a.csv"), run.conf());

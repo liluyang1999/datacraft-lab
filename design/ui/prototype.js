@@ -181,16 +181,21 @@ function jobs() {
 }
 
 function pipelines() {
+  const pending = state.sample === "attention";
+  const time = "本地时区  Asia/Tokyo\n\n实际开始  2026-12-27T01:39:00+09:00\nUTC  2026-12-26T16:39:00Z"
+    + "\n\n最早调度  2026-12-27T01:38:00+09:00\nUTC  2026-12-26T16:38:00Z\n\n运行 ID  scheduled__sample";
   return `
     <div class="section">${DAGS.map((dag, index) => `<div class="lane${index === 0 ? " selected" : ""}${dag.paused ? " paused" : ""}">
       ${icon(dag.schedule)}<span class="name">${dag.id}</span>${bars(dag.runs)}${dot(dag.tone)}<span class="when secondary">${dag.when}</span>
       <span class="chip">${dag.paused ? "已暂停" : "调度中"}</span>${icon("play")}</div>`).join("")}</div>
-    <div class="section">${heading("pipelines", "datacraft_engine_jobs", `<span style="flex:1"></span><span class="primary">▷ 触发运行</span>`)}
+    <div class="section">${heading("pipelines", "datacraft_engine_jobs", `<span style="flex:1"></span><button class="primary" aria-label="${pending ? "触发待确认" : "触发运行"}" data-detail="${pending ? "尚未查到该运行，请稍后核对。\n核对运行只查询原 ID。另建运行可能重复执行。\n运行 ID  manual__datacraft_sample" : "在桌面端填写参数或 JSON，可附备注。"}">${icon(pending ? "refresh" : "play")}${pending ? "核对运行" : "触发运行"}</button>`)}
       ${heading("activity", "运行")}${bars("ssssssssfsss", true)}
-      <div style="display:flex;gap:8px">${["成功", "定时", "01:39:00", "48 s"].map((text) => `<span class="chip">${text}</span>`).join("")}</div>
+      <div class="run-facts"><span class="chip">${dot("success")}成功</span><span class="chip">定时</span>
+        <button class="chip" aria-label="运行时间详情" data-detail="${time}">${icon("clock")}开始 01:39:00</button>
+        <span class="chip">48 s</span></div>
       ${heading("pipelines", "任务", '<span class="chip task-scope">可见实例  3</span>')}
       <div class="graph">${["noop", "echo", "spark_version"].map((task) =>
-        `<div class="card">${dot("success")}<div><div class="latin">${task}</div><div class="caption">成功 · 18 s</div></div></div>`).join("")}</div>
+        `<button class="card" aria-label="${task} 的日志" data-detail="第 1 次尝试 · 成功 · 18 s">${dot("success")}<span><span class="latin">${task}</span><span class="caption">成功 · 18 s</span><span class="caption">第 1 次</span></span></button>`).join("")}</div>
     </div>`;
 }
 
@@ -259,7 +264,7 @@ function monitor() {
         <div class="counters">${[[attention ? "45" : "42", "开始"], ["38", "成功"], ["3", "失败"], [attention ? "2" : "0", "拒绝"]].map(([value, label]) =>
           `<div><div class="metric latin">${value}</div><div class="caption">${label}</div></div>`).join("")}</div>
         <div class="caption" style="margin-top:10px">已运行 3 h 00 min</div></div>
-      <div class="tile"><div class="tile-head">${icon("airflow")}<span class="title">Airflow</span><span class="grow"></span><span class="chip latin">v3.3.2</span></div>
+      <div class="tile"><div class="tile-head">${icon("airflow")}<span class="title">Airflow</span><span class="grow"></span><span class="chip latin">v3.4.1</span></div>
         ${component("元数据库", "正常")}${component("调度器", "心跳 刚刚")}${component("触发器", "心跳 2 秒前")}${component("DAG 处理器", "心跳 3 秒前")}</div>
     </div>
     <div class="section">${heading("pulse", "延迟与可用性")}
@@ -312,7 +317,7 @@ function settings() {
         ${["#4CC2B2", "#4CC2B2", "#5DB2E6", "#4CC2B2", "#E6EEF5"].map((colour, index) =>
           `<rect x="${8.64 + index * 6.53}" y="14.4" width="4.13" height="19.2" rx="1.2" fill="${colour}"/>`).join("")}</svg>
       <div><div class="metric">数艺工坊</div><div class="secondary latin">版本 ${PRODUCT_VERSION}</div></div></div>
-      <div class="form"><span class="secondary">引擎 API</span><span class="latin">${PRODUCT_VERSION}</span><span class="secondary">Airflow</span><span class="latin">3.3.2</span></div></div>`;
+      <div class="form"><span class="secondary">引擎 API</span><span class="latin">${PRODUCT_VERSION}</span><span class="secondary">Airflow</span><span class="latin">3.4.1</span></div></div>`;
 }
 
 const RENDER = { overview, jobs, pipelines, monitor, activity, settings };

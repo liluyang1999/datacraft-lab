@@ -57,10 +57,10 @@ class DagTests(unittest.TestCase):
         self.assertEqual({"csv_to_parquet"}, ingest.get_task("row_count").upstream_task_ids)
 
     def test_helper_module_is_excluded_by_dag_folder_airflowignore(self):
-        from airflow.utils.file import list_py_file_paths
-
         # Safe mode off: the ignore file, not the content heuristic, must exclude the helper.
-        found = {Path(p).name for p in list_py_file_paths(str(DAGS), safe_mode=False)}
+        bag = DagBag(dag_folder=str(DAGS), safe_mode=False)
+        self.assertEqual({}, bag.import_errors)
+        found = {Path(stat.file).name for stat in bag.dagbag_stats}
         self.assertEqual({"datacraft_engine_jobs.py", "datacraft_spark_etl.py", "datacraft_sftp_ingest.py"}, found)
         self.assertFalse((DAGS.parent / ".airflowignore").exists(), "ignore files above the DAG folder are never read")
 
@@ -140,7 +140,8 @@ class DagTests(unittest.TestCase):
             return patch.dict(os.environ, {"AIRFLOW_CONN_DATACRAFT_SFTP": json.dumps({**base, "extra": extra})})
 
         for extra in (
-            {}, {"no_host_key_check": True}, {"no_host_key_check": False, "allow_host_key_change": True},
+            {}, {"no_host_key_check": True}, {"no_host_key_check": "invalid"},
+            {"no_host_key_check": False, "allow_host_key_change": True},
             {"host_key": key, "allow_host_key_change": True},
         ):
             with self.subTest(extra=extra), connection(extra), self.assertRaises(AirflowFailException):
@@ -153,7 +154,7 @@ class DagTests(unittest.TestCase):
             with self.subTest(extra=extra), connection(extra):
                 with self.assertRaisesRegex(AirflowFailException, "'datacraft_sftp' has invalid SSH settings"):
                     check()
-        for extra in ({"host_key": key}, {"no_host_key_check": False}):
+        for extra in ({"host_key": key}, {"no_host_key_check": False}, {"no_host_key_check": "false"}):
             with self.subTest(extra=extra), connection(extra):
                 check()
 

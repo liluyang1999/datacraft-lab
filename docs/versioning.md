@@ -13,7 +13,7 @@ datacraft-lab 只有一个产品版本号，只在一处修改。后端各模块
 | --- | --- |
 | 根 POM 与八个后端模块、`desktop/pom.xml` | `<version>${revision}</version>`；模块的 `<parent>` 同样写 `${revision}` |
 | 命令行用法首行、引擎 API `GET /status` 的 `version` | `datacraft-common` 构建时过滤 `version.properties`，`AppInfo.version()` 读取 |
-| 桌面侧栏、设置“关于” | 桌面构建时过滤自己的 `version.properties`，`BuildInfo.version()` 读取 |
+| 桌面侧栏、设置“关于”、请求头 `User-Agent` | 桌面构建时过滤自己的 `version.properties`，`BuildInfo.version()` 读取 |
 | 设计原型的侧栏、关于和引擎样例 | `design/ui/build.py` 通过 `version.py` 生成 `design/ui/version.js`；`--check` 阻止版本漂移 |
 | 应用目录 `DatacraftLab`（jpackage 的 `--app-version`、启动器版本资源） | `cicd/desktop/package_desktop.py` 读取 `version.py`，并要求 jar 名中的版本与之相同 |
 | `Setup.exe` 与“已安装的应用”中的版本 | `cicd/desktop/build_installer.py` 以 `/DAppVersion` 传给 Inno Setup |
@@ -21,6 +21,10 @@ datacraft-lab 只有一个产品版本号，只在一处修改。后端各模块
 
 `tests/ci/test_versioning.py` 核对：各 POM 只继承 `${revision}`；构建清单、源码、脚本、工作流、安装器、
 入口与测试中都没有第二个版本字面值；[更新日志](CHANGELOG.md) 有当前版本的条目。
+
+版本测试还识别带 `v` 的当前版本、主源码与原型中的旧产品标题、请求头和固定版本赋值。依赖和历史安装测试保留独立编号。
+后端用实际 CLI 用法标题与退出码核对，Compose、Swarm 以运行中容器的镜像 ID、CLI 和鉴权后的 `/status` 核对。
+安装器历史高编号用于验证拒绝降级，不能据此推断正常版本升级已通过。
 
 ## 格式与递增
 

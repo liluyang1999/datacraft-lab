@@ -207,7 +207,7 @@ runtime images. Every image runs the Temurin release pinned in `deploy/docker/Do
 
 - `datacraft/jvm`: a Java 25 JRE and the jar; serves the API as uid 10001, with the jar
   root-owned.
-- `datacraft/airflow`: Airflow 3.3.2 with a Java 25 JRE, pyspark 4.2.0 (which provides
+- `datacraft/airflow`: Airflow 3.4.1 with a Java 25 JRE, pyspark 4.2.0 (which provides
   `spark-submit`), the jar and the DAGs; its Python packages follow the Airflow constraints except
   for the fixed releases in `orchestration/airflow/security-overrides.txt`.
 - `datacraft/spark` (optional, built only with `BUILD_SPARK_IMAGE=true`): the official Spark 4.2.0
@@ -254,7 +254,7 @@ timeout. Runs still going after that, such as long Spark jobs, are cut off.
 ## Deployment topology
 
 One host runs the Compose stack (LocalExecutor); two or more hosts run the Swarm stack
-(CeleryExecutor + Redis). The Compose stack runs PostgreSQL 18, the Airflow 3.3.2 components (API
+(CeleryExecutor + Redis). The Compose stack runs PostgreSQL 18, the Airflow 3.4.1 components (API
 server, scheduler, DAG processor, triggerer and a one-shot initializer) and `datacraft-api`; Spark
 jobs run in local mode through `spark-submit` inside the Airflow containers. The supplied Swarm
 stack pins every service to one explicit data node (`DATACRAFT_DATA_NODE`) because its volumes are

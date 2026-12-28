@@ -301,7 +301,7 @@ public final class OverviewView implements View {
         .ifPresentOrElse(
             run -> {
               last.set(Tones.of(run.tone()), "上次" + Labels.state(run.state()));
-              ago.setText(Formats.ago(run.startDate().orElse(run.runAfter()), clock.instant()));
+              ago.setText(RunTimes.elapsed(run, clock.instant()));
             },
             () -> {
               last.set("none", "尚未运行");
@@ -318,17 +318,19 @@ public final class OverviewView implements View {
 
   private List<TimeStrip.Mark> marks() {
     return model.recent().stream()
+        .filter(item -> item.startedAt().isPresent())
         .map(
             item ->
                 new TimeStrip.Mark(
                     item.name(),
                     Tones.of(item.tone()),
-                    item.startedAt(),
+                    item.startedAt().orElseThrow(),
                     item.name()
                         + "\n"
                         + item.state()
                         + "  "
-                        + Formats.when(item.startedAt(), clock.instant(), ZoneId.systemDefault())
+                        + Formats.when(
+                            item.startedAt().orElseThrow(), clock.instant(), ZoneId.systemDefault())
                         + item.duration().map(d -> "  " + Formats.duration(d)).orElse(""),
                     item.pipeline() ? 0 : 1))
         .toList();
@@ -336,7 +338,7 @@ public final class OverviewView implements View {
 
   private String oldest() {
     return model.recent().stream()
-        .map(RecentItem::startedAt)
+        .flatMap(item -> item.startedAt().stream())
         .min(java.time.Instant::compareTo)
         .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
         .orElse("");
@@ -368,7 +370,13 @@ public final class OverviewView implements View {
     ((Label) children.get(1)).setText(item.name());
     ((StatusRing) children.get(2)).set(Tones.of(item.tone()), item.state());
     ((Label) children.get(3))
-        .setText(Formats.when(item.startedAt(), clock.instant(), ZoneId.systemDefault()));
+        .setText(
+            item.startedAt()
+                .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
+                .orElse(
+                    item.tone() == com.example.datacraft.desktop.api.RunTone.WAITING
+                        ? "未开始"
+                        : "开始未知"));
     ((Label) children.get(4)).setText(item.duration().map(Formats::duration).orElse(""));
   }
 

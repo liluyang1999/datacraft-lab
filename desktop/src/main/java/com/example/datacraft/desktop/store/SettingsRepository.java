@@ -20,7 +20,8 @@ public final class SettingsRepository {
         connection -> {
           Map<String, String> settings = new HashMap<>();
           try (PreparedStatement statement =
-                  connection.prepareStatement("SELECT key, value FROM settings");
+                  connection.prepareStatement(
+                      "SELECT key, value FROM settings WHERE key NOT GLOB 'airflow.pending.*'");
               ResultSet result = statement.executeQuery()) {
             while (result.next()) {
               settings.put(result.getString(1), result.getString(2));

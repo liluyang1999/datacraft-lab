@@ -23,7 +23,7 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   usage header names this version.
 - The engine API (`serve-api`): `GET /health`, the job catalogue and synchronous runs behind a bearer
   token, and `GET /status` with the engine's version, uptime, runs in progress and run counters.
-- Three Airflow 3.3.2 DAGs that run the same jar; Docker Compose for one host and a Docker Swarm stack
+- Three Airflow 3.4.1 DAGs that run the same jar, Docker Compose for one host and a Docker Swarm stack
   for two or more hosts, with backups and upgrades.
 - 数艺工坊, the desktop console: overview, jobs, pipelines, the new 监控 view (alerts, the engine's
   load and counters, Airflow's components, latency and availability of both backends, running tasks,
@@ -41,6 +41,11 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   yet).
 - Desktop action controls now have short, paint-only press feedback. Reduced motion keeps the
   immediate state change without animation and leaves keyboard focus and hit areas unchanged.
+- The Airflow image and CI now require Airflow and core 3.4.1 with FAB 3.12.0 for connection
+  redaction. See the [security and migration notes](guides/airflow.md#security-fixes-over-the-constraints).
+  Desktop tests retain 3.3.2 REST fixtures, including the human-input state.
+- A clock correction can make the diagnostic process age negative. The packager still detects
+  the first frame and enforces 1500 ms on every launch using the parent's monotonic clock.
 
 - The optional [PostgreSQL snapshot service](guides/postgresql.md) separates `core.engine_snapshot`
   and `meta.schema_history` in the `datacraft` database. V002 preserves V001 rows and includes
@@ -57,6 +62,14 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   Installer handoff now requires a matching lifecycle report as well as its checksum.
 
 ### Fixed
+
+- After a lost Airflow trigger response the console checks the original run ID, including after
+  restart. A conflict or an unreadable run stays pending. Starting over requires an explicit choice.
+- Pipeline cards show the mapped instance and attempt that Enter will open. Stale or inaccessible
+  tasks cannot reopen logs. The time control separates actual start from earliest scheduling and
+  exposes both local timestamps and UTC.
+- Desktop requests identify their Maven build. The stack rehearsals compare the running images,
+  CLI usage header and protected engine status with the expected build.
 
 - The selected Airflow run now reads a second page when needed. The graph marks partial
   or stale reads, shows mixed mapped outcomes and opens the representative instance's exact log.

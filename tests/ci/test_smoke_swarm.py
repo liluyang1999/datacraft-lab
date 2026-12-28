@@ -54,6 +54,15 @@ if args[:1] == ['info']:
     print(os.environ.get('SWARM_STATE', 'inactive'))
 elif args[:2] == ['image', 'inspect']:
     status = 1 if args[2] == os.environ.get('MISSING_IMAGE') else 0
+    if '--format' in args:
+        print('sha256:' + ('1' if 'jvm' in args[-1] else '2') * 64)
+elif args[:2] == ['container', 'inspect']:
+    service = args[-1].removeprefix('container-of-')
+    value = '1' if service == 'datacraft-api' else '2'
+    print('sha256:' + ('0' if service == os.environ.get('OTHER_IMAGE') else value) * 64)
+elif args[:1] == ['exec'] and args[2:] == ['java', '-jar', '/opt/datacraft/datacraft-cli.jar', '--help']:
+    print('datacraft-lab ' + os.environ.get('CLI_BUILD', os.environ['EXPECTED_BUILD']), file=sys.stderr)
+    status = int(os.environ.get('CLI_EXIT', '2'))
 elif args[:2] in (['swarm', 'init'], ['swarm', 'leave'], ['node', 'ls'], ['stack', 'rm'], ['compose', 'version']):
     pass
 elif args[:3] == ['node', 'inspect', 'self']:
@@ -229,6 +238,9 @@ class SwarmRehearsalRunTests(unittest.TestCase):
         self.root = Path(directory.name)
         (self.root / "cicd" / "images").mkdir(parents=True)
         shutil.copy(REPOSITORY / "cicd" / "lib.sh", self.root / "cicd" / "lib.sh")
+        (self.root / "cicd" / "release").mkdir()
+        shutil.copy(REPOSITORY / "pom.xml", self.root / "pom.xml")
+        shutil.copy(REPOSITORY / "cicd/release/version.py", self.root / "cicd/release/version.py")
         for name in (SCRIPT.name, "check_access.py"):
             shutil.copy(SCRIPT.with_name(name), self.root / "cicd" / "images" / name)
         for part in ("scripts", "compose", "swarm"):
@@ -247,7 +259,9 @@ class SwarmRehearsalRunTests(unittest.TestCase):
         self.calls.write_text("")
         self.env = {key: value for key, value in os.environ.items()
                     if key not in ("CI", "GITHUB_ACTIONS", "GITHUB_RUN_ID")}
-        self.env.update(PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}", CALLS=str(self.calls),
+        self.build = subprocess.check_output(
+            [sys.executable, "-B", str(self.root / "cicd/release/version.py")], text=True).strip()
+        self.env.update(EXPECTED_BUILD=self.build, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}", CALLS=str(self.calls),
                         STUB_ROOT=str(self.root), GITHUB_RUN_ID="77", DATACRAFT_INIT_POLL_SECONDS="0")
 
     def rehearse(self, lenient_sign_in=False, **env):
@@ -348,6 +362,12 @@ class SwarmRehearsalRunTests(unittest.TestCase):
         overlay = next(call for call in calls if call[:2] == ["run", "--rm"])
         self.assertEqual(["--network", "datacraft_datacraft-net", "--env-file", str(self.env_file)], overlay[2:6])
         self.assertEqual(["--api", "http://datacraft-api:8080"], overlay[-2:])
+        overlays = [call for call in calls if call[:2] == ["run", "--rm"]]
+        self.assertEqual(2, len(overlays))
+        for call in overlays:
+            self.assertEqual(self.build, call[call.index("--expected-version") + 1])
+        exercised = [call[1] for call in calls if call[:1] == ["exec"] and call[2:3] == ["java"]]
+        self.assertEqual(["container-of-datacraft-api", "container-of-airflow-worker"] * 2, exercised)
         # One run before the upgrade and one after it, both through the scheduler's container.
         triggered = [call for call in calls if call[3:5] == ["dags", "trigger"]]
         self.assertEqual([["exec", "container-of-airflow-scheduler", "airflow", "dags", "trigger", "--run-id", run,
@@ -384,6 +404,18 @@ class SwarmRehearsalRunTests(unittest.TestCase):
             "First deployment: after 0 s these services do not run the tasks of their current specification: "
             "airflow-worker ", NEVER_SETTLES="airflow-worker", DATACRAFT_REHEARSAL_TIMEOUT="0")
         self.assertFalse(any(call[3:5] == ["dags", "trigger"] for call in calls))
+
+    def test_wrong_running_image_stops_before_trigger(self):
+        calls = self.assert_failed("unexpected image", OTHER_IMAGE="airflow-worker")
+        self.assertFalse(any("trigger" in call for call in calls))
+
+    def test_stale_cli_stops_before_trigger(self):
+        calls = self.assert_failed("unexpected CLI", CLI_BUILD="stale")
+        self.assertFalse(any("trigger" in call for call in calls))
+
+    def test_wrong_cli_exit_code_stops_before_trigger(self):
+        calls = self.assert_failed("unexpected CLI", CLI_EXIT="0")
+        self.assertFalse(any("trigger" in call for call in calls))
 
     def test_a_published_or_open_engine_api_fails_the_rehearsal(self):
         self.assert_failed("The stack publishes a port of datacraft-api.", PUBLISHED_API_PORTS="1")

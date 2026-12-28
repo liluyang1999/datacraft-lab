@@ -5,6 +5,7 @@
   --api URL      the engine API: /health answers without a token (200); /jobs is refused without
                  the token and with another token (401), and listed with the token (200)
   --monitor      probe the desktop's filtered Airflow lists and authenticated engine snapshot
+  --expected-version REVISION  require this exact version from authenticated /status
   --snapshot     emit one validated aggregate from /status on stdout for an explicit import
 
 The credentials are AIRFLOW_ADMIN_USERNAME, AIRFLOW_ADMIN_PASSWORD and DATACRAFT_API_TOKEN. They come
@@ -12,7 +13,7 @@ from --env-file (KEY=value lines, as deployment_env.py writes them) or, without 
 environment, which is how the check runs inside a container that received the stack's .env.
 Nothing this script prints holds a credential.
 
-Usage: python3 -B cicd/images/check_access.py [--env-file FILE] [--airflow URL] [--api URL] [--monitor | --snapshot]
+Usage: python3 -B cicd/images/check_access.py [--env-file FILE] [--airflow URL] [--api URL] [--expected-version REVISION] [--monitor | --snapshot]
 Exit status: 0 when every check holds; 1 with one line per check that does not; 2 when nothing was
 asked for, the env file cannot be read or a credential the checks need is missing.
 """
@@ -75,10 +76,12 @@ def answer(url, token=None, body=None):
     return request_json(url, token, body)[0]
 
 
-def engine_snapshot(api, values):
+def engine_snapshot(api, values, expected_version=None):
     """Keep only aggregate fields from a single authenticated engine observation."""
     observed = datetime.now(timezone.utc).isoformat()
     status, snapshot = request_json(api + "/status", token=values["DATACRAFT_API_TOKEN"], read=True)
+    if expected_version is not None and snapshot.get("version") != expected_version:
+        return None, f"engine /status did not report the expected build (HTTP {status})"
     runs, active = snapshot.get("runs"), snapshot.get("activeRuns")
     started = snapshot.get("startedAt")
     counters = ("started", "succeeded", "failed", "active", "rejected")
@@ -101,14 +104,20 @@ def engine_snapshot(api, values):
     }, None
 
 
-def monitor_failures(airflow, api, values):
-    """Use the desktop's exact queries, including the repeated task state filter."""
+def status_failures(api, values, expected_version):
+    """Compare the identity and counters from the same protected response."""
     failures = []
     if answer(api + "/status") != 401:
         failures.append("engine /status did not reject anonymous access")
-    _, failure = engine_snapshot(api, values)
+    _, failure = engine_snapshot(api, values, expected_version)
     if failure:
         failures.append(failure)
+    return failures
+
+
+def monitor_failures(airflow, values):
+    """Use the desktop's exact queries, including the repeated task state filter."""
+    failures = []
     status, login = request_json(airflow + "/auth/token", read=True, body={
         "username": values["AIRFLOW_ADMIN_USERNAME"], "password": values["AIRFLOW_ADMIN_PASSWORD"]})
     token = login.get("access_token")
@@ -156,9 +165,12 @@ def main(argv=None):
     parser.add_argument("--env-file", metavar="FILE", help="read the credentials from FILE, not the environment")
     parser.add_argument("--airflow", metavar="URL", help="base URL of the Airflow API server")
     parser.add_argument("--api", metavar="URL", help="base URL of the engine API")
+    parser.add_argument("--expected-version", help="require this engine build on authenticated /status")
     parser.add_argument("--monitor", action="store_true", help="also verify the desktop monitor routes")
     parser.add_argument("--snapshot", action="store_true", help="emit only the engine aggregate JSON on stdout")
     args = parser.parse_args(argv)
+    if args.expected_version is not None and (not args.api or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.expected_version)):
+        parser.error("--expected-version requires --api and MAJOR.MINOR.PATCH")
     if args.snapshot and (not args.api or args.airflow or args.monitor):
         parser.error("--snapshot requires --api alone")
     if args.monitor and not (args.airflow and args.api):
@@ -178,15 +190,17 @@ def main(argv=None):
         print(f"no value for {', '.join(missing)}", file=sys.stderr)
         return 2
     if args.snapshot:
-        record, failure = engine_snapshot(args.api.rstrip("/"), values)
+        record, failure = engine_snapshot(args.api.rstrip("/"), values, args.expected_version)
         if failure:
             print(failure, file=sys.stderr)
             return 1
         print(json.dumps(record, separators=(",", ":")))
         return 0
     failures = [failure for url, check, _ in checks for failure in check(url, values)]
-    if args.monitor and not failures:
-        failures.extend(monitor_failures(args.airflow.rstrip("/"), args.api.rstrip("/"), values))
+    if (args.monitor or args.expected_version) and not failures:
+        failures.extend(status_failures(args.api.rstrip("/"), values, args.expected_version))
+        if args.monitor:
+            failures.extend(monitor_failures(args.airflow.rstrip("/"), values))
     for failure in failures:
         print(failure, file=sys.stderr)
     if failures:
