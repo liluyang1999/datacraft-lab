@@ -268,7 +268,10 @@ The complete rules are in
 - Query parameters other than `lifecycle` become job parameters, and `lifecycle` defaults to `dev`.
   Keys and values must be percent-encoded UTF-8; `+` decodes to a space. A key given more than once
   keeps its last value, a pair with a blank key is ignored, and a key without `=` gets the empty
-  string. A job parameter named `lifecycle` cannot be sent this way. The request body is not read.
+  string. A job parameter named `lifecycle` cannot be sent this way. A request body is
+  read and ignored; it may be 64 KiB at most.
+- A request must arrive in full within 30 seconds, or the server closes its connection. The run
+  itself has no such limit.
 - A run answers with the same result JSON as the CLI's `--json`. A parameter rejection is a FAILED
   run, so it answers 500 with the result body.
 - Each `/status` snapshot satisfies `started = active + succeeded + failed`. Its active list and
@@ -277,7 +280,8 @@ The complete rules are in
   token; 400 `invalid_request` for a malformed job path, an unknown `lifecycle` or a query that is
   not percent-encoded UTF-8; 403 `cross_origin_forbidden` for a run request that carries an
   `Origin` header, which browsers send; 404 `unknown_job` or `not_found`; 405 `method_not_allowed`
-  with an `Allow` header; 503 `busy` with `Retry-After` when the run limit is reached; 500
+  with an `Allow` header; 413 `request_too_large` for a run
+  request with a body over 64 KiB; 503 `busy` with `Retry-After` when the run limit is reached; 500
   `internal_error` when a handler fails unexpectedly.
 - Without `DATACRAFT_API_TOKEN` the API is open to every caller that reaches it, which is why it
   then binds loopback only. With a token, send it on every `/jobs` and `/status` request.

@@ -467,13 +467,15 @@ SFTP:
 | Run request while `--max-concurrent-runs` runs are in progress, or while the server is closing | 503 `{"error":"busy"}` with `Retry-After: 1`; nothing runs |
 | Malformed run request | 400 `{"error":"invalid_request"}`: a missing, blank or nested job path, an unknown `lifecycle`, percent-encoded bytes that are not valid UTF-8, or raw non-ASCII bytes in the run path or query |
 | Run request with an `Origin` header | 403 `{"error":"cross_origin_forbidden"}`, whatever the value (`null` included) |
+| Run request with a body longer than 64 KiB | 413 `{"error":"request_too_large"}`; nothing runs |
 | Unknown job | 404 `{"error":"unknown_job"}` |
 | Unknown route, e.g. `/`, `/healthz`, `/api/...` | 404 `{"error":"not_found"}` |
 | Other method | 405 `{"error":"method_not_allowed"}` with `Allow: GET, HEAD` (`/health`, `/status`, `/jobs`) or `Allow: POST` (runs) |
 | Unexpected handler failure | 500 `{"error":"internal_error"}`; a `RuntimeException` is logged at `ERROR` as "Request <METHOD> <raw path> failed" |
 
 A run request is checked in this order: token (401), method (405), `Origin` (403), job path, query
-and `lifecycle` (400), job lookup (404), free capacity (503), then the run (200 or 500). A 400 body
+and `lifecycle` (400), job lookup (404), body (413), free capacity (503), then the run (200 or
+500). A 400 body
 does not say which check failed. `HEAD` returns the status and headers of the matching `GET`,
 including its `Content-Length`, without a body. Every exchange is closed; when a handler fails, the
 request still gets the JSON 500 unless the response had already started or the client is gone.
@@ -505,6 +507,13 @@ with "Invalid DATACRAFT_API_TOKEN: API token must be 32 to 512 characters from A
   Neither is logged; `EngineHttpServerConfig.toString()` prints `<redacted>`.
 
 Without a token the API is open, which `serve-api` allows on loopback only.
+
+Request arrival. A run takes its parameters from the query; a body sent with it is read and thrown
+away, up to 64 KiB, before the run takes a place, so a caller that sends slowly occupies none.
+`serve-api` gives every request 30 seconds to arrive in full, headers and body, and then closes the
+connection without an answer. A run may take as long as it needs, because the limit ends when the
+request has arrived. `-Dsun.net.httpserver.maxReqTime=<seconds>` in `JAVA_TOOL_OPTIONS` overrides
+the limit.
 
 Concurrency. At most `--max-concurrent-runs` runs (default 4, at least 1) are in progress at one
 time. A further run request is not queued: it gets 503 at once and nothing runs. The same answer
@@ -557,7 +566,7 @@ before exposing the API beyond the host.
 ## Where the contracts are tested
 
 The JVM tests run in the build of the module they test (`./mvnw verify`); the Airflow suites run
-in CI's `dags` job (see [CI gates](build-and-quality.md#ci-gates)).
+in CI's `airflow` job (see [CI gates](build-and-quality.md#ci-gates)).
 
 | Contract | Tests |
 | --- | --- |
@@ -570,6 +579,7 @@ in CI's `dags` job (see [CI gates](build-and-quality.md#ci-gates)).
 | `CsvFiles` | [`CsvFilesTest`](../tests/jvm/datacraft-io/java/com/example/datacraft/io/CsvFilesTest.java) |
 | IO boundaries | [`StorageServiceTest`](../tests/jvm/datacraft-io/java/com/example/datacraft/io/StorageServiceTest.java), [`LocalFilesTest`](../tests/jvm/datacraft-io/java/com/example/datacraft/io/LocalFilesTest.java) |
 | SFTP | [`SftpClientTest`](../tests/jvm/datacraft-io/java/com/example/datacraft/io/SftpClientTest.java) (embedded SFTP server), [`RemoteFileTransferTest`](../tests/jvm/datacraft-io/java/com/example/datacraft/io/RemoteFileTransferTest.java), [`SftpConfigTest`](../tests/jvm/datacraft-io/java/com/example/datacraft/io/SftpConfigTest.java) |
+| Request arrival limit and discarded body | [`RequestArrivalTest`](../tests/jvm/datacraft-api/java/com/example/datacraft/api/RequestArrivalTest.java) |
 | HTTP status contract, token and run limit | [`EngineHttpServerTest`](../tests/jvm/datacraft-api/java/com/example/datacraft/api/EngineHttpServerTest.java), [`EngineHttpServerConfigTest`](../tests/jvm/datacraft-api/java/com/example/datacraft/api/EngineHttpServerConfigTest.java) |
 | Airflow data paths, host-key guard and task wiring | [`tests/orchestration/test_dags.py`](../tests/orchestration/test_dags.py), [`tests/smoke/airflow_runtime_smoke.py`](../tests/smoke/airflow_runtime_smoke.py) |
 | API token, port and mount checks of `deployment_env.py` | [`tests/deploy/test_deployment_env.py`](../tests/deploy/test_deployment_env.py) |

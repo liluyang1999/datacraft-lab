@@ -5,11 +5,13 @@ import com.example.datacraft.engine.JobCatalog;
 import com.example.datacraft.engine.JobExecutionEngine;
 import com.example.datacraft.engine.JobExecutionRequest;
 import com.example.datacraft.engine.JobExecutionResult;
+import com.example.datacraft.engine.JobStatus;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -48,6 +50,11 @@ import java.util.function.Predicate;
  * and start times only) and the run counters since the server started. At most {@link
  * EngineHttpServerConfig#maxConcurrentRuns()} runs are in progress at one time: a further run
  * request gets 503 {@code busy} with {@code Retry-After} and runs nothing.
+ *
+ * <p>A run takes its parameters from the query. A body sent with it is read and thrown away before
+ * the run takes its place, up to {@link #MAX_IGNORED_BODY_BYTES}; a longer one gets 413 {@code
+ * request_too_large}. So a request that is slow to arrive holds no place, and the limit of {@link
+ * #limitRequestArrival()} ends with the request instead of cutting off the run that follows it.
  */
 public final class EngineHttpServer implements AutoCloseable {
 
@@ -55,6 +62,15 @@ public final class EngineHttpServer implements AutoCloseable {
    * Drain window on close; with the 1 s executor wait it stays below Docker's 10 s stop timeout.
    */
   private static final int STOP_GRACE_SECONDS = 8;
+
+  /** The longest body a run request may carry although nothing in it is used. */
+  static final int MAX_IGNORED_BODY_BYTES = 64 * 1024;
+
+  /** The JDK server's limit, in seconds, on how long a request may take to arrive in full. */
+  static final String REQUEST_ARRIVAL_PROPERTY = "sun.net.httpserver.maxReqTime";
+
+  /** The limit {@link #limitRequestArrival()} sets when the JVM was started without one. */
+  static final int REQUEST_ARRIVAL_SECONDS = 30;
 
   private static final System.Logger LOGGER = System.getLogger(EngineHttpServer.class.getName());
 
@@ -81,6 +97,21 @@ public final class EngineHttpServer implements AutoCloseable {
     this.authorized = authorized;
     this.runPermits = new Semaphore(maxConcurrentRuns);
     this.maxConcurrentRuns = maxConcurrentRuns;
+  }
+
+  /**
+   * Gives a request {@value #REQUEST_ARRIVAL_SECONDS} seconds to arrive in full, headers and body;
+   * after that the server closes its connection. The JDK server has no limit of its own, so without
+   * one a caller that never finishes a request keeps its connection for good.
+   *
+   * <p>The limit is a system property the JDK reads once, for every server of the process. It is
+   * therefore the process's decision, taken before its first server starts, and a value given with
+   * {@code -D} stays.
+   */
+  public static void limitRequestArrival() {
+    if (System.getProperty(REQUEST_ARRIVAL_PROPERTY) == null) {
+      System.setProperty(REQUEST_ARRIVAL_PROPERTY, Integer.toString(REQUEST_ARRIVAL_SECONDS));
+    }
   }
 
   public static EngineHttpServer start(EngineHttpServerConfig config, JobCatalog catalog)
@@ -299,6 +330,10 @@ public final class EngineHttpServer implements AutoCloseable {
       HttpJsonResponse.write(exchange, 404, EngineJson.error("unknown_job"));
       return;
     }
+    if (!discardBody(exchange)) {
+      HttpJsonResponse.write(exchange, 413, EngineJson.error("request_too_large"));
+      return;
+    }
     // No queue: a request beyond the limit is told to come back instead of holding a thread and
     // a connection for as long as the runs ahead of it take. So is one that arrives while the
     // server closes, on a connection it accepted earlier.
@@ -308,18 +343,37 @@ public final class EngineHttpServer implements AutoCloseable {
       HttpJsonResponse.write(exchange, 503, EngineJson.error("busy"));
       return;
     }
-    JobExecutionResult result = null;
+    boolean succeeded = false;
+    JobExecutionResult result;
     long run = activity.begin(request.jobName());
     try {
       result = engine.execute(request);
+      succeeded = result.status() == JobStatus.SUCCEEDED;
     } finally {
+      // The place is given back last: a run that took it earlier would be listed beside this one,
+      // and /status would report more active runs than the limit allows.
+      activity.end(run, succeeded);
       runPermits.release();
-      activity.end(run, result != null && result.status().name().equals("SUCCEEDED"));
     }
-    HttpJsonResponse.write(
-        exchange,
-        result.status().name().equals("SUCCEEDED") ? 200 : 500,
-        EngineJson.result(result));
+    HttpJsonResponse.write(exchange, succeeded ? 200 : 500, EngineJson.result(result));
+  }
+
+  /**
+   * Reads the request's body to its end without keeping it; false when it is longer than {@link
+   * #MAX_IGNORED_BODY_BYTES}. The JDK server counts a request as arrived only once its body has
+   * been read, and its arrival limit would otherwise run on through the job.
+   */
+  private static boolean discardBody(HttpExchange exchange) throws IOException {
+    InputStream body = exchange.getRequestBody();
+    byte[] buffer = new byte[8 * 1024];
+    int total = 0;
+    for (int read = body.read(buffer); read >= 0; read = body.read(buffer)) {
+      total += read;
+      if (total > MAX_IGNORED_BODY_BYTES) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

@@ -40,6 +40,19 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- The JDK server reads its request limit once per process; RequestArrivalTest
+                         needs a short one, and every other test here must pass under it too. -->
+                    <systemPropertyVariables>
+                        <sun.net.httpserver.maxReqTime>2</sun.net.httpserver.maxReqTime>
+                        <!-- How often the server looks for late requests; 10 s by default. -->
+                        <sun.net.httpserver.timerMillis>500</sun.net.httpserver.timerMillis>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
                     <execution>

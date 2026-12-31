@@ -448,6 +448,25 @@ class RunnerSpec extends AnyFunSuite with TimeLimits {
     } finally occupied.close()
   }
 
+  test("serve-api limits how long a request may take to arrive and keeps a limit set with -D") {
+    val property = "sun.net.httpserver.maxReqTime"
+    val before   = sys.props.get(property)
+    val occupied = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+    def limitAfterStart(): Option[String] = {
+      serveApi(CommandLineArgs(command = "serve-api", port = occupied.getLocalPort), Map.empty)
+      sys.props.get(property)
+    }
+    try {
+      sys.props -= property
+      assert(limitAfterStart().contains("30"))
+      sys.props(property) = "5"
+      assert(limitAfterStart().contains("5"))
+    } finally {
+      occupied.close()
+      before.fold(sys.props -= property)(value => sys.props += property -> value)
+    }
+  }
+
   test("runner starts the embedded API, which requires the token from the environment") {
     val config = Runner
       .serverConfig(

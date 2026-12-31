@@ -73,6 +73,8 @@ object Runner {
             Console.err.println(message)
             2
           case Right(config) =>
+            // This process serves nothing else, so the limit for the whole JVM is set here.
+            EngineHttpServer.limitRequestArrival()
             listen(config, catalog) match {
               case Left(message) =>
                 Console.err.println(message)
