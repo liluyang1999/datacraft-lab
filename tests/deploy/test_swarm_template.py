@@ -67,6 +67,12 @@ class SwarmTemplateTests(unittest.TestCase):
                 self.assertIsNotNone(stack_check)
                 self.assertEqual(children(compose[name], 4)["healthcheck"], stack_check)
 
+    def test_postgres_has_time_for_its_closing_checkpoint(self):
+        _, compose = template(DEPLOY / "compose" / "docker-compose.yml")
+        for name, services in (("compose", compose), ("swarm", self.services)):
+            with self.subTest(stack=name):
+                self.assertRegex(services["postgres"], r"(?m)^    stop_grace_period: 90s$")
+
     def test_worker_drains_warmly_on_the_data_node(self):
         worker = self.services["airflow-worker"]
         environment = children(worker, 4)["environment"]

@@ -65,6 +65,9 @@ services:
   postgres:
     image: postgres:18
     logging: *bounded-logging
+    # A clean stop writes a checkpoint first; killed after the default 10 s, the database would have
+    # to recover from its log at the next start.
+    stop_grace_period: 90s
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-airflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
