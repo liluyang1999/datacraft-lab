@@ -2,6 +2,7 @@ package com.example.datacraft.desktop.ui;
 
 import static com.example.datacraft.desktop.ui.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
@@ -153,6 +154,49 @@ class ViewContentTest {
               complete.contains("rows = 9223372036854775807"),
               "details preserve the original integer");
         });
+  }
+
+  @Test
+  void aSuccessShowsItsSentenceUnlessFiguresTakeItsPlace() {
+    // The engine adds the duration to every result, also to one whose sentence is all there is.
+    assertTrue(showsMessage("{\"durationMillis\":\"4\"}"), "the sentence is the result");
+    assertFalse(showsMessage("{\"durationMillis\":\"4\",\"rows\":\"3\"}"), "the figures say it");
+    assertFalse(
+        showsMessage(
+            "{\"durationMillis\":\"4\",\"sha256\":\"" + "0123456789abcdef".repeat(4) + "\"}"),
+        "a long value takes its place as well");
+  }
+
+  private boolean showsMessage(String metrics) {
+    backends.engine.on(
+        "POST /jobs/echo/runs",
+        200,
+        "{\"jobName\":\"echo\",\"status\":\"SUCCEEDED\",\"message\":\"回显的句子\",\"metrics\":"
+            + metrics
+            + "}");
+    JobsModel model =
+        onFx(
+            () ->
+                new JobsModel(
+                    context.jobs(),
+                    context.catalog(),
+                    context.presets(),
+                    context.session(),
+                    context.preferences(),
+                    context.ticker(),
+                    Fx.UI));
+    Parent root =
+        onFx(
+            () -> {
+              JobsView view = new JobsView(model, context.clock(), dialogs, () -> {});
+              Parent page = layout((Parent) view.node());
+              model.jobs().setAll(new JobInfo("echo", "Echo"));
+              view.select("echo");
+              model.run();
+              return page;
+            });
+    FxTesting.waitUntil("the run has a result", () -> model.result().get() != null);
+    return onFx(() -> FxTesting.shows(root, "回显的句子"));
   }
 
   @Test

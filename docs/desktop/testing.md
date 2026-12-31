@@ -61,7 +61,7 @@
 `./mvnw -Pdesktop -pl :datacraft-desktop -am verify` 运行；这个可选反应堆同时运行父工程，
 因此包含位于 `tests/jvm/` 下的测试源码格式检查，默认后端反应堆仍不构建桌面。CI 的 `desktop` 矩阵在
 Windows 与 Linux/Xvfb 下运行它，用 `cicd/build/check_test_counts.py --project desktop` 核对实际执行数：
-Linux 至少 304 项，Windows 至少 307 项。后者另测真实控件、本机文本范围与 UIA 属性契约。各自只运行本平台保险库测试，
+Linux 至少 305 项，Windows 至少 308 项。后者另测真实控件、本机文本范围与 UIA 属性契约。各自只运行本平台保险库测试，
 `verify` 不运行 `e2e` 测试。通过时把数目写成公开注解；再运行打包脚本，
 把界面截图、全部启动样本和原生库来源清单保存为带平台名称的构件。
 
@@ -103,6 +103,7 @@ HTTP 客户端按需在后台初始化；回归用同步闩锁验证并发请求
 
 窗口测试自行触发并等待 `datacraft_engine_jobs` 成功，在新部署上单独运行也不依赖其他测试的顺序。
 测试仅应指向可写的测试部署；运行会保留测试 DAG 记录，暂停状态在成功或失败后均恢复。
+改动结果区域或界面文字后，推送前至少按第 1 种方式在本机运行一次：窗口测试查找页面上的实际文字，`verify` 不包含它。
 CI 的 `images` 作业先验证 Compose 的单次运行与备份恢复，再通过 D-Bus 和 Xvfb 运行
 `-Pe2e clean test`。窗口打开总览、流程、监控、作业，等待实际任务图、引擎状态与默认资源池。
 `--project desktop-compose` 要求至少 12 项实际执行（引擎 7、Airflow 4、原生窗口 1），任何跳过都失败。

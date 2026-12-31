@@ -449,9 +449,6 @@ public final class JobsView implements View {
           word.getStyleClass().add(ok ? "text-success" : "text-failed");
           duration.setText(result.duration().isZero() ? "" : Formats.duration(result.duration()));
           message.setText(Formats.preview(result.message(), 100));
-          // After a success the figures say it; the engine's sentence is one click away.
-          message.setVisible(!result.message().isBlank() && (!ok || result.metrics().isEmpty()));
-          message.setManaged(message.isVisible());
           tiles.getChildren().clear();
           longValues.getChildren().clear();
           for (Map.Entry<String, String> metric : result.metrics().entrySet()) {
@@ -474,6 +471,11 @@ public final class JobsView implements View {
               longValues.getChildren().add(longValue(metric.getKey(), metric.getValue()));
             }
           }
+          // After a success the figures say it, and the engine's sentence is one click away. The
+          // duration, which every result has, stands beside the mark and is no such figure.
+          boolean figures = !tiles.getChildren().isEmpty() || !longValues.getChildren().isEmpty();
+          message.setVisible(!result.message().isBlank() && !(ok && figures));
+          message.setManaged(message.isVisible());
         };
     model.result().addListener((property, before, now) -> show.run());
     show.run();
