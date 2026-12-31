@@ -1,6 +1,7 @@
 """cicd/step.py runs a pipeline step unchanged and, on a runner, turns its failure into an error
 annotation that carries the lines needed to diagnose it."""
 
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -8,9 +9,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 STEP = REPOSITORY / "cicd" / "step.py"
+_spec = importlib.util.spec_from_file_location("step", STEP)
+assert _spec is not None and _spec.loader is not None, STEP
+step = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(step)
 # The runner cuts a longer annotation message (actions/runner, ExecutionContext.cs).
 RUNNER_MESSAGE_LIMIT = 4096
 
@@ -60,6 +66,26 @@ class StepTests(unittest.TestCase):
         native = result.stdout.splitlines()[0].decode("utf-8")
         self.assertIn(native, ("native=msys", "native=cygwin"))
         self.assertEqual([native], [body for _, body in annotations(result.stdout)])
+
+    def test_git_bash_is_found_from_every_place_git_is_started_from(self):
+        # On PATH, git.exe is in cmd/ or bin/; inside Git Bash itself it is in mingw64/bin/.
+        with tempfile.TemporaryDirectory() as directory:
+            installation = Path(directory) / "Git"
+            bash = installation / "bin" / "bash.exe"
+            for place in ("cmd", "bin", "mingw64/bin"):
+                (installation / place).mkdir(parents=True, exist_ok=True)
+            bash.touch()
+            for place in ("cmd", "bin", "mingw64/bin"):
+                git = installation / place / "git.exe"
+                with self.subTest(place), mock.patch.object(step.shutil, "which", return_value=str(git)):
+                    self.assertEqual(str(bash), step.git_bash())
+
+            # A git without its own bash must not lead to another one, such as WSL's.
+            bash.unlink()
+            with mock.patch.object(step.shutil, "which", return_value=str(git)):
+                self.assertRaises(FileNotFoundError, step.git_bash)
+        with mock.patch.object(step.shutil, "which", return_value=None):
+            self.assertRaises(FileNotFoundError, step.git_bash)
 
     def test_a_passing_step_is_passed_through_byte_for_byte_without_an_annotation(self):
         code = ("import sys\n"

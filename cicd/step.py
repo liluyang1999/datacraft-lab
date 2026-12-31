@@ -140,6 +140,24 @@ def chunks(process):
             exited = time.monotonic()
 
 
+def git_bash():
+    """Git for Windows' own bash.exe, found from the git already on PATH.
+
+    Windows' System32 bash.exe launches WSL, so PATH is never asked for bash and there is no
+    fallback. git.exe lies in cmd/ or bin/ of the installation, and inside Git Bash itself in
+    mingw64/bin/, one level deeper; the installation is the nearest directory above it that holds
+    bin/bash.exe.
+    """
+    git = shutil.which("git")
+    if git:
+        directory = os.path.dirname(os.path.dirname(os.path.abspath(git)))
+        for candidate in (directory, os.path.dirname(directory)):
+            bash = os.path.join(candidate, "bin", "bash.exe")
+            if os.path.isfile(bash):
+                return bash
+    raise FileNotFoundError("Git for Windows bash.exe was not found beside git.exe")
+
+
 def run(command):
     """Runs command and copies its output through.
 
@@ -148,13 +166,8 @@ def run(command):
     """
     try:
         if os.name == "nt" and command[0].lower() in ("bash", "bash.exe"):
-            # Windows' System32 bash.exe launches WSL. The Actions bash shell is Git for Windows.
-            # Resolve beside the already installed Git, without changing PATH or falling back to WSL.
-            git = shutil.which("git")
-            bash = os.path.join(os.path.dirname(os.path.dirname(git)), "bin", "bash.exe") if git else ""
-            if not os.path.isfile(bash):
-                raise FileNotFoundError("Git for Windows bash.exe was not found beside git.exe")
-            command = [bash, *command[1:]]
+            # The Actions bash shell is Git for Windows.
+            command = [git_bash(), *command[1:]]
         # Unbuffered: a chunk is passed on when it arrives, not when a buffer has filled.
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
     except OSError as error:
