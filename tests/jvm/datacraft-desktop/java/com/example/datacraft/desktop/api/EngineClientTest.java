@@ -1,6 +1,7 @@
 package com.example.datacraft.desktop.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -159,29 +160,67 @@ class EngineClientTest {
 
   @Test
   void eachDocumentedRefusalBecomesItsError() {
-    Map<Integer, ApiError> expected =
-        Map.of(
-            401,
-            ApiError.UNAUTHORIZED,
-            403,
-            ApiError.FORBIDDEN,
-            404,
-            ApiError.NOT_FOUND,
-            503,
-            ApiError.BUSY,
-            400,
-            ApiError.REJECTED,
-            502,
-            ApiError.SERVER);
-    expected.forEach(
-        (status, error) -> {
-          server.on("POST /jobs/x/runs", status, "{\"error\":\"code-" + status + "\"}");
-          ApiException failure =
-              failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
-          assertEquals(error, failure.error(), "HTTP " + status);
-          assertEquals(status, failure.status());
-          assertEquals(status == 502 ? "code-502" : "code-" + status, failure.detail());
-        });
+    record Refusal(int status, String code, ApiError error) {}
+    for (Refusal refusal :
+        List.of(
+            new Refusal(400, "invalid_parameter", ApiError.REJECTED),
+            new Refusal(401, "unauthorized", ApiError.UNAUTHORIZED),
+            new Refusal(403, "cross_origin", ApiError.FORBIDDEN),
+            new Refusal(404, "not_found", ApiError.NOT_FOUND),
+            new Refusal(413, "request_too_large", ApiError.REJECTED),
+            new Refusal(429, "slow_down", ApiError.THROTTLED),
+            new Refusal(503, "busy", ApiError.BUSY))) {
+      server.on("POST /jobs/x/runs", refusal.status(), "{\"error\":\"" + refusal.code() + "\"}");
+      ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+      assertEquals(refusal.error(), failure.error(), refusal.code());
+      assertEquals(refusal.status(), failure.status());
+      assertEquals(refusal.code(), failure.detail());
+    }
+  }
+
+  @Test
+  void aGatewayWithoutAnAnswerLeavesTheOutcomeOfARunUnknown() {
+    for (int status : List.of(502, 503, 504)) {
+      server.on(
+          "POST /jobs/x/runs",
+          request -> new StubServer.Answer(status, "<html>gateway</html>", Map.of()));
+      ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+      assertEquals(ApiError.INTERRUPTED, failure.error(), "HTTP " + status);
+      assertTrue(failure.error().outcomeUnknown());
+      assertEquals(status, failure.status());
+    }
+  }
+
+  @Test
+  void aConnectionThatBreaksAfterTheRequestLeavesTheOutcomeUnknown() {
+    server.on("POST /jobs/x/runs", request -> StubServer.Answer.disconnect());
+    ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+    assertEquals(ApiError.INTERRUPTED, failure.error());
+    assertEquals("POST", server.requests().getFirst().method(), "the engine did get the request");
+  }
+
+  @Test
+  void aRequestThatNeverLeftIsUnreachableNotUnknown() {
+    transport.close();
+    ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+    assertEquals(ApiError.UNREACHABLE, failure.error());
+    assertTrue(server.requests().isEmpty());
+  }
+
+  @Test
+  void aTokenThatCannotBeAHeaderIsRefusedWithoutRepeatingIt() {
+    for (String secret : List.of("geheim令牌", "geheim\nInjected: yes", "geheim token")) {
+      EngineClient unsendable = new EngineClient(transport, server.uri(), Optional.of(secret));
+      CompletionException wrapped =
+          assertThrows(CompletionException.class, () -> unsendable.jobs().join());
+      assertEquals(
+          ApiError.UNAUTHORIZED, ApiException.of(wrapped).orElseThrow().error(), "refused locally");
+      for (Throwable cause = wrapped; cause != null; cause = cause.getCause()) {
+        assertFalse(
+            String.valueOf(cause.getMessage()).contains("geheim"), "no secret in a message");
+      }
+    }
+    assertTrue(server.requests().isEmpty());
   }
 
   @Test

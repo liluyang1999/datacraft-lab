@@ -112,6 +112,9 @@ public final class MonitorView implements View {
     Rows.bind(rows, model.alerts(), this::alertRow, this::updateAlert);
     Label calm = Controls.label("一切正常", "calm-title");
     Label checked = Controls.label("", "caption");
+    checked.setGraphic(Icons.of(Glyph.CLOCK, 14));
+    checked.setTooltip(Controls.tip("检查时间。这里只统计当前账号可见的运行、资源池与 DAG 文件。"));
+    checked.visibleProperty().bind(model.updatedAt().isNotNull());
     HBox allClear = Controls.row(10, mark(Glyph.CHECK, "success"), calm);
     allClear.getStyleClass().add("all-clear");
     var healthy =
@@ -136,8 +139,7 @@ public final class MonitorView implements View {
                 () ->
                     model.updatedAt().get() == null
                         ? ""
-                        : "当前账号可见范围 · 检查于 "
-                            + Formats.clock(model.updatedAt().get(), ZoneId.systemDefault()),
+                        : Formats.clock(model.updatedAt().get(), ZoneId.systemDefault()),
                 model.updatedAt()));
     Label count = Controls.label("", "count-badge");
     count.textProperty().bind(model.alertCount().asString());
@@ -308,7 +310,12 @@ public final class MonitorView implements View {
   }
 
   private Node airflowTile(StatusModel status) {
-    HBox head = tileHead(Glyph.AIRFLOW, ConnectionMonitor.AIRFLOW, new Label());
+    Label version = Controls.compactLabel("", "chip", "latin");
+    version.setMaxWidth(120);
+    version.textProperty().bind(model.airflowVersion().map(value -> "v" + value));
+    version.visibleProperty().bind(model.airflowVersion().isNotEmpty());
+    version.managedProperty().bind(version.visibleProperty());
+    HBox head = tileHead(Glyph.AIRFLOW, ConnectionMonitor.AIRFLOW, version);
     ComponentRow database = new ComponentRow("元数据库");
     ComponentRow scheduler = new ComponentRow("调度器");
     ComponentRow triggerer = new ComponentRow("触发器");
@@ -431,9 +438,10 @@ public final class MonitorView implements View {
     Sparkline line = new Sparkline(ConnectionMonitor.HISTORY, 40);
     HBox.setHgrow(line, Priority.ALWAYS);
     Label latest = Controls.label("—", "metric-figure", "latin");
-    Label spread = Controls.label("", "caption");
-    VBox figures = new VBox(0, latest, spread);
-    figures.setMinWidth(112);
+    Tooltip spread = Controls.tip("");
+    VBox figures = new VBox(0, latest, Controls.label("最近", "caption"));
+    Tooltip.install(figures, spread);
+    figures.setMinWidth(72);
     figures.setAlignment(Pos.CENTER_RIGHT);
     Label availability = Controls.label("—", "metric-figure", "latin");
     VBox share = new VBox(0, availability, Controls.label("可用", "caption"));
@@ -449,11 +457,11 @@ public final class MonitorView implements View {
           latest.setText(value.latest().map(Formats::latency).orElse("—"));
           spread.setText(
               value.median().isPresent()
-                  ? "中位 "
+                  ? "中位  "
                       + Formats.latency(value.median().get())
-                      + "，最慢 "
+                      + "\n最慢  "
                       + Formats.latency(value.worst().orElseThrow())
-                  : "");
+                  : "还没有回答");
           double ratio = value.availability();
           availability.setText(ratio < 0 ? "—" : Math.round(ratio * 1000) / 10.0 + "%");
           availability.getStyleClass().removeAll("text-success", "text-warning", "text-failed");
@@ -463,7 +471,14 @@ public final class MonitorView implements View {
                 .add(
                     ratio >= 0.99 ? "text-success" : ratio >= 0.9 ? "text-warning" : "text-failed");
           }
-          row.setAccessibleText(name + " 延迟 " + latest.getText() + "，可用 " + availability.getText());
+          row.setAccessibleText(
+              name
+                  + " 延迟 "
+                  + latest.getText()
+                  + "，可用 "
+                  + availability.getText()
+                  + "，"
+                  + spread.getText().replace("\n", "，").replace("  ", " "));
         };
     stats.addListener((property, before, now) -> show.run());
     show.run();
@@ -530,11 +545,10 @@ public final class MonitorView implements View {
     String label = Labels.state(task.state());
     ring.set(Tones.of(task.tone()), label);
     ((Label) names.getChildren().get(0)).setText(task.dagId());
-    String taskName =
-        task.mapIndex() >= 0 ? task.taskId() + "[" + task.mapIndex() + "]" : task.taskId();
+    String attempt = Labels.attempt(task.mapIndex(), task.tryNumber());
+    String taskName = task.taskId() + (attempt.isEmpty() ? "" : " · " + attempt);
     ((Label) names.getChildren().get(2)).setText(taskName);
-    String tries = task.tryNumber() > 1 ? "，第 " + task.tryNumber() + " 次" : "";
-    state.setText(label + tries);
+    state.setText(label);
     Instant now = clock.instant();
     time.setText(
         task.startDate()
@@ -577,7 +591,7 @@ public final class MonitorView implements View {
     Meter meter = new Meter(10);
     HBox.setHgrow(meter, Priority.ALWAYS);
     Label figures = Controls.label("", "caption");
-    figures.setMinWidth(168);
+    figures.setMinWidth(96);
     figures.setAlignment(Pos.CENTER_RIGHT);
     Button details = Controls.iconButton(Icons.of(Glyph.INFO, 16), "资源池详情", () -> {});
     HBox row = Controls.row(16, name, meter, figures, details);
@@ -596,27 +610,21 @@ public final class MonitorView implements View {
             new Meter.Part(pool.running(), "running"),
             new Meter.Part(pool.waiting(), "waiting"),
             new Meter.Part(pool.deferred(), "deferred")));
-    String capacity =
+    // The meter's colours show what runs and waits; the counts are in the details.
+    figures.setText(
         pool.unlimited()
             ? "不限"
-            : Formats.compactCount(pool.open())
+            : "空闲 "
+                + Formats.compactCount(pool.open())
                 + " / "
-                + Formats.compactCount(pool.slots())
-                + " 空闲";
-    figures.setText(
-        "运行 "
-            + Formats.compactCount(pool.running())
-            + "  排队 "
-            + Formats.compactCount(pool.waiting())
-            + "  "
-            + capacity);
+                + Formats.compactCount(pool.slots()));
     Button details = (Button) row.getChildren().get(3);
     details.setAccessibleText("资源池详情 " + pool.name());
     details.setOnAction(
         event ->
             dialogs.details(
                 "资源池详情",
-                "%s%n容量  %s%n运行  %d%n排队  %d%n待调度  %d%n延迟  %d%n空闲  %s"
+                "%s%n容量  %s%n运行  %d%n排队  %d%n待调度  %d%n已延后  %d%n空闲  %s"
                     .formatted(
                         pool.name(),
                         pool.unlimited() ? "不限" : pool.slots(),
@@ -629,7 +637,8 @@ public final class MonitorView implements View {
     if (pool.exhausted()) {
       row.getStyleClass().add("exhausted");
     }
-    row.setAccessibleText(pool.name() + " " + figures.getText());
+    row.setAccessibleText(
+        pool.name() + " 运行 " + pool.running() + "，排队 " + pool.waiting() + "，" + figures.getText());
   }
 
   // ---------- import errors ----------
@@ -671,7 +680,7 @@ public final class MonitorView implements View {
     Label file = Controls.label("", "latin");
     file.setMinWidth(0);
     file.setMaxWidth(Double.MAX_VALUE);
-    file.setTooltip(new Tooltip());
+    file.setTooltip(Controls.tip(""));
     HBox.setHgrow(file, Priority.ALWAYS);
     Label time = Controls.label("", "caption");
     Button details = Controls.button("查看错误", () -> {}, "quiet");

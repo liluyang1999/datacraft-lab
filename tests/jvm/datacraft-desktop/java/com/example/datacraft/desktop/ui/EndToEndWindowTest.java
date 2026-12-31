@@ -192,7 +192,7 @@ class EndToEndWindowTest {
     String dag = "datacraft_engine_jobs";
     var airflow = context.session().current().orElseThrow().airflow();
     boolean wasPaused =
-        airflow.dags().join().stream()
+        airflow.dags().join().rows().stream()
             .filter(item -> dag.equals(item.dagId()))
             .findFirst()
             .orElseThrow()

@@ -93,9 +93,10 @@ public final class Poller<T> {
     start();
   }
 
-  /** Fetches now, unless a request is already in flight. */
+  /** Forgets failures and fetches now, unless a request is already in flight. */
   public void refresh() {
     synchronized (lock) {
+      failures = 0;
       if (running && !inFlight) {
         if (next != null) {
           next.cancel();

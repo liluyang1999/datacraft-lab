@@ -1,5 +1,6 @@
 package com.example.datacraft.desktop.ui.shell;
 
+import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import java.util.Optional;
 import javafx.event.ActionEvent;
@@ -9,8 +10,6 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextInputDialog;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.stage.Window;
 
 /** Confirmations and short text prompts, styled like the rest of the app. */
@@ -52,9 +51,7 @@ public final class Dialogs {
         .addEventFilter(
             ActionEvent.ACTION,
             event -> {
-              ClipboardContent clipboard = new ClipboardContent();
-              clipboard.putString(content);
-              Clipboard.getSystemClipboard().setContent(clipboard);
+              Controls.copy(content);
               event.consume();
             });
     style(dialog);

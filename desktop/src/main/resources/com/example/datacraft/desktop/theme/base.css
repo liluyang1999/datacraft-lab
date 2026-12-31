@@ -253,8 +253,8 @@
     -fx-border-width: 1;
 }
 
-.section {
-    -fx-spacing: 12;
+.detail-bar {
+    -fx-padding: 12 16 12 16;
 }
 
 .rule {
@@ -262,11 +262,6 @@
     -fx-pref-height: 1px;
     -fx-min-height: 1px;
     -fx-max-height: 1px;
-}
-
-.detail-focus {
-    -fx-border-color: transparent transparent transparent -dc-accent;
-    -fx-border-width: 0 0 0 1;
 }
 
 .notice {
@@ -313,7 +308,6 @@
     -fx-border-color: -dc-focus;
 }
 
-
 .button.primary {
     -fx-background-color: linear-gradient(to bottom, -dc-accent-fill-top, -dc-accent-fill-bottom);
     -fx-border-color: transparent;
@@ -351,6 +345,13 @@
     -fx-stroke: -dc-on-accent;
 }
 
+/* a toggle that stands alone, such as "JSON" in the trigger panel */
+.toggle-button:selected {
+    -fx-background-color: -dc-surface-selected;
+    -fx-border-color: -dc-accent;
+    -fx-text-fill: -dc-accent-text;
+}
+
 /* segmented choice (theme, refresh, filters) */
 .segmented {
     -fx-spacing: 0;
@@ -376,6 +377,7 @@
 
 .segmented > .toggle-button:selected {
     -fx-background-color: -dc-surface-selected;
+    -fx-border-color: -dc-line-strong;
     -fx-text-fill: -dc-accent-text;
     -fx-font-weight: 600;
 }
@@ -446,7 +448,8 @@
     -fx-border-color: -dc-accent;
 }
 
-.text-field.invalid {
+.text-field.invalid,
+.text-field.invalid:focused {
     -fx-border-color: -dc-failed;
 }
 
@@ -534,9 +537,8 @@
     -fx-text-fill: -dc-failed-text;
 }
 
-/* ---------- tables and lists: flat, fixed rows, no rounded corners ---------- */
+/* ---------- lists: flat, fixed rows, no rounded corners ---------- */
 
-.table-view,
 .list-view {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
@@ -547,38 +549,11 @@
     -fx-selection-bar-non-focused: -dc-surface-selected;
 }
 
-.table-view:focused,
 .list-view:focused {
     -fx-background-insets: 0;
     -fx-background-color: transparent;
 }
 
-.table-view .column-header-background {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent transparent -dc-line transparent;
-    -fx-border-width: 0 0 1 0;
-}
-
-.table-view .column-header,
-.table-view .filler {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-size: 32px;
-}
-
-.table-view .column-header .label {
-    -fx-text-fill: -dc-text-secondary;
-    -fx-font-size: 12px;
-    -fx-font-weight: 400;
-    -fx-alignment: center-left;
-    -fx-padding: 0 8 0 8;
-}
-
-.table-view .column-header.numeric .label {
-    -fx-alignment: center-right;
-}
-
-.table-row-cell,
 .list-cell {
     -fx-background-color: transparent;
     -fx-border-color: transparent transparent -dc-line transparent;
@@ -591,40 +566,24 @@
     -fx-padding: 0 8 0 8;
 }
 
-.table-row-cell:hover,
 .list-cell:filled:hover {
     -fx-background-color: -dc-surface-hover;
 }
 
-.table-row-cell:selected,
 .list-cell:filled:selected {
     -fx-background-color: -dc-surface-selected;
 }
 
-.table-row-cell:empty,
 .list-cell:empty {
     -fx-border-color: transparent;
     -fx-background-color: transparent;
 }
 
-.table-cell {
-    -fx-padding: 0 8 0 8;
-    -fx-alignment: center-left;
-    -fx-text-fill: -dc-text;
-    -fx-border-color: transparent;
-}
-
-.table-cell.numeric {
-    -fx-alignment: center-right;
-}
-
-.table-row-cell:selected .table-cell,
 .list-cell:selected,
 .list-cell:selected .label {
     -fx-text-fill: -dc-text;
 }
 
-.table-view .placeholder .label,
 .list-view .placeholder .label {
     -fx-text-fill: -dc-text-secondary;
 }
@@ -880,6 +839,21 @@
 .recent-row {
     -fx-min-height: 32px;
     -fx-padding: 0 12 0 12;
+    -fx-background-radius: 8;
+}
+
+.recent-row.clickable {
+    -fx-cursor: hand;
+}
+
+.recent-row.clickable:hover {
+    -fx-background-color: -dc-surface-hover;
+}
+
+.recent-row.clickable:focus-visible {
+    -fx-border-color: -dc-focus;
+    -fx-border-width: 2;
+    -fx-border-radius: 8;
 }
 
 /* ---------- chips and hover help ---------- */
@@ -891,6 +865,11 @@
     -fx-graphic-text-gap: 6;
     -fx-text-fill: -dc-text-secondary;
     -fx-font-size: 12px;
+}
+
+/* the time of a run is a chip that opens its details */
+.button.chip {
+    -fx-border-radius: 999;
 }
 
 .chip .icon {
@@ -905,7 +884,8 @@
     -fx-stroke: -dc-prompt;
 }
 
-.info:hover .icon {
+.info:hover .icon,
+.info:focus-visible .icon {
     -fx-stroke: -dc-accent;
 }
 
@@ -1187,6 +1167,11 @@
     -fx-spacing: 14;
 }
 
+/* One height with and without a button at its end, so the titles of two tiles line up. */
+.tile-head {
+    -fx-min-height: 32px;
+}
+
 .tile-head .icon {
     -fx-stroke: -dc-accent;
 }
@@ -1354,12 +1339,6 @@
 }
 
 /* ---------- about ---------- */
-
-.about-mark {
-    -fx-min-width: 48px;
-    -fx-min-height: 48px;
-}
-
 .about-name {
     -fx-font-size: 18px;
     -fx-font-weight: 600;
@@ -1539,11 +1518,13 @@
 /* Graph cards and data rows keep their status strokes; only the fill edge moves. */
 .lane:pressed,
 .task-card.openable:pressed,
-.monitor-row.clickable:pressed {
+.monitor-row.clickable:pressed,
+.recent-row.clickable:pressed {
     -fx-background-insets: 1 1 0 1;
 }
 
-.monitor-row.clickable:pressed {
+.monitor-row.clickable:pressed,
+.recent-row.clickable:pressed {
     -fx-background-color: -dc-surface-selected;
 }
 

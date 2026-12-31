@@ -266,7 +266,7 @@ public final class TaskGraph extends Pane {
     private final Label name = Controls.compactLabel("");
     private final Label target = Controls.compactLabel("", "caption");
     private final Label meta = Controls.compactLabel("");
-    private final Tooltip tip = new Tooltip();
+    private final Tooltip tip = Controls.tip("");
     private RunTone tone;
     private ScaleTransition pulse;
     private TaskInstance current;
@@ -284,8 +284,6 @@ public final class TaskGraph extends Pane {
       setPrefSize(CARD_WIDTH, CARD_HEIGHT);
       setMaxSize(CARD_WIDTH, CARD_HEIGHT);
       Tooltip.install(this, tip);
-      tip.setWrapText(true);
-      tip.setMaxWidth(420);
       Controls.activatable(
           this,
           () -> {
@@ -300,6 +298,7 @@ public final class TaskGraph extends Pane {
       if (focus.getValue() != this || !isFocusTraversable() || getParent() != cards) {
         return;
       }
+      Controls.settleLayout(this);
       for (Parent node = getParent(); node != null; node = node.getParent()) {
         if (node instanceof ScrollPane pane) {
           var content = pane.getContent();
@@ -366,20 +365,20 @@ public final class TaskGraph extends Pane {
               prefix + state + shown.duration().map(d -> " · " + Formats.duration(d)).orElse("");
         }
         if (openable) {
-          log =
-              (shown.mapIndex() >= 0 ? "映射 " + shown.mapIndex() + " · " : "")
-                  + "第 "
-                  + shown.tryNumber()
-                  + " 次";
+          log = Labels.attempt(shown.mapIndex(), shown.tryNumber());
         }
       }
       target.setText(log);
-      target.setVisible(openable);
-      target.setManaged(openable);
+      target.setVisible(!log.isEmpty());
+      target.setManaged(!log.isEmpty());
       ring.set(toneClass, detail);
       meta.setText(detail);
       String description =
-          name.getText() + "\n" + detail + (openable ? "\n" + log + "尝试 · 查看日志" : "");
+          name.getText()
+              + "\n"
+              + detail
+              + (log.isEmpty() ? "" : "\n" + log)
+              + (openable ? "\n查看日志" : "");
       tip.setText(description);
       setAccessibleText(description.replace('\n', ' '));
       if (tone != next || Motion.reduced()) {

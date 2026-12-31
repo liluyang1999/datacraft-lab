@@ -45,11 +45,10 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
@@ -148,6 +147,7 @@ public final class JobsView implements View {
             },
             model.selected());
     Button descriptionDetails = Controls.details("作业说明", "作业说明", jobDescription, dialogs::details);
+    descriptionDetails.setMinWidth(Region.USE_PREF_SIZE); // the summary gives way, not the words
     model
         .selected()
         .addListener(
@@ -188,7 +188,7 @@ public final class JobsView implements View {
     presets.disableProperty().bind(model.selected().isNull());
 
     Button missing =
-        Controls.details("检查参数", "参数检查", model.missing(), dialogs::details, "text-failed");
+        Controls.reason("参数检查", model.missing(), dialogs::details, "quiet", "text-failed");
     Label elapsed = Controls.label("", "figure-small", "latin");
     HBox actions = Controls.row(12, run, elapsed, presets, missing);
 
@@ -202,13 +202,11 @@ public final class JobsView implements View {
             (property, before, running) -> {
               if (running) {
                 run.setGraphic(busy);
-                busy.spin(visible);
+                follow(visible);
                 elapsed.setText(elapsedText());
-                elapsedTicker.play();
               } else {
-                busy.spin(false);
+                follow(false);
                 run.setGraphic(Icons.of(Glyph.PLAY));
-                elapsedTicker.stop();
                 elapsed.setText("");
               }
             });
@@ -451,8 +449,9 @@ public final class JobsView implements View {
           word.getStyleClass().add(ok ? "text-success" : "text-failed");
           duration.setText(result.duration().isZero() ? "" : Formats.duration(result.duration()));
           message.setText(Formats.preview(result.message(), 100));
-          message.setVisible(!result.message().isBlank());
-          message.setManaged(!result.message().isBlank());
+          // After a success the figures say it; the engine's sentence is one click away.
+          message.setVisible(!result.message().isBlank() && (!ok || result.metrics().isEmpty()));
+          message.setManaged(message.isVisible());
           tiles.getChildren().clear();
           longValues.getChildren().clear();
           for (Map.Entry<String, String> metric : result.metrics().entrySet()) {
@@ -494,11 +493,7 @@ public final class JobsView implements View {
         Controls.iconButton(
             Icons.of(Glyph.COPY, 16),
             "复制 " + Formats.preview(label, 16) + " 原值",
-            () -> {
-              ClipboardContent content = new ClipboardContent();
-              content.putString(value);
-              Clipboard.getSystemClipboard().setContent(content);
-            });
+            () -> Controls.copy(value));
     return Controls.row(10, name, text, copy);
   }
 
@@ -537,14 +532,12 @@ public final class JobsView implements View {
     private final StackPane glyph = new StackPane();
     private final Label name = Controls.compactLabel("", "name", "latin");
     private final HBox box = Controls.row(12, glyph, name);
-    private final Tooltip tip = new Tooltip();
+    private final Tooltip tip = Controls.tip("");
 
     JobCell(JobsModel model) {
       this.model = model;
       box.getStyleClass().add("job-cell");
       glyph.getStyleClass().add("job-glyph");
-      tip.setWrapText(true);
-      tip.setMaxWidth(320);
       setPrefWidth(0);
     }
 
@@ -589,13 +582,23 @@ public final class JobsView implements View {
   public void shown() {
     visible = true;
     model.shown();
-    busy.spin(model.running().get());
+    follow(model.running().get());
+  }
+
+  /** Turns the ring and counts the seconds only while somebody can see it. */
+  private void follow(boolean on) {
+    busy.spin(on);
+    if (on) {
+      elapsedTicker.play();
+    } else {
+      elapsedTicker.stop();
+    }
   }
 
   @Override
   public void hidden() {
     visible = false;
-    busy.spin(false);
+    follow(false);
     model.hidden();
   }
 

@@ -609,6 +609,12 @@ class DocsConsistencyTests(unittest.TestCase):
             with self.subTest(file=name):
                 rows = re.findall(r"^\| `(datacraft-[a-z]+)` \| (\d+) \| (\d+) \|", read(name), re.MULTILINE)
                 self.assertEqual(expected, {module: (first, second) for module, first, second in rows})
+        totals = tuple(str(sum(int(floors[module]) for module in floors)) for floors in (linux, windows))
+        design = read("design/build-and-quality.md")
+        self.assertIn(f"| Total | {totals[0]} | {totals[1]} |", design)
+        self.assertIn(f"Backend floors total {totals[0]} on Linux and {totals[1]} on Windows", design)
+        self.assertIn(f"Linux 至少执行 {totals[0]} 项，Windows 至少执行 {totals[1]} 项",
+                      read("docs/guides/deployment.md"))
 
     def test_native_desktop_floors_match_the_release_and_design_guides(self):
         script = read("cicd/build/check_test_counts.py")

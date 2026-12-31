@@ -187,14 +187,22 @@ public final class JobService {
           "超过了设置里的作业等待上限。作业仍在引擎上运行，结果不会记录在这里。");
       return;
     }
-    String reason =
-        ApiException.of(failure)
-            .map(api -> Messages.describe(ConnectionMonitor.ENGINE, api))
-            .orElse(String.valueOf(failure));
-    activity.record(Level.ERROR, Source.ENGINE, "作业 " + jobName + " 的运行请求失败", reason);
+    if (ApiException.of(failure).map(api -> api.error().outcomeUnknown()).orElse(false)) {
+      activity.record(
+          Level.WARNING,
+          Source.ENGINE,
+          "作业 " + jobName + " 结果未知",
+          "连接在返回结果前中断。作业可能仍在引擎上运行：先核对，再决定是否重新运行。");
+      return;
+    }
+    activity.record(
+        Level.ERROR,
+        Source.ENGINE,
+        "作业 " + jobName + " 的运行请求失败",
+        Messages.of(ConnectionMonitor.ENGINE, failure));
   }
 
   static <T> CompletableFuture<T> notConnected() {
-    return CompletableFuture.failedFuture(new IllegalStateException("还没有连接配置"));
+    return CompletableFuture.failedFuture(new Declined("还没有连接配置"));
   }
 }

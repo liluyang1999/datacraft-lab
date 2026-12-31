@@ -23,7 +23,11 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +89,69 @@ class PipelinesModelTest {
         + ETL
         + "/dagRuns/"
         + com.example.datacraft.desktop.api.HttpTransport.encode(run.runId());
+  }
+
+  @Test
+  void aDagWhoseRunsCannotBeReadKeepsItsRowAndSaysSo() throws Exception {
+    String route = "GET /api/v2/dags/" + ETL + "/dagRuns";
+    backends.airflow.on(route, 403, "{\"detail\":\"Forbidden\"}");
+    model.refresh();
+    ticker.advance(Duration.ZERO);
+    ui.until(
+        "the ETL runs are unknown", () -> model.dags().stream().anyMatch(row -> !row.runsKnown()));
+    assertEquals("", model.dagProblem().get(), "the other DAGs were read");
+    assertEquals(3, model.dags().size());
+    for (DagRow row : model.dags()) {
+      assertEquals(!ETL.equals(row.dagId()), row.runsKnown(), row.dagId());
+    }
+    backends.airflow.on("PATCH /api/v2/dags/" + ETL, 200, "{}");
+    model.setPaused(ETL, true);
+    assertFalse(
+        model.dags().stream()
+            .filter(row -> ETL.equals(row.dagId()))
+            .findFirst()
+            .orElseThrow()
+            .runsKnown(),
+        "pausing does not turn unknown runs into none");
+  }
+
+  @Test
+  void whenNoRunsCanBeReadTheLastListStaysWithTheReason() throws Exception {
+    for (DagRow row : model.dags()) {
+      backends.airflow.on("GET /api/v2/dags/" + row.dagId() + "/dagRuns", 500, "{}");
+    }
+    model.refresh();
+    ticker.advance(Duration.ZERO);
+    ui.until("the failure is shown", () -> !model.dagProblem().get().isEmpty());
+    assertEquals(3, model.dags().size());
+    assertTrue(model.dags().stream().allMatch(DagRow::runsKnown));
+  }
+
+  @Test
+  void aLongDagListIsReadAFewAtATimeAndItsCoverageIsShown() throws Exception {
+    int listed = 30;
+    String rows =
+        IntStream.range(0, listed)
+            .mapToObj(index -> "{\"dag_id\":\"dag_%02d\"}".formatted(index))
+            .collect(Collectors.joining(","));
+    AtomicInteger open = new AtomicInteger();
+    AtomicInteger most = new AtomicInteger();
+    for (int index = 0; index < listed; index++) {
+      backends.airflow.on(
+          "GET /api/v2/dags/dag_%02d/dagRuns".formatted(index),
+          request -> {
+            most.accumulateAndGet(open.incrementAndGet(), Math::max);
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+            open.decrementAndGet();
+            return StubServer.Answer.json(200, "{\"dag_runs\":[],\"total_entries\":0}");
+          });
+    }
+    backends.airflow.on("GET /api/v2/dags", 200, "{\"total_entries\":140,\"dags\":[" + rows + "]}");
+    model.refresh();
+    ticker.advance(Duration.ZERO);
+    ui.until("the long list arrived", () -> model.dags().size() == listed);
+    assertTrue(most.get() <= DagRow.CONCURRENT_READS, "at once: " + most.get());
+    assertTrue(model.dagCoverage().get().startsWith("显示 30 / 140 条"), model.dagCoverage().get());
   }
 
   @Test
@@ -549,5 +616,51 @@ class PipelinesModelTest {
         + etlPaused
         + ",\"description\":null,\"timetable_summary\":null,\"tags\":[],"
         + "\"has_import_errors\":false,\"next_dagrun_run_after\":null}]}";
+  }
+
+  @Test
+  void runsOfTheOldConnectionAreNotReadFromTheNewOne() throws Exception {
+    int listed = 40;
+    var held = new java.util.concurrent.CountDownLatch(1);
+    StringBuilder dags = new StringBuilder();
+    for (int i = 0; i < listed; i++) {
+      String id = "old_" + i;
+      dags.append(i == 0 ? "" : ",").append("{\"dag_id\":\"").append(id).append("\"}");
+      backends.airflow.on(
+          "GET /api/v2/dags/" + id + "/dagRuns",
+          request -> {
+            try {
+              held.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+            return com.example.datacraft.desktop.api.StubServer.Answer.json(
+                200, "{\"dag_runs\":[],\"total_entries\":0}");
+          });
+    }
+    backends.airflow.on(
+        "GET /api/v2/dags", 200, "{\"dags\":[" + dags + "],\"total_entries\":" + listed + "}");
+    try (FakeBackends other = new FakeBackends()) {
+      var reading = DagRow.fetch(context.pipelines(), 1);
+      ui.until(
+          "the first runs are being read",
+          () ->
+              backends.airflow.requests().stream()
+                  .anyMatch(request -> request.path().startsWith("/api/v2/dags/old_")));
+      context
+          .profiles()
+          .saveAndActivate(
+              new Profile(Profile.NEW, "B", other.engine.uri(), other.airflow.uri(), "admin", true),
+              new Profile.Secrets(
+                  Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+          .join();
+      held.countDown();
+      reading.handle((rows, failure) -> null).join();
+      assertTrue(
+          other.airflow.requests().stream().noneMatch(request -> request.path().contains("old_")),
+          "ids of the old connection mean nothing to the new one");
+    } finally {
+      held.countDown();
+    }
   }
 }

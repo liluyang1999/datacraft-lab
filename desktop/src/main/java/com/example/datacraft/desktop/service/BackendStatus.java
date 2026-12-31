@@ -38,17 +38,14 @@ public record BackendStatus(
   public static BackendStatus failed(String backend, Throwable failure, Instant now) {
     ApiException api = ApiException.of(failure).orElse(null);
     if (api == null) {
-      return new BackendStatus(State.DOWN, Optional.empty(), backend + "检查失败：" + failure, now);
+      return new BackendStatus(State.DOWN, Optional.empty(), Messages.of(backend, failure), now);
     }
     if (api.error() == ApiError.UNAUTHORIZED) {
       return new BackendStatus(
           State.UNAUTHORIZED, Optional.empty(), Messages.unauthorized(backend), now);
     }
-    // A check that gets no answer in time is as good as no connection.
-    State state =
-        api.error() == ApiError.UNREACHABLE || api.error() == ApiError.TIMED_OUT
-            ? State.DOWN
-            : State.DEGRADED;
+    // A check that gets no answer, or only a gateway's, is as good as no connection.
+    State state = api.error().unanswered() ? State.DOWN : State.DEGRADED;
     return new BackendStatus(state, Optional.empty(), Messages.describe(backend, api), now);
   }
 

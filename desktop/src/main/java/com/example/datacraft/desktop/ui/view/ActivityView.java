@@ -1,5 +1,6 @@
 package com.example.datacraft.desktop.ui.view;
 
+import com.example.datacraft.desktop.service.Messages;
 import com.example.datacraft.desktop.store.ActivityRepository.Entry;
 import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
@@ -8,12 +9,15 @@ import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.component.Icons.Glyph;
 import com.example.datacraft.desktop.ui.component.Tones;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
+import com.example.datacraft.desktop.ui.shell.Toasts;
 import com.example.datacraft.desktop.util.Formats;
+import com.example.datacraft.desktop.util.Fx;
 import com.example.datacraft.desktop.viewmodel.ActivityModel;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -49,7 +53,7 @@ public final class ActivityView implements View {
   private final ActivityModel model;
   private final VBox root = new VBox(16);
 
-  public ActivityView(ActivityModel model, Clock clock, Dialogs dialogs) {
+  public ActivityView(ActivityModel model, Clock clock, Dialogs dialogs, Toasts toasts) {
     this.model = model;
     root.getStyleClass().add("view-content");
 
@@ -67,18 +71,34 @@ public final class ActivityView implements View {
             "清除",
             () -> {
               if (dialogs.confirm("清除活动记录", "删除本机保存的全部活动记录？连接配置与设置不受影响。", "清除")) {
-                model.clear();
+                model
+                    .clear()
+                    .exceptionally(
+                        failure -> {
+                          Fx.UI.execute(() -> toasts.failure(Messages.of("清除活动", failure)));
+                          return null;
+                        });
               }
             },
             "danger");
     clear.setGraphic(Icons.of(Glyph.TRASH, 16));
+    clear.disableProperty().bind(Bindings.isEmpty(model.entries()));
     HBox header = Controls.row(12, filters, Controls.grow(), clear);
 
     ListView<Entry> list = new ListView<>(model.visibleEntries());
     list.getStyleClass().add("activity-list");
     list.setCellFactory(view -> new EntryCell(clock));
-    VBox placeholder =
-        new VBox(10, Icons.of(Glyph.ACTIVITY, 36), Controls.label("还没有活动", "secondary"));
+    Label empty = Controls.label("", "secondary");
+    empty
+        .textProperty()
+        .bind(
+            Bindings.when(model.problem().isNotEmpty())
+                .then("活动记录读取失败")
+                .otherwise(
+                    Bindings.when(Bindings.isEmpty(model.entries()))
+                        .then("还没有活动")
+                        .otherwise("没有这一来源的活动")));
+    VBox placeholder = new VBox(10, Icons.of(Glyph.ACTIVITY, 36), empty);
     placeholder.setAlignment(javafx.geometry.Pos.CENTER);
     placeholder.getStyleClass().add("placeholder-art");
     list.setPlaceholder(placeholder);
@@ -89,8 +109,7 @@ public final class ActivityView implements View {
     HBox.setHgrow(selectedText, Priority.ALWAYS);
     var showDetail = Controls.details("查看详情", "活动详情", detail, dialogs::details);
     HBox detailBox = Controls.row(12, selectedText, showDetail);
-    detailBox.getStyleClass().add("panel");
-    detailBox.setStyle("-fx-padding: 12 16 12 16;");
+    detailBox.getStyleClass().addAll("panel", "detail-bar");
     list.getSelectionModel()
         .selectedItemProperty()
         .addListener(
@@ -147,7 +166,7 @@ public final class ActivityView implements View {
     private final Label text = Controls.compactLabel("", "");
     private final Label time = Controls.label("", "secondary");
     private final HBox row = Controls.row(12, glyph, text, Controls.grow(), time);
-    private final Tooltip tip = new Tooltip();
+    private final Tooltip tip = Controls.tip("");
 
     EntryCell(Clock clock) {
       this.clock = clock;
@@ -193,5 +212,10 @@ public final class ActivityView implements View {
   @Override
   public void shown() {
     model.shown();
+  }
+
+  @Override
+  public void refresh() {
+    model.refresh();
   }
 }

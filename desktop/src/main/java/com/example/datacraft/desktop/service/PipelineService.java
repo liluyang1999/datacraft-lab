@@ -6,11 +6,11 @@ import com.example.datacraft.desktop.api.AirflowModels.LogChunk;
 import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.AirflowModels.Task;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
-import com.example.datacraft.desktop.api.ApiException;
 import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
 import com.example.datacraft.desktop.store.TriggerRepository;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -31,8 +31,20 @@ public final class PipelineService {
     this.activity = activity;
   }
 
-  public CompletableFuture<List<Dag>> dags() {
-    return call(client -> client.dags());
+  public Optional<Session.Connection> connection() {
+    return session.current();
+  }
+
+  public CompletableFuture<MonitorPage<Dag>> dags(Session.Connection connection) {
+    return current(connection) ? connection.airflow().dags() : JobService.notConnected();
+  }
+
+  /** The runs of a DAG that this connection listed; not read once another one replaced it. */
+  public CompletableFuture<List<DagRun>> runs(
+      Session.Connection connection, String dagId, int limit) {
+    return current(connection)
+        ? connection.airflow().runs(dagId, limit)
+        : JobService.notConnected();
   }
 
   public CompletableFuture<List<DagRun>> runs(String dagId, int limit) {
@@ -103,12 +115,6 @@ public final class PipelineService {
 
   /** The sentence a failed Airflow request is shown with. */
   public static String describe(Throwable failure) {
-    return ApiException.of(failure)
-        .map(api -> Messages.describe(ConnectionMonitor.AIRFLOW, api))
-        .orElseGet(
-            () ->
-                failure.getCause() == null
-                    ? failure.getMessage()
-                    : failure.getCause().getMessage());
+    return Messages.of(ConnectionMonitor.AIRFLOW, failure);
   }
 }

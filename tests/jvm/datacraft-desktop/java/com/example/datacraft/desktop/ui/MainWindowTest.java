@@ -590,7 +590,7 @@ class MainWindowTest {
     assertCardInView(focused);
     snapshot(scene(), "focused-mapped-light");
     onFx(() -> focused.fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
-    waitUntil("current log", () -> shows(root, "load[1] 的日志 · 第 2 次尝试") && shows(root, "1 行"));
+    waitUntil("current log", () -> shows(root, "load 的日志 · 映射 1 · 第 2 次") && shows(root, "1 行"));
     var reads =
         backends.airflow.requests().stream().filter(r -> r.path().contains("/load/logs/")).toList();
     assertEquals(1, reads.size());
@@ -668,7 +668,7 @@ class MainWindowTest {
     onFx(() -> current.fireEvent(key(javafx.scene.input.KeyCode.ENTER)));
     waitUntil(
         "the mapped log belongs to the right attempt",
-        () -> shows(root, "load[100] 的日志 · 第 2 次尝试") && shows(root, "1 行"));
+        () -> shows(root, "load 的日志 · 映射 100 · 第 2 次") && shows(root, "1 行"));
     backends.airflow.on("GET " + tasks, 403, "{}");
     refreshView(root);
     waitUntil(
@@ -689,7 +689,15 @@ class MainWindowTest {
     onFx(
         () -> {
           assertFalse(shows(root, "一切正常"));
-          assertTrue(showsPrefix(root, "当前账号可见范围 · 检查于 "));
+          assertTrue(
+              find(root, Label.class).stream()
+                  .anyMatch(
+                      label ->
+                          label.isVisible()
+                              && label.getTooltip() != null
+                              && label.getTooltip().getText().contains("当前账号可见")
+                              && label.getText().matches("\\d{2}:\\d{2}(:\\d{2})?")),
+              "the check time is on the page and its scope is one hover away");
         });
     snapshot(scene(), "monitor-partial-light");
 
@@ -788,7 +796,12 @@ class MainWindowTest {
                     .orElseThrow());
     waitUntil("the run button is enabled", () -> !run.isDisabled());
     onFx(run::fire);
-    waitUntil("the result is shown", () -> shows(root, "Profiled 12,480 rows in 6 columns"));
+    waitUntil("the result is shown", () -> shows(root, "结果详情"));
+    onFx(
+        () ->
+            assertFalse(
+                shows(root, "Profiled 12,480 rows in 6 columns"),
+                "after a success the figures say what the sentence would repeat"));
     waitUntil(
         "the outcome is a success mark with the metrics as figures",
         () ->

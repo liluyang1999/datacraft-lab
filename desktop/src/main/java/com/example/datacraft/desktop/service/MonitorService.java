@@ -11,6 +11,7 @@ import com.example.datacraft.desktop.api.EngineModels.Status;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * The live picture of both backends for the monitor: the engine's load and counters, and Airflow's
@@ -32,11 +33,7 @@ public final class MonitorService {
     static <T> Part<T> failed(String backend, Throwable failure) {
       Optional<ApiException> api = ApiException.of(failure);
       boolean missingRoute = api.map(error -> error.error() == ApiError.NOT_FOUND).orElse(false);
-      String problem =
-          missingRoute
-              ? backend + "不提供这项数据"
-              : api.map(error -> Messages.describe(backend, error))
-                  .orElseGet(() -> backend + "读取失败：" + rootMessage(failure));
+      String problem = missingRoute ? backend + "不提供这项数据" : Messages.of(backend, failure);
       return new Part<>(Optional.empty(), problem, missingRoute);
     }
 
@@ -70,13 +67,13 @@ public final class MonitorService {
     }
     AirflowClient airflow = connection.get().airflow();
     CompletableFuture<Part<Status>> engine =
-        part(ConnectionMonitor.ENGINE, connection.get().engine().status());
+        part(ConnectionMonitor.ENGINE, connection.get().engine()::status);
     CompletableFuture<Part<MonitorPage<ActiveTask>>> tasks =
-        part(ConnectionMonitor.AIRFLOW, airflow.activeTasks());
+        part(ConnectionMonitor.AIRFLOW, airflow::activeTasks);
     CompletableFuture<Part<MonitorPage<Pool>>> pools =
-        part(ConnectionMonitor.AIRFLOW, airflow.pools());
+        part(ConnectionMonitor.AIRFLOW, airflow::pools);
     CompletableFuture<Part<MonitorPage<ImportError>>> errors =
-        part(ConnectionMonitor.AIRFLOW, airflow.importErrors());
+        part(ConnectionMonitor.AIRFLOW, airflow::importErrors);
     return CompletableFuture.allOf(engine, tasks, pools, errors)
         .thenApply(ignored -> new Live(engine.join(), tasks.join(), pools.join(), errors.join()));
   }
@@ -91,16 +88,12 @@ public final class MonitorService {
     return session.current().map(request).orElseGet(JobService::notConnected);
   }
 
-  private static <T> CompletableFuture<Part<T>> part(String backend, CompletableFuture<T> call) {
-    return call.handle(
-        (value, failure) -> failure == null ? Part.of(value) : Part.failed(backend, failure));
-  }
-
-  private static String rootMessage(Throwable failure) {
-    Throwable root = failure;
-    while (root.getCause() != null && root.getCause() != root) {
-      root = root.getCause();
-    }
-    return root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage();
+  private static <T> CompletableFuture<Part<T>> part(
+      String backend, Supplier<CompletableFuture<T>> request) {
+    // Composed, so that a request which cannot even be built is a failed part as well.
+    return CompletableFuture.completedFuture(request)
+        .thenCompose(Supplier::get)
+        .handle(
+            (value, failure) -> failure == null ? Part.of(value) : Part.failed(backend, failure));
   }
 }

@@ -5,6 +5,8 @@ import com.example.datacraft.desktop.store.ActivityRepository.Entry;
 import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -29,7 +31,9 @@ public final class ActivityLog {
   }
 
   public synchronized void record(Level level, Source source, String text, String detail) {
-    Entry entry = new Entry(clock.instant(), level, source, text, detail == null ? "" : detail);
+    // As the store keeps it, so that an entry read back equals the one the listeners got.
+    Instant at = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    Entry entry = new Entry(at, level, source, text, detail == null ? "" : detail);
     repository
         .add(entry, () -> publish(entry))
         .exceptionally(

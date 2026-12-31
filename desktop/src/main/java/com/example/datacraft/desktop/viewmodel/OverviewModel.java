@@ -1,6 +1,7 @@
 package com.example.datacraft.desktop.viewmodel;
 
 import com.example.datacraft.desktop.api.AirflowModels.DagRun;
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.api.RunTone;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.service.JobService;
@@ -78,7 +79,9 @@ public final class OverviewModel implements Visibility {
 
   /** What one poll brings: the DAG rows (absent when Airflow failed) and the cached job runs. */
   record Data(
-      Optional<List<DagRow>> dags, String airflowProblem, Optional<List<RecentRun>> jobRuns) {}
+      Optional<MonitorPage<DagRow>> dags,
+      String airflowProblem,
+      Optional<List<RecentRun>> jobRuns) {}
 
   private final ObservableList<DagRow> dags = FXCollections.observableArrayList();
   private final ObservableList<RecentItem> recent = FXCollections.observableArrayList();
@@ -86,6 +89,7 @@ public final class OverviewModel implements Visibility {
   private final StringProperty problem = new SimpleStringProperty("");
   private final StringProperty recentProblem = new SimpleStringProperty("");
   private List<RecentRun> knownJobRuns = List.of();
+  private final StringProperty coverage = new SimpleStringProperty("");
   private final ObjectProperty<Instant> staleSince = new SimpleObjectProperty<>();
   private final BooleanProperty loaded = new SimpleBooleanProperty(false);
   private final BooleanProperty connected = new SimpleBooleanProperty(false);
@@ -132,6 +136,7 @@ public final class OverviewModel implements Visibility {
                   recent.clear();
                   mix.set(Mix.NONE);
                   problem.set("");
+                  coverage.set("");
                   recentProblem.set("");
                   knownJobRuns = List.of();
                   staleSince.set(null);
@@ -166,8 +171,9 @@ public final class OverviewModel implements Visibility {
   void apply(Data data) {
     data.dags()
         .ifPresentOrElse(
-            rows -> {
-              Lists.reconcile(dags, rows, DagRow::dagId);
+            page -> {
+              Lists.reconcile(dags, page.rows(), DagRow::dagId);
+              coverage.set(Alerts.coverageDetail(page));
               staleSince.set(null);
             },
             () -> {
@@ -256,6 +262,11 @@ public final class OverviewModel implements Visibility {
   /** Why Airflow's data is missing or old, or empty when it is current. */
   public ReadOnlyStringProperty problem() {
     return problem;
+  }
+
+  /** Which part of the visible DAGs the list holds, or empty when it holds all of them. */
+  public ReadOnlyStringProperty coverage() {
+    return coverage;
   }
 
   /** A failed local history read never turns known runs into an empty history. */

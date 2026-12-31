@@ -361,7 +361,7 @@ bash deploy/scripts/compose-down.sh
 默认本地卷要求把所有服务（数据库、Redis、Airflow 各组件、worker 与 JVM API）固定在
 `DATACRAFT_DATA_NODE` 这一台数据节点上，其余节点担任 manager 并经路由网格转发入口流量，并非多机高可用。要跨节点扩展，
 必须先解决共享输入输出、任务日志、数据库高可用、密钥管理和网络认证；不能仅增加 worker 数就宣称完成扩展。
-CI 的 `containers` 作业在一个单节点 Swarm 上按本节的步骤演练部署与升级
+CI 构建阶段的 `images` 作业在一个单节点 Swarm 上按本节的步骤演练部署与升级
 （`cicd/images/smoke-swarm.sh`，见第 7 节）。两个节点的情形在 2026-10-11 手工验证过一次，不属于 CI：在一台
 机器上用两个嵌套的 Docker 引擎组成一个 manager 加一个数据节点的 Swarm，用本节的两个脚本从 manager 部署。
 结果是全部任务都落在数据节点上，管理员能经没有任何任务的 manager 的 8080 端口登录（路由网格），manager 上
@@ -501,7 +501,7 @@ Selector 的主机上 Spark 套件取消，而 CI 中 Spark 套件出现取消�
 平台相关测试按标签排除，而不是在运行时跳过：按操作系统自动激活的 `windows-host` profile 排除
 `posix-only` 测试（符号链接、文件名含 `?`、需要 winutils 的 Hadoop 本地写入），`posix-host` 排除
 `windows-only` 测试（NTFS junction），因此在 Windows 上运行测试不再需要开发者模式或 winutils。
-后端各模块合计要求 Linux 至少执行 346 项，Windows 至少执行 336 项。
+后端各模块合计要求 Linux 至少执行 350 项，Windows 至少执行 340 项。
 各模块的数量由[测试下限检查](../../cicd/build/check_test_counts.py)核对。
 
 当前尚未执行真实云部署、ARM 主机测试或多机 Swarm 故障切换；这些边界与“部署资料已准备”分开记录，

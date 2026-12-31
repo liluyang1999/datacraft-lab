@@ -37,14 +37,25 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
- * Airflow 3.3's REST API v2 with the FAB auth manager. Signs in with {@code POST /auth/token},
- * keeps the JWT in memory only, renews it 60 s before it expires, and signs in again once when a
- * request gets 401. Endpoints and fields follow the OpenAPI definition shipped in {@code
- * apache/airflow:3.3.2}.
+ * Airflow 3's REST API v2 with the FAB auth manager. Signs in with {@code POST /auth/token}, keeps
+ * the JWT in memory only, renews it 60 s before it expires, and signs in again once when a request
+ * gets 401. Requests that need a sign-in at the same time share one, and refused credentials are
+ * not sent again until a growing pause is over, so that the polling of an app with an old password
+ * does not lock the account; a client made for new credentials starts afresh. Endpoints and fields
+ * follow the OpenAPI definition shipped in {@code apache/airflow:3.3.2}; the end-to-end tests run
+ * them against the deployed 3.4.1.
  */
 public final class AirflowClient {
 
   static final Duration RENEW_BEFORE = Duration.ofSeconds(60);
+
+  /** The pause after the first refused sign-in; each further refusal doubles it. */
+  static final Duration REFUSAL_PAUSE = Duration.ofSeconds(30);
+
+  static final Duration MAX_REFUSAL_PAUSE = Duration.ofMinutes(5);
+
+  /** At most this many DAGs are listed. */
+  public static final int DAG_LIMIT = 100;
 
   /** At most this many import errors, pools or live task instances per request. */
   public static final int LIVE_LIMIT = 50;
@@ -52,7 +63,7 @@ public final class AirflowClient {
   /** Per request, with at most one continuation for a selected run. */
   private static final int RUN_PAGE_SIZE = 100;
 
-  /** Airflow 3.3: HITL waits no longer appear as deferred tasks. */
+  /** Since Airflow 3.3, tasks that wait for a person no longer appear as deferred. */
   static final List<String> ACTIVE_STATES =
       List.of(
           "running",
@@ -71,12 +82,18 @@ public final class AirflowClient {
 
   private record Token(String value, Instant expiresAt) {}
 
+  /** Credentials the server refused {@code count} times in a row, or a sign-in it throttled. */
+  private record Refusal(ApiException failure, int count, Instant retryAt) {}
+
   private final HttpTransport transport;
   private final URI base;
   private final String user;
   private final Optional<String> password;
   private final Clock clock;
-  private volatile Token token;
+  // Guarded by this.
+  private Token token;
+  private CompletableFuture<String> signingIn;
+  private Refusal refusal;
 
   public AirflowClient(
       HttpTransport transport, URI base, String user, Optional<String> password, Clock clock) {
@@ -87,16 +104,12 @@ public final class AirflowClient {
     this.clock = clock;
   }
 
-  public URI base() {
-    return base;
-  }
-
-  /** Signs in now and keeps the token; fails with UNAUTHORIZED for a wrong user or password. */
+  /** Signs in unless it already is; fails with UNAUTHORIZED for a wrong user or password. */
   public CompletableFuture<Void> login() {
-    return signIn().thenAccept(ignored -> {});
+    return withToken().thenAccept(ignored -> {});
   }
 
-  private CompletableFuture<String> signIn() {
+  private CompletableFuture<Token> signIn() {
     if (user.isBlank() || password.isEmpty()) {
       return CompletableFuture.failedFuture(
           new ApiException(ApiError.UNAUTHORIZED, 0, "没有设置 Airflow 用户名或口令"));
@@ -118,13 +131,10 @@ public final class AirflowClient {
               }
               String value = transport.parse(response).path("access_token").asText("");
               if (value.isEmpty()) {
-                throw new ApiException(
-                    ApiError.PROTOCOL, response.status(), "no access_token in the answer");
+                throw new ApiException(ApiError.PROTOCOL, response.status(), "没有返回登录令牌");
               }
-              token =
-                  new Token(
-                      value, expiry(value).orElse(clock.instant().plus(Duration.ofMinutes(10))));
-              return value;
+              return new Token(
+                  value, expiry(value).orElse(clock.instant().plus(Duration.ofMinutes(10))));
             });
   }
 
@@ -156,10 +166,11 @@ public final class AirflowClient {
     return authorized("GET", "/api/v2/version", null, body -> body.path("version").asText(""));
   }
 
-  public CompletableFuture<List<Dag>> dags() {
+  /** The first {@link #DAG_LIMIT} DAGs by id, with the number of all the account may see. */
+  public CompletableFuture<MonitorPage<Dag>> dags() {
     return authorized(
         "GET",
-        "/api/v2/dags?limit=100&order_by=dag_id&exclude_stale=true",
+        "/api/v2/dags?limit=" + DAG_LIMIT + "&order_by=dag_id&exclude_stale=true",
         null,
         body -> {
           List<Dag> dags = new ArrayList<>();
@@ -179,7 +190,7 @@ public final class AirflowClient {
                     dag.path("has_import_errors").asBoolean(false),
                     instant(dag, "next_dagrun_run_after")));
           }
-          return List.copyOf(dags);
+          return page(dags, total(body), Dag::dagId);
         });
   }
 
@@ -271,7 +282,7 @@ public final class AirflowClient {
         || !"manual".equals(text(answer, "run_type"))
         || !List.of("queued", "running", "success", "failed").contains(text(answer, "state"))
         || instant(answer, "run_after").isEmpty()) {
-      throw new ApiException(ApiError.PROTOCOL, 200, "unconfirmed DAG run");
+      throw new ApiException(ApiError.PROTOCOL, 200, "返回的运行与请求不符");
     }
     return run(answer);
   }
@@ -494,7 +505,7 @@ public final class AirflowClient {
   }
 
   private static ApiException malformedPage() {
-    return new ApiException(ApiError.PROTOCOL, 200, "invalid Airflow page");
+    return new ApiException(ApiError.PROTOCOL, 200, "分页数据不完整");
   }
 
   private static JsonNode monitorRows(JsonNode body, String field) {
@@ -554,14 +565,12 @@ public final class AirflowClient {
         body -> {
           List<String> lines = new ArrayList<>();
           for (JsonNode entry : body.path("content")) {
-            if (entry.isTextual()) {
-              lines.add(entry.asText());
-            } else if (entry.isArray()) {
+            if (entry.isArray()) {
               for (JsonNode part : entry) {
-                lines.add(part.isTextual() ? part.asText() : logLine(part));
+                logLines(part, lines);
               }
             } else {
-              lines.add(logLine(entry));
+              logLines(entry, lines);
             }
           }
           String continuation = body.path("continuation_token").asText("");
@@ -583,14 +592,22 @@ public final class AirflowClient {
       java.util.function.Supplier<CompletableFuture<String>> authorize) {
     return authorize
         .get()
-        .thenCompose(value -> send(method, path, json, value))
+        .thenCompose(
+            value ->
+                send(method, path, json, value)
+                    .thenApply(
+                        response -> {
+                          if (response.status() == 401) {
+                            forget(value);
+                          }
+                          return response;
+                        }))
         .thenCompose(
             response -> {
               if (response.status() != 401) {
                 return CompletableFuture.completedFuture(response);
               }
               // The token expired or the server restarted: sign in once more, then give up.
-              token = null;
               return authorize.get().thenCompose(value -> send(method, path, json, value));
             })
         .thenApply(
@@ -605,12 +622,66 @@ public final class AirflowClient {
             });
   }
 
-  private CompletableFuture<String> withToken() {
-    Token current = token;
-    if (current != null && clock.instant().isBefore(current.expiresAt().minus(RENEW_BEFORE))) {
-      return CompletableFuture.completedFuture(current.value());
+  /** The current token, or the one a sign-in shared by every caller that waits for it brings. */
+  private synchronized CompletableFuture<String> withToken() {
+    Instant now = clock.instant();
+    if (token != null && now.isBefore(token.expiresAt().minus(RENEW_BEFORE))) {
+      return CompletableFuture.completedFuture(token.value());
     }
-    return signIn();
+    CompletableFuture<String> shared = signingIn;
+    if (shared == null) {
+      if (refusal != null && now.isBefore(refusal.retryAt())) {
+        return CompletableFuture.failedFuture(refusal.failure());
+      }
+      CompletableFuture<String> pending = new CompletableFuture<>();
+      shared = pending;
+      signingIn = pending;
+      signIn().whenComplete((fresh, failure) -> signedIn(pending, fresh, failure));
+    }
+    // A copy: a caller that gives up must not take the sign-in away from the others.
+    return shared.copy();
+  }
+
+  private void signedIn(CompletableFuture<String> pending, Token fresh, Throwable failure) {
+    synchronized (this) {
+      signingIn = null;
+      if (failure == null) {
+        token = fresh;
+        refusal = null;
+      } else {
+        ApiException.of(failure)
+            .filter(
+                api -> api.error() == ApiError.UNAUTHORIZED || api.error() == ApiError.THROTTLED)
+            .ifPresent(
+                api -> {
+                  int count = refusal == null ? 1 : refusal.count() + 1;
+                  Duration pause = REFUSAL_PAUSE.multipliedBy(1L << Math.min(count - 1, 4));
+                  refusal =
+                      new Refusal(
+                          api,
+                          count,
+                          clock
+                              .instant()
+                              .plus(
+                                  pause.compareTo(MAX_REFUSAL_PAUSE) > 0
+                                      ? MAX_REFUSAL_PAUSE
+                                      : pause));
+                });
+      }
+    }
+    // Outside the lock: the waiting requests go on in this thread.
+    if (failure == null) {
+      pending.complete(fresh.value());
+    } else {
+      pending.completeExceptionally(failure);
+    }
+  }
+
+  /** Drops a token the server refused, unless a newer one has already taken its place. */
+  private synchronized void forget(String refused) {
+    if (token != null && token.value().equals(refused)) {
+      token = null;
+    }
   }
 
   private CompletableFuture<HttpTransport.Response> send(
@@ -663,7 +734,7 @@ public final class AirflowClient {
           case 403 -> ApiError.FORBIDDEN;
           case 404 -> ApiError.NOT_FOUND;
           case 400, 409, 422 -> ApiError.REJECTED;
-          default -> response.status() >= 500 ? ApiError.SERVER : ApiError.PROTOCOL;
+          default -> HttpTransport.unexpected(response.status());
         };
     return new ApiException(error, response.status(), detail);
   }
@@ -728,6 +799,39 @@ public final class AirflowClient {
         heartbeat == null ? Optional.empty() : instant(node, heartbeat));
   }
 
+  /** The lines of one log entry: its text and, when it reports an exception, the traceback. */
+  private static void logLines(JsonNode entry, List<String> lines) {
+    if (entry.isTextual()) {
+      lines.add(entry.asText());
+      return;
+    }
+    lines.add(logLine(entry));
+    boolean first = true;
+    for (JsonNode error : entry.path("error_detail")) {
+      String relation =
+          first
+              ? ""
+              : error.path("is_cause").asBoolean(false) ? "Caused by: " : "During handling of: ";
+      first = false;
+      lines.add("  " + relation + text(error, "exc_type") + ": " + text(error, "exc_value"));
+      for (JsonNode note : error.path("exc_notes")) {
+        lines.add("    " + note.asText());
+      }
+      for (JsonNode frame : error.path("frames")) {
+        lines.add(
+            "    File \""
+                + text(frame, "filename")
+                + "\", line "
+                + frame.path("lineno").asInt(0)
+                + ", in "
+                + text(frame, "name"));
+        if (!text(frame, "line").isBlank()) {
+          lines.add("      " + text(frame, "line").strip());
+        }
+      }
+    }
+  }
+
   private static String logLine(JsonNode entry) {
     String time = entry.path("timestamp").asText("");
     String level = entry.path("level").asText("");
@@ -745,7 +849,7 @@ public final class AirflowClient {
   private static JsonNode array(JsonNode body, String field) {
     JsonNode node = body.path(field);
     if (!node.isArray()) {
-      throw new ApiException(ApiError.PROTOCOL, 200, "the answer has no \"" + field + "\" array");
+      throw new ApiException(ApiError.PROTOCOL, 200, "缺少 " + field + " 列表");
     }
     return node;
   }

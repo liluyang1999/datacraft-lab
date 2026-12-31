@@ -341,6 +341,62 @@ class SettingsViewTest {
     FxTesting.assertHealthy();
   }
 
+  @Test
+  void aRefusedFieldIsMarkedAndTheReasonStandsOnThePage() {
+    withView(
+        (root, model) -> {
+          TextField engine = (TextField) labeled(root, "引擎地址");
+          model.name().set("连接");
+          engine.setText("ftp://example.test");
+          model.save();
+          assertTrue(engine.getStyleClass().contains("invalid"));
+          assertTrue(
+              FxTesting.find(root, Button.class).stream()
+                  .anyMatch(
+                      button ->
+                          button.isVisible() && button.getText().equals(model.formError().get())),
+              "the reason itself is shown, not only that there is one");
+          engine.setText("http://example.test");
+          assertFalse(engine.getStyleClass().contains("invalid"));
+          assertEquals("", model.formError().get());
+        });
+  }
+
+  @Test
+  void leavingAnEditedConnectionAsksFirst() {
+    withView(
+        (root, model) -> {
+          model.name().set("尚未保存");
+          assertTrue(model.dirty());
+          Button add =
+              FxTesting.find(root, Button.class).stream()
+                  .filter(button -> "添加连接".equals(button.getText()))
+                  .findFirst()
+                  .orElseThrow();
+          answerNextDialog("取消");
+          add.fire();
+          assertEquals("尚未保存", model.name().get());
+          answerNextDialog("放弃修改");
+          add.fire();
+          assertFalse(model.dirty());
+        });
+  }
+
+  /** Presses this button in the dialog that the next action opens and waits for. */
+  private static void answerNextDialog(String choice) {
+    List<Window> before = List.copyOf(Window.getWindows());
+    javafx.application.Platform.runLater(
+        () ->
+            Window.getWindows().stream()
+                .filter(window -> !before.contains(window))
+                .flatMap(
+                    window -> FxTesting.find(window.getScene().getRoot(), Button.class).stream())
+                .filter(button -> choice.equals(button.getText()))
+                .findFirst()
+                .orElseThrow()
+                .fire());
+  }
+
   private void withView(java.util.function.Consumer<Parent> check) {
     withView((root, model) -> check.accept(root));
   }

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.service.FakeBackends;
@@ -15,14 +16,19 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class OverviewModelTest {
+
+  private static final MonitorPage<DagRow> NO_DAGS =
+      new MonitorPage<>(List.of(), OptionalLong.of(0));
 
   @TempDir Path home;
   private final FakeBackends backends = new FakeBackends().withPipelines();
@@ -128,13 +134,11 @@ class OverviewModelTest {
     Instant now = Instant.now();
     RecentRun cached =
         new RecentRun(1, "echo", Map.of(), "SUCCEEDED", "old", Map.of(), now, Duration.ofMillis(1));
-    model.apply(
-        new OverviewModel.Data(
-            Optional.of(java.util.List.of()), "", Optional.of(java.util.List.of(cached))));
+    model.apply(new OverviewModel.Data(Optional.of(NO_DAGS), "", Optional.of(List.of(cached))));
     assertEquals(1, model.mix().get().success());
     context.recentRuns().clear().join();
     ui.drain();
-    model.apply(new OverviewModel.Data(Optional.of(java.util.List.of()), "", Optional.empty()));
+    model.apply(new OverviewModel.Data(Optional.of(NO_DAGS), "", Optional.empty()));
     assertTrue(model.recent().isEmpty());
     assertEquals(0, model.mix().get().total());
     assertFalse(model.recentProblem().get().isEmpty());

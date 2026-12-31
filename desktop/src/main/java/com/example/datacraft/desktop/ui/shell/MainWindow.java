@@ -210,7 +210,8 @@ public final class MainWindow {
               () -> go(Destination.SETTINGS),
               dialogs);
       case ACTIVITY ->
-          new ActivityView(new ActivityModel(context.activity(), Fx.UI), context.clock(), dialogs);
+          new ActivityView(
+              new ActivityModel(context.activity(), Fx.UI), context.clock(), dialogs, toasts);
       case SETTINGS ->
           new SettingsView(
               new SettingsModel(

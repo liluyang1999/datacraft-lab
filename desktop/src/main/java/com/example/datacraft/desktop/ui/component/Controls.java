@@ -1,17 +1,21 @@
 package com.example.datacraft.desktop.ui.component;
 
+import com.example.datacraft.desktop.util.Formats;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.value.ObservableStringValue;
 import javafx.geometry.Pos;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -35,12 +39,45 @@ public final class Controls {
     Label label = label(text, styleClasses);
     label.setMinWidth(0);
     label.setMaxWidth(Double.MAX_VALUE);
-    Tooltip tip = new Tooltip();
+    Tooltip tip = tip("");
     tip.textProperty().bind(label.textProperty());
-    tip.setWrapText(true);
-    tip.setMaxWidth(420);
     label.setTooltip(tip);
     return label;
+  }
+
+  /** A tooltip that wraps: a server's text or a long identifier never makes a line of its own. */
+  public static Tooltip tip(String text) {
+    Tooltip tip = new Tooltip(text);
+    tip.setWrapText(true);
+    tip.setMaxWidth(420);
+    return tip;
+  }
+
+  /** Puts the text on the system clipboard exactly as it is. */
+  public static void copy(String text) {
+    ClipboardContent content = new ClipboardContent();
+    content.putString(text);
+    Clipboard.getSystemClipboard().setContent(content);
+  }
+
+  /**
+   * Carries out the layout that waits for the next frame, so that positions read now are the ones
+   * the user will see: new data often moves the node that is about to be scrolled to.
+   */
+  public static void settleLayout(Node node) {
+    if (node.getScene() != null) {
+      node.getScene().getRoot().applyCss();
+      node.getScene().getRoot().layout();
+    }
+  }
+
+  /** Adds or removes a style class; adding one twice changes nothing. */
+  public static void styled(Node node, String styleClass, boolean on) {
+    if (!on) {
+      node.getStyleClass().remove(styleClass);
+    } else if (!node.getStyleClass().contains(styleClass)) {
+      node.getStyleClass().add(styleClass);
+    }
   }
 
   /** Keeps variable-length diagnostics behind a concise, keyboard-accessible action. */
@@ -57,6 +94,23 @@ public final class Controls {
     button.setTooltip(new Tooltip("查看详情"));
     button.visibleProperty().bind(detail.map(value -> value != null && !value.isBlank()));
     button.managedProperty().bind(button.visibleProperty());
+    return button;
+  }
+
+  /**
+   * Like {@link #details}, for a reason the user can act on: the button itself says it, shortened
+   * when a server had more to say.
+   */
+  public static Button reason(
+      String title,
+      ObservableStringValue detail,
+      BiConsumer<String, String> show,
+      String... styleClasses) {
+    Button button = details("", title, detail, show, styleClasses);
+    button.textProperty().bind(detail.map(text -> Formats.preview(text, 40)));
+    button
+        .accessibleTextProperty()
+        .bind(detail.map(text -> title + "：" + Formats.preview(text, 40)));
     return button;
   }
 
@@ -105,18 +159,29 @@ public final class Controls {
   }
 
   /**
-   * A small "i" that explains on hover: the place for what used to be a sentence under a control.
+   * A small "i" that explains on hover or, reached with Tab, on focus: the place for what used to
+   * be a sentence under a control.
    */
   public static Label info(String explanation) {
     Label info = new Label();
     info.setGraphic(Icons.of(Icons.Glyph.INFO, 16));
     info.getStyleClass().add("info");
-    Tooltip tip = new Tooltip(explanation);
-    tip.setWrapText(true);
+    Tooltip tip = tip(explanation);
     tip.setMaxWidth(320);
     tip.setShowDelay(javafx.util.Duration.millis(150));
     info.setTooltip(tip);
     info.setAccessibleText(explanation);
+    info.setFocusTraversable(true);
+    info.focusVisibleProperty()
+        .addListener(
+            (property, before, focused) -> {
+              var below = focused ? info.localToScreen(0, info.getHeight() + 4) : null;
+              if (below == null) {
+                tip.hide();
+              } else {
+                tip.show(info, below.getX(), below.getY());
+              }
+            });
     return info;
   }
 
@@ -126,6 +191,7 @@ public final class Controls {
    */
   public static void activatable(Node node, Runnable action) {
     node.setFocusTraversable(true);
+    node.setAccessibleRole(AccessibleRole.BUTTON);
     node.addEventHandler(
         javafx.scene.input.MouseEvent.MOUSE_CLICKED,
         event -> {

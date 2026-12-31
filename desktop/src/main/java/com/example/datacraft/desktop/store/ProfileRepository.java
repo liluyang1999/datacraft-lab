@@ -92,7 +92,42 @@ public final class ProfileRepository {
         });
   }
 
-  /** The remembered secrets of a profile, opened; none when it does not remember them. */
+  /** Stored secrets that the vault cannot open, e.g. after another Windows account sealed them. */
+  public static final class UnreadableSecrets extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    private final transient Profile.Secrets readable;
+    private final boolean engineToken;
+    private final boolean airflowPassword;
+
+    private UnreadableSecrets(
+        Profile.Secrets readable,
+        SecretVault.VaultException engineToken,
+        SecretVault.VaultException airflowPassword) {
+      super("Stored secrets cannot be opened", engineToken != null ? engineToken : airflowPassword);
+      this.readable = readable;
+      this.engineToken = engineToken != null;
+      this.airflowPassword = airflowPassword != null;
+    }
+
+    /** The secrets that could be opened. */
+    public Profile.Secrets readable() {
+      return readable;
+    }
+
+    public boolean engineToken() {
+      return engineToken;
+    }
+
+    public boolean airflowPassword() {
+      return airflowPassword;
+    }
+  }
+
+  /**
+   * The remembered secrets of a profile, opened; none when it does not remember them. Fails with
+   * {@link UnreadableSecrets} when a stored one cannot be opened.
+   */
   public CompletableFuture<Profile.Secrets> secrets(long profileId) {
     return store.submit(
         connection -> {
@@ -105,7 +140,7 @@ public final class ProfileRepository {
                 return Profile.Secrets.NONE;
               }
               // Opening may call into the OS (DPAPI): on the store's thread as well.
-              return new Profile.Secrets(open(result.getBytes(1)), open(result.getBytes(2)));
+              return open(result.getBytes(1), result.getBytes(2));
             }
           }
         });
@@ -139,6 +174,28 @@ public final class ProfileRepository {
 
   private byte[] seal(Optional<String> secret) {
     return secret.map(value -> vault.seal(value.getBytes(StandardCharsets.UTF_8))).orElse(null);
+  }
+
+  private Profile.Secrets open(byte[] token, byte[] password) {
+    Optional<String> engineToken = Optional.empty();
+    Optional<String> airflowPassword = Optional.empty();
+    SecretVault.VaultException tokenFailure = null;
+    SecretVault.VaultException passwordFailure = null;
+    try {
+      engineToken = open(token);
+    } catch (SecretVault.VaultException failure) {
+      tokenFailure = failure;
+    }
+    try {
+      airflowPassword = open(password);
+    } catch (SecretVault.VaultException failure) {
+      passwordFailure = failure;
+    }
+    Profile.Secrets readable = new Profile.Secrets(engineToken, airflowPassword);
+    if (tokenFailure != null || passwordFailure != null) {
+      throw new UnreadableSecrets(readable, tokenFailure, passwordFailure);
+    }
+    return readable;
   }
 
   private Optional<String> open(byte[] sealed) {

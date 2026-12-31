@@ -56,6 +56,17 @@ public final class Labels {
     };
   }
 
+  /**
+   * Which instance of a task: its map index and, from the second on, its try. Empty for the first
+   * try of a task that is not mapped, which needs no words.
+   */
+  public static String attempt(int mapIndex, int tryNumber) {
+    if (mapIndex < 0 && tryNumber <= 1) {
+      return "";
+    }
+    return (mapIndex < 0 ? "" : "映射 " + mapIndex + " · ") + "第 " + tryNumber + " 次";
+  }
+
   public static String runType(String runType) {
     return switch (runType == null ? "" : runType) {
       case "manual" -> "手动";

@@ -3,11 +3,18 @@ package com.example.datacraft.desktop.ui.shell;
 import com.example.datacraft.desktop.ui.Motion;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Icons;
+import java.util.ArrayList;
+import java.util.List;
 import javafx.animation.Animation;
+import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -27,6 +34,8 @@ public final class Drawer extends StackPane {
   private final Label title = Controls.compactLabel("", "section-title");
   private Runnable onClose = () -> {};
   private Node shownContent;
+  private Node opener;
+  private Node heldFocus;
   private Animation motion;
 
   public Drawer() {
@@ -62,10 +71,110 @@ public final class Drawer extends StackPane {
             event.consume();
           }
         });
+    addEventFilter(KeyEvent.KEY_PRESSED, this::keepFocus);
+    ChangeListener<Node> focus = (property, before, now) -> focusMoved(before);
+    sceneProperty()
+        .addListener(
+            (property, before, now) -> {
+              if (before != null) {
+                before.focusOwnerProperty().removeListener(focus);
+              }
+              if (now != null) {
+                now.focusOwnerProperty().addListener(focus);
+              }
+            });
+  }
+
+  /**
+   * A focused control that is disabled, hidden or removed passes its focus on to any other node of
+   * the window: keep it in the open panel. A click elsewhere moves the focus as usual.
+   */
+  private void focusMoved(Node before) {
+    boolean inside = holdsFocus();
+    boolean lost = before != null && before == heldFocus && !usable(before);
+    heldFocus = inside ? getScene().getFocusOwner() : null;
+    if (lost && !inside && shownContent != null) {
+      Platform.runLater(
+          () -> {
+            if (shownContent != null && !holdsFocus()) {
+              requestFocus();
+            }
+          });
+    }
+  }
+
+  private static boolean usable(Node node) {
+    if (node.getScene() == null || node.isDisabled()) {
+      return false;
+    }
+    for (Node each = node; each != null; each = each.getParent()) {
+      if (!each.isVisible()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Tab goes round inside the open panel, not on to the view that it covers. */
+  private void keepFocus(KeyEvent event) {
+    if (event.getCode() != KeyCode.TAB || event.isControlDown() || event.isAltDown()) {
+      return;
+    }
+    List<Node> stops = new ArrayList<>();
+    collectStops(panel, stops);
+    if (stops.isEmpty()) {
+      return;
+    }
+    Node edge = event.isShiftDown() ? stops.getFirst() : stops.getLast();
+    Node owner = getScene().getFocusOwner();
+    if (owner == edge || (owner == this && event.isShiftDown())) {
+      if (owner instanceof TextArea area && area.isEditable()) {
+        return; // Tab writes there
+      }
+      (event.isShiftDown() ? stops.getLast() : stops.getFirst()).requestFocus();
+      event.consume();
+    }
+  }
+
+  private static void collectStops(Node node, List<Node> stops) {
+    if (!node.isVisible() || node.isDisabled()) {
+      return;
+    }
+    if (node.isFocusTraversable()) {
+      stops.add(node);
+    }
+    if (node instanceof Parent parent) {
+      parent.getChildrenUnmodifiable().forEach(child -> collectStops(child, stops));
+    }
+  }
+
+  private boolean holdsFocus() {
+    Node owner = getScene() == null ? null : getScene().getFocusOwner();
+    for (Node node = owner; node != null; node = node.getParent()) {
+      if (node == this) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Back to where the panel was opened from, unless the user has moved on already. */
+  private void returnFocus() {
+    Node target = opener;
+    opener = null;
+    if (target != null
+        && target.getScene() != null
+        && target.getScene() == getScene()
+        && holdsFocus()) {
+      target.requestFocus();
+    }
   }
 
   /** Opens with this title and content; {@code closed} runs after it closes. */
   public void open(String heading, Node content, Runnable closed) {
+    if (!holdsFocus() && getScene() != null) {
+      opener = getScene().getFocusOwner();
+    }
     stopMotion();
     release();
     title.setText(heading);
@@ -115,6 +224,7 @@ public final class Drawer extends StackPane {
     }
     stopMotion();
     shownContent = null;
+    returnFocus();
     motion =
         Motion.slideOut(
             panel,

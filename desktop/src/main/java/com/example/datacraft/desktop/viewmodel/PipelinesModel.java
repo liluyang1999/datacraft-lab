@@ -8,6 +8,7 @@ import com.example.datacraft.desktop.api.AirflowModels.Task;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
 import com.example.datacraft.desktop.api.ApiException;
 import com.example.datacraft.desktop.app.Preferences;
+import com.example.datacraft.desktop.service.Declined;
 import com.example.datacraft.desktop.service.JobCatalog;
 import com.example.datacraft.desktop.service.PipelineService;
 import com.example.datacraft.desktop.service.Poller;
@@ -71,7 +72,7 @@ public final class PipelinesModel implements Visibility {
   private final JobCatalog catalog;
   private final ObjectMapper json;
   private final Executor ui;
-  private final Poller<List<DagRow>> dagPoller;
+  private final Poller<MonitorPage<DagRow>> dagPoller;
   private final Poller<DagRuns> runPoller;
   private final Poller<RunTasks> taskPoller;
   private boolean visible;
@@ -97,6 +98,7 @@ public final class PipelinesModel implements Visibility {
   private final StringProperty selectedDag = new SimpleStringProperty();
   private final StringProperty selectedRun = new SimpleStringProperty();
   private final StringProperty dagProblem = new SimpleStringProperty("");
+  private final StringProperty dagCoverage = new SimpleStringProperty("");
   private final StringProperty detailProblem = new SimpleStringProperty("");
   private final BooleanProperty loaded = new SimpleBooleanProperty(false);
   private final BooleanProperty runsLoaded = new SimpleBooleanProperty(false);
@@ -170,6 +172,7 @@ public final class PipelinesModel implements Visibility {
                   pausesInFlight = 0;
                   connected.set(connection.isPresent());
                   dagProblem.set("");
+                  dagCoverage.set("");
                   dags.clear();
                   structures.clear();
                   structuresLoading.clear();
@@ -181,9 +184,10 @@ public final class PipelinesModel implements Visibility {
                 }));
   }
 
-  void applyDags(List<DagRow> fresh) {
+  void applyDags(MonitorPage<DagRow> fresh) {
     dagProblem.set("");
-    Lists.reconcile(dags, fresh, DagRow::dagId);
+    dagCoverage.set(Alerts.coverageDetail(fresh));
+    Lists.reconcile(dags, fresh.rows(), DagRow::dagId);
     loaded.set(true);
     if (selectedDag.get() == null && !dags.isEmpty()) {
       selectDag(dags.getFirst().dagId());
@@ -392,7 +396,8 @@ public final class PipelinesModel implements Visibility {
                     dag.tags(),
                     dag.importErrors(),
                     dag.nextRun()),
-                row.runs()));
+                row.runs(),
+                row.runsKnown()));
       }
     }
   }
@@ -421,7 +426,7 @@ public final class PipelinesModel implements Visibility {
   }
 
   private static <T> CompletableFuture<T> disconnected() {
-    return CompletableFuture.failedFuture(new IllegalStateException("连接已断开。"));
+    return CompletableFuture.failedFuture(new Declined("连接已断开。"));
   }
 
   private CompletableFuture<TriggerService.Result> follow(
@@ -699,6 +704,11 @@ public final class PipelinesModel implements Visibility {
 
   public ReadOnlyStringProperty dagProblem() {
     return dagProblem;
+  }
+
+  /** Which part of the visible DAGs the list holds, or empty when it holds all of them. */
+  public ReadOnlyStringProperty dagCoverage() {
+    return dagCoverage;
   }
 
   public ReadOnlyStringProperty detailProblem() {

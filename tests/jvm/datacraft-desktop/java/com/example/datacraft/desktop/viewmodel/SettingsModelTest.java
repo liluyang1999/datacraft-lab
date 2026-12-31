@@ -69,6 +69,25 @@ class SettingsModelTest {
   }
 
   @Test
+  void aListThatCannotBeReadIsReportedAndLeavesTheFormAlone() throws Exception {
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE profiles RENAME TO unavailable_profiles");
+              }
+              return null;
+            })
+        .join();
+    model.load();
+    ui.until("the failure is on the page", () -> !model.formError().get().isEmpty());
+    assertTrue(model.formError().get().startsWith("读取连接"), model.formError().get());
+    assertEquals("A", model.name().get());
+    assertEquals(List.of(a), model.profiles());
+  }
+
+  @Test
   void usingAConnectionUsesWhatTheFormSaysNotWhatWasStored() throws Exception {
     model.engineToken().set(FakeBackends.TOKEN); // the right token, pasted but not saved
     model.activate().join();
@@ -261,6 +280,156 @@ class SettingsModelTest {
     model.newProfile();
     ui.drain();
     assertEquals("", model.formError().get());
+  }
+
+  @Test
+  void savingBeforeTheStoredSecretsArriveKeepsThem() {
+    model.edit(a);
+    assertTrue(model.busy().get(), "the secrets are on their way");
+    assertTrue(model.save().isCompletedExceptionally());
+    awaitStore();
+    ui.drain();
+    assertFalse(model.busy().get());
+    assertEquals("w".repeat(40), model.engineToken().get());
+    assertEquals(
+        Optional.of("w".repeat(40)), context.profiles().secrets(a).join().engineToken(), "kept");
+  }
+
+  @Test
+  void secretsThatCannotBeOpenedAreNotOverwrittenWithEmptyOnes() {
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var statement =
+                  connection.prepareStatement(
+                      "UPDATE profiles SET engine_token = ? WHERE id = ?")) {
+                statement.setBytes(1, new byte[] {1, 2, 3});
+                statement.setLong(2, a.id());
+                statement.executeUpdate();
+              }
+              return null;
+            })
+        .join();
+    model.edit(a);
+    awaitStore();
+    ui.drain();
+    assertEquals("保存的引擎令牌无法解密，请重新输入后保存。", model.formError().get());
+    assertEquals(FakeBackends.PASSWORD, model.airflowPassword().get(), "the other one is intact");
+    assertFalse(model.dirty());
+    assertTrue(model.save().isCompletedExceptionally());
+    assertEquals(SettingsModel.Field.ENGINE_TOKEN, model.invalidField().get());
+    model.engineToken().set(FakeBackends.TOKEN);
+    model.save().join();
+    ui.drain();
+    assertEquals("", model.formError().get());
+    Profile.Secrets kept = context.profiles().secrets(a).join();
+    assertEquals(Optional.of(FakeBackends.TOKEN), kept.engineToken());
+    assertEquals(Optional.of(FakeBackends.PASSWORD), kept.airflowPassword());
+  }
+
+  @Test
+  void twoSecretsThatCannotBeOpenedAreBothAskedFor() {
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var statement =
+                  connection.prepareStatement(
+                      "UPDATE profiles SET engine_token = ?, airflow_password = ? WHERE id = ?")) {
+                statement.setBytes(1, new byte[] {1, 2, 3});
+                statement.setBytes(2, new byte[] {4, 5, 6});
+                statement.setLong(3, a.id());
+                statement.executeUpdate();
+              }
+              return null;
+            })
+        .join();
+    model.edit(a);
+    awaitStore();
+    ui.drain();
+    model.engineToken().set(FakeBackends.TOKEN);
+    assertTrue(model.save().isCompletedExceptionally(), "the password is still missing");
+    assertEquals(SettingsModel.Field.AIRFLOW_PASSWORD, model.invalidField().get());
+    model.airflowPassword().set(FakeBackends.PASSWORD);
+    model.save().join();
+    assertEquals(
+        Optional.of(FakeBackends.PASSWORD), context.profiles().secrets(a).join().airflowPassword());
+  }
+
+  @Test
+  void anAddressWithTheRightSchemeIsNotToldToAddIt() {
+    for (String address :
+        List.of("http://my_host:8088", "http://127.0.0.1:8088/?debug=1", "http://my host:8088")) {
+      model.engineUrl().set(address);
+      assertTrue(model.save().isCompletedExceptionally(), address);
+      assertEquals(SettingsModel.Field.ENGINE_URL, model.invalidField().get());
+      assertFalse(model.formError().get().contains("开头"), model.formError().get());
+    }
+  }
+
+  @Test
+  void eachInvalidFieldIsNamedAndItsValueStaysOutOfTheMessage() {
+    record Wrong(StringProperty property, String value, SettingsModel.Field field) {}
+    for (Wrong wrong :
+        List.of(
+            new Wrong(model.name(), "  ", SettingsModel.Field.NAME),
+            new Wrong(model.engineUrl(), "127.0.0.1:8088", SettingsModel.Field.ENGINE_URL),
+            new Wrong(
+                model.engineUrl(), "http://me:geheim@host:8088", SettingsModel.Field.ENGINE_URL),
+            new Wrong(model.engineToken(), "geheim令牌", SettingsModel.Field.ENGINE_TOKEN),
+            new Wrong(
+                model.airflowUrl(), "https://me:geheim@host", SettingsModel.Field.AIRFLOW_URL))) {
+      String before = wrong.property().get();
+      wrong.property().set(wrong.value());
+      assertTrue(model.save().isCompletedExceptionally(), wrong.field().name());
+      assertEquals(wrong.field(), model.invalidField().get());
+      assertFalse(model.formError().get().isBlank());
+      assertFalse(model.formError().get().contains("geheim"), model.formError().get());
+      wrong.property().set(before);
+    }
+    model.save().join();
+    ui.drain();
+    assertNull(model.invalidField().get());
+  }
+
+  @Test
+  void aNameAlreadyTakenIsRefusedBeforeTheStoreIsAsked() {
+    model.newProfile();
+    model.name().set(" A ");
+    assertTrue(model.save().isCompletedExceptionally());
+    assertEquals("已有同名连接，请换一个名称。", model.formError().get());
+  }
+
+  @Test
+  void onlyWhatTheUserChangedCountsAsUnsaved() {
+    assertFalse(model.dirty(), "opening a connection and its secrets is no change");
+    model.airflowUser().set("operator");
+    assertTrue(model.dirty());
+    model.save().join();
+    ui.drain();
+    assertFalse(model.dirty());
+    model.newProfile();
+    assertFalse(model.dirty(), "the defaults of a new connection are no change");
+    model.engineToken().set("x");
+    assertTrue(model.dirty());
+  }
+
+  @Test
+  void aStorageFailureIsExplainedWithoutItsStatement() {
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE profiles RENAME TO unavailable_profiles");
+              }
+              return null;
+            })
+        .join();
+    model.save().handle((saved, failure) -> null).join();
+    ui.drain();
+    assertEquals("保存连接操作失败，详情见日志。", model.formError().get());
   }
 
   @Test

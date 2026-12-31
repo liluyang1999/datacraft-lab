@@ -12,9 +12,9 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Control;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -89,6 +89,7 @@ public final class ParamEditor extends VBox {
     if (!spec.hint().isEmpty()) {
       // What the key means is one hover away, not a sentence on the form.
       Label info = Controls.info(tooltip(spec));
+      info.setFocusTraversable(false); // the field itself carries the text, one Tab per row
       HBox.setMargin(info, new javafx.geometry.Insets(0, 0, 0, 4));
       box.getChildren().add(info);
     }
@@ -120,7 +121,7 @@ public final class ParamEditor extends VBox {
                       ? "默认 " + Formats.parameterDefault(spec.key(), spec.defaultValue())
                       : spec.required() ? "必填" : "可不填");
               if (!spec.hint().isEmpty()) {
-                value.setTooltip(new Tooltip(tooltip(spec)));
+                explain(value, spec);
               }
             },
             () -> value.setPromptText("值"));
@@ -155,9 +156,14 @@ public final class ParamEditor extends VBox {
     choice.valueProperty().bindBidirectional(row.value());
     choice.setMaxWidth(Double.MAX_VALUE);
     if (!spec.hint().isEmpty()) {
-      choice.setTooltip(new Tooltip(tooltip(spec)));
+      explain(choice, spec);
     }
     return choice;
+  }
+
+  private static void explain(Control field, JobCatalog.Param spec) {
+    field.setTooltip(Controls.tip(tooltip(spec)));
+    field.setAccessibleHelp(tooltip(spec));
   }
 
   private static String tooltip(JobCatalog.Param spec) {

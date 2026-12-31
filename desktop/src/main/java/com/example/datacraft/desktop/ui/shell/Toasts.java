@@ -5,11 +5,13 @@ import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.util.Formats;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.BiConsumer;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -82,8 +84,9 @@ public final class Toasts extends VBox {
     toast.setAccessibleText(preview);
     Button close = Controls.iconButton(Icons.close(), "关闭通知", () -> dismiss(toast));
     toast.getChildren().add(close);
-    while (getChildren().size() >= MAX) {
-      getChildren().removeFirst();
+    toast.setUserData(sticky);
+    while (getChildren().size() >= MAX && makeRoom(sticky)) {
+      // one fewer
     }
     getChildren().add(toast);
     Motion.rise(toast);
@@ -103,6 +106,21 @@ public final class Toasts extends VBox {
               });
       life.play();
     }
+  }
+
+  /**
+   * Removes the oldest toast that would go by itself, or when all are failures the oldest of those,
+   * but only for another failure: a passing message then takes one place more for its short life.
+   */
+  private boolean makeRoom(boolean forFailure) {
+    Optional<Node> passing =
+        getChildren().stream()
+            .filter(toast -> Boolean.FALSE.equals(toast.getUserData()))
+            .findFirst();
+    if (passing.isEmpty() && !forFailure) {
+      return false;
+    }
+    return getChildren().remove(passing.orElseGet(getChildren()::getFirst));
   }
 
   private void dismiss(HBox toast) {

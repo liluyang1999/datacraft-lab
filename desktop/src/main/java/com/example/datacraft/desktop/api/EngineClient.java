@@ -35,10 +35,6 @@ public final class EngineClient {
     this.token = token.filter(value -> !value.isBlank()).map(String::strip);
   }
 
-  public URI base() {
-    return base;
-  }
-
   public CompletableFuture<Health> health() {
     HttpRequest request =
         transport.request(base, "/health", HttpTransport.READ_TIMEOUT).GET().build();
@@ -62,10 +58,7 @@ public final class EngineClient {
    * token). An engine that predates this route answers 404 ({@link ApiError#NOT_FOUND}).
    */
   public CompletableFuture<Status> status() {
-    HttpRequest request =
-        authorized(transport.request(base, "/status", HttpTransport.READ_TIMEOUT)).GET().build();
-    return transport
-        .send(request)
+    return authorized(transport.request(base, "/status", HttpTransport.READ_TIMEOUT).GET())
         .thenApply(
             response -> {
               if (response.status() != 200) {
@@ -74,18 +67,15 @@ public final class EngineClient {
               JsonNode body = transport.parse(response);
               JsonNode runs = body.path("runs");
               if (!body.path("activeRuns").isArray()) {
-                throw new ApiException(ApiError.PROTOCOL, 200, "missing activeRuns array");
+                throw new ApiException(ApiError.PROTOCOL, 200, "缺少 activeRuns 列表");
               }
               int limit = count(body, "maxConcurrentRuns");
               if (limit == 0) {
-                throw new ApiException(ApiError.PROTOCOL, 200, "invalid maxConcurrentRuns");
+                throw new ApiException(ApiError.PROTOCOL, 200, "maxConcurrentRuns 无效");
               }
               Instant started =
                   AirflowClient.instant(body, "startedAt")
-                      .orElseThrow(
-                          () ->
-                              new ApiException(
-                                  ApiError.PROTOCOL, 200, "the status has no \"startedAt\""));
+                      .orElseThrow(() -> new ApiException(ApiError.PROTOCOL, 200, "缺少 startedAt"));
               List<ActiveRun> active = new ArrayList<>();
               for (JsonNode run : body.path("activeRuns")) {
                 String job = run.path("job").asText("");
@@ -104,7 +94,7 @@ public final class EngineClient {
                   || active.size() > limit
                   || succeeded > total
                   || total - succeeded - active.size() != failed) {
-                throw new ApiException(ApiError.PROTOCOL, 200, "inconsistent engine run counts");
+                throw new ApiException(ApiError.PROTOCOL, 200, "运行计数前后不一致");
               }
               return new Status(
                   body.path("version").asText(""),
@@ -123,7 +113,7 @@ public final class EngineClient {
   private static long counter(JsonNode body, String key) {
     JsonNode value = body.path(key);
     if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0) {
-      throw new ApiException(ApiError.PROTOCOL, 200, "missing or invalid status field " + key);
+      throw new ApiException(ApiError.PROTOCOL, 200, "缺少或无效的 " + key);
     }
     return value.longValue();
   }
@@ -131,16 +121,13 @@ public final class EngineClient {
   private static int count(JsonNode body, String key) {
     long value = counter(body, key);
     if (value > Integer.MAX_VALUE) {
-      throw new ApiException(ApiError.PROTOCOL, 200, "status field out of range " + key);
+      throw new ApiException(ApiError.PROTOCOL, 200, key + " 超出范围");
     }
     return (int) value;
   }
 
   public CompletableFuture<List<JobInfo>> jobs() {
-    HttpRequest request =
-        authorized(transport.request(base, "/jobs", HttpTransport.READ_TIMEOUT)).GET().build();
-    return transport
-        .send(request)
+    return authorized(transport.request(base, "/jobs", HttpTransport.READ_TIMEOUT).GET())
         .thenApply(
             response -> {
               if (response.status() != 200) {
@@ -148,8 +135,7 @@ public final class EngineClient {
               }
               JsonNode jobs = transport.parse(response).path("jobs");
               if (!jobs.isArray()) {
-                throw new ApiException(
-                    ApiError.PROTOCOL, 200, "the job list has no \"jobs\" array");
+                throw new ApiException(ApiError.PROTOCOL, 200, "缺少 jobs 列表");
               }
               List<JobInfo> list = new ArrayList<>();
               for (JsonNode job : jobs) {
@@ -172,11 +158,9 @@ public final class EngineClient {
     if (!params.isEmpty()) {
       path += "?" + HttpTransport.query(params);
     }
-    HttpRequest request =
-        authorized(transport.request(base, path, timeout))
-            .POST(HttpRequest.BodyPublishers.noBody())
-            .build();
-    CompletableFuture<HttpTransport.Response> exchange = transport.send(request);
+    CompletableFuture<HttpTransport.Response> exchange =
+        authorized(
+            transport.request(base, path, timeout).POST(HttpRequest.BodyPublishers.noBody()));
     return HttpTransport.linked(
         exchange,
         exchange.thenApply(
@@ -191,9 +175,16 @@ public final class EngineClient {
             }));
   }
 
-  private HttpRequest.Builder authorized(HttpRequest.Builder builder) {
-    token.ifPresent(value -> builder.header("Authorization", "Bearer " + value));
-    return builder;
+  /** Sends the request with the token; a token no header can carry fails without repeating it. */
+  private CompletableFuture<HttpTransport.Response> authorized(HttpRequest.Builder builder) {
+    if (token.isPresent()) {
+      if (!HttpTransport.headerSafe(token.get())) {
+        return CompletableFuture.failedFuture(
+            new ApiException(ApiError.UNAUTHORIZED, 0, "令牌含有无法发送的字符"));
+      }
+      builder.header("Authorization", "Bearer " + token.get());
+    }
+    return transport.send(builder.build());
   }
 
   private static JobResult result(JsonNode body) {
@@ -221,9 +212,9 @@ public final class EngineClient {
           case 401 -> ApiError.UNAUTHORIZED;
           case 403 -> ApiError.FORBIDDEN;
           case 404 -> ApiError.NOT_FOUND;
-          case 503 -> ApiError.BUSY;
-          case 400, 405 -> ApiError.REJECTED;
-          default -> response.status() >= 500 ? ApiError.SERVER : ApiError.PROTOCOL;
+          case 400, 405, 413 -> ApiError.REJECTED;
+          case 503 -> "busy".equals(code) ? ApiError.BUSY : ApiError.INTERRUPTED;
+          default -> HttpTransport.unexpected(response.status());
         };
     return new ApiException(error, response.status(), code);
   }

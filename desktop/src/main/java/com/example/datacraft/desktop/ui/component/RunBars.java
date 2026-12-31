@@ -40,7 +40,7 @@ public final class RunBars extends Region {
   private final List<Rectangle> bars = new ArrayList<>();
   private final Timeline[] growing;
   private final List<Segment> shown = new ArrayList<>();
-  private final Tooltip tooltip = new Tooltip();
+  private final Tooltip tooltip = Controls.tip("");
   private Consumer<Segment> onPick;
   private String selectedKey;
 

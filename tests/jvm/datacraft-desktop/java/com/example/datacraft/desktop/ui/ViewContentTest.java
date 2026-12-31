@@ -14,6 +14,7 @@ import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
 import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
+import com.example.datacraft.desktop.ui.shell.Toasts;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import com.example.datacraft.desktop.ui.view.ActivityView;
 import com.example.datacraft.desktop.ui.view.JobsView;
@@ -162,7 +163,8 @@ class ViewContentTest {
     Parent root =
         onFx(
             () -> {
-              ActivityView view = new ActivityView(model, context.clock(), dialogs);
+              ActivityView view =
+                  new ActivityView(model, context.clock(), dialogs, new Toasts(dialogs::details));
               Parent page = layout((Parent) view.node());
               model.shown();
               return page;
@@ -199,6 +201,108 @@ class ViewContentTest {
           assertTrue(complete.contains("作业失败"));
           assertTrue(complete.endsWith(detail), "the detail reader retains every line");
         });
+  }
+
+  @Test
+  void anEmptyActivityListSaysWhyAndOffersNothingToClear() {
+    ActivityModel model = onFx(() -> new ActivityModel(context.activity(), Fx.UI));
+    Parent root =
+        onFx(
+            () ->
+                layout(
+                    (Parent)
+                        new ActivityView(
+                                model, context.clock(), dialogs, new Toasts(dialogs::details))
+                            .node()));
+    onFx(
+        () -> {
+          Button clear =
+              FxTesting.find(root, Button.class).stream()
+                  .filter(button -> "清除".equals(button.getText()))
+                  .findFirst()
+                  .orElseThrow();
+          assertTrue(clear.isDisabled(), "there is nothing to clear yet");
+          assertTrue(FxTesting.shows(root, "还没有活动"));
+        });
+    context.activity().record(Level.INFO, Source.APP, "已保存连接 A");
+    onFx(model::shown);
+    FxTesting.waitUntil("the entry is read", () -> !model.entries().isEmpty());
+    onFx(
+        () -> {
+          assertTrue(
+              FxTesting.find(root, Button.class).stream()
+                  .filter(button -> "清除".equals(button.getText()))
+                  .noneMatch(Button::isDisabled));
+          // The connection monitor writes entries of its own; keep only those of the app.
+          model.entries().removeIf(entry -> entry.source() != Source.APP);
+          model.filter().set(Source.ENGINE);
+          assertTrue(model.visibleEntries().isEmpty());
+          assertTrue(
+              FxTesting.find(root, Label.class).stream()
+                  .anyMatch(label -> "没有这一来源的活动".equals(label.getText())),
+              "a filter that hides everything is not an empty record");
+        });
+  }
+
+  @Test
+  void aRecentRunOpensItsPipelineOrJobWithTheKeyboard() {
+    List<String> opened = new java.util.ArrayList<>();
+    onFx(
+        () -> {
+          OverviewModel model =
+              new OverviewModel(
+                  context.pipelines(),
+                  context.jobs(),
+                  context.session(),
+                  context.preferences(),
+                  context.ticker(),
+                  context.clock(),
+                  Fx.UI);
+          OverviewView view =
+              new OverviewView(
+                  model,
+                  new StatusModel(context.monitor(), Fx.UI),
+                  context.clock(),
+                  dag -> opened.add("dag " + dag),
+                  ignored -> {},
+                  job -> opened.add("job " + job),
+                  () -> {},
+                  dialogs);
+          Parent root = layout((Parent) view.node());
+          model.recent().setAll(recent("p", true), recent("j", false));
+          root.applyCss();
+          List<javafx.scene.layout.HBox> rows =
+              FxTesting.find(root, javafx.scene.layout.HBox.class).stream()
+                  .filter(row -> row.getStyleClass().contains("recent-row"))
+                  .toList();
+          assertEquals(2, rows.size());
+          for (var row : rows) {
+            assertTrue(row.isFocusTraversable());
+            row.fireEvent(
+                new javafx.scene.input.KeyEvent(
+                    javafx.scene.input.KeyEvent.KEY_PRESSED,
+                    "",
+                    "",
+                    javafx.scene.input.KeyCode.ENTER,
+                    false,
+                    false,
+                    false,
+                    false));
+          }
+        });
+    assertEquals(java.util.Set.of("dag p", "job j"), java.util.Set.copyOf(opened));
+  }
+
+  private OverviewModel.RecentItem recent(String name, boolean pipeline) {
+    return new OverviewModel.RecentItem(
+        name,
+        name,
+        pipeline,
+        RunTone.SUCCESS,
+        "成功",
+        Optional.of(context.clock().instant()),
+        Optional.empty(),
+        Optional.of(Duration.ofSeconds(1)));
   }
 
   @Test

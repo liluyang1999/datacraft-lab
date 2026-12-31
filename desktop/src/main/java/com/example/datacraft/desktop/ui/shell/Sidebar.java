@@ -1,14 +1,19 @@
 package com.example.datacraft.desktop.ui.shell;
 
 import com.example.datacraft.desktop.app.BuildInfo;
+import com.example.datacraft.desktop.service.Messages;
 import com.example.datacraft.desktop.service.ProfileService;
 import com.example.datacraft.desktop.service.Session;
 import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.shell.Navigator.Destination;
+import com.example.datacraft.desktop.util.Formats;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import javafx.geometry.Insets;
@@ -34,9 +39,6 @@ public final class Sidebar extends VBox {
   static final double WIDTH = 208;
   static final double COLLAPSED = 64;
 
-  private static final javafx.css.PseudoClass ALERTED =
-      javafx.css.PseudoClass.getPseudoClass("alerted");
-
   private final Map<Destination, ToggleButton> items = new EnumMap<>(Destination.class);
   private final Map<Destination, Label> badges = new EnumMap<>(Destination.class);
   private final ToggleGroup group = new ToggleGroup();
@@ -44,6 +46,7 @@ public final class Sidebar extends VBox {
   private final Label latin = Controls.label("v" + BuildInfo.version(), "wordmark-latin");
   private final VBox wordmarkText = new VBox(name, latin);
   private final MenuButton profile = new MenuButton("未连接");
+  private long activeProfile = Profile.NEW;
   private boolean collapsed;
 
   public Sidebar(
@@ -74,13 +77,21 @@ public final class Sidebar extends VBox {
     profile.setMaxWidth(Double.MAX_VALUE);
     profile.setTooltip(new Tooltip("切换连接"));
     VBox.setMargin(profile, new Insets(8, 16, 0, 16));
-    profile.setOnShowing(event -> fillProfiles(profiles, ui, navigate, failure));
+    // A menu without items does not open, so it always holds the way to the settings; the
+    // connections are read ahead and again whenever it opens.
+    fillProfiles(List.of(), profiles, ui, navigate, failure);
+    Runnable reload = () -> loadProfiles(profiles, ui, navigate, failure);
+    profile.setOnShowing(event -> reload.run());
     getChildren().add(profile);
-    session.current().ifPresent(connection -> profile.setText(connection.profile().name()));
+    connected(session.current());
     session.subscribe(
         connection ->
             ui.execute(
-                () -> profile.setText(connection.map(c -> c.profile().name()).orElse("未连接"))));
+                () -> {
+                  connected(connection);
+                  reload.run();
+                }));
+    reload.run();
 
     group
         .selectedToggleProperty()
@@ -123,44 +134,60 @@ public final class Sidebar extends VBox {
     };
   }
 
-  private void fillProfiles(
+  private void connected(Optional<Session.Connection> connection) {
+    profile.setText(connection.map(c -> c.profile().name()).orElse("未连接"));
+    activeProfile = connection.map(c -> c.profile().id()).orElse(Profile.NEW);
+  }
+
+  private void loadProfiles(
       ProfileService profiles,
       Executor ui,
       Consumer<Destination> navigate,
       Consumer<String> failure) {
     profiles
         .list()
-        .thenAccept(
-            list ->
+        .whenComplete(
+            (list, problem) ->
                 ui.execute(
                     () -> {
-                      profile.getItems().clear();
-                      for (Profile each : list) {
-                        MenuItem choose = new MenuItem(each.name());
-                        choose.setOnAction(
-                            event ->
-                                profiles
-                                    .activate(each)
-                                    .exceptionally(
-                                        problem -> {
-                                          ui.execute(
-                                              () ->
-                                                  failure.accept(
-                                                      "无法切换到 "
-                                                          + each.name()
-                                                          + "："
-                                                          + problem.getMessage()));
-                                          return null;
-                                        }));
-                        profile.getItems().add(choose);
+                      if (problem == null) {
+                        fillProfiles(list, profiles, ui, navigate, failure);
+                      } else {
+                        failure.accept(Messages.of("读取连接", problem));
                       }
-                      if (!list.isEmpty()) {
-                        profile.getItems().add(new SeparatorMenuItem());
-                      }
-                      MenuItem manage = new MenuItem("管理连接");
-                      manage.setOnAction(event -> navigate.accept(Destination.SETTINGS));
-                      profile.getItems().add(manage);
                     }));
+  }
+
+  private void fillProfiles(
+      List<Profile> list,
+      ProfileService profiles,
+      Executor ui,
+      Consumer<Destination> navigate,
+      Consumer<String> failure) {
+    List<MenuItem> items = new ArrayList<>();
+    for (Profile each : list) {
+      MenuItem choose = new MenuItem(Formats.preview(each.name(), 32));
+      if (each.id() == activeProfile) {
+        choose.setGraphic(Icons.of(Icons.Glyph.CHECK, 16));
+      }
+      choose.setOnAction(
+          event ->
+              profiles
+                  .activate(each)
+                  .exceptionally(
+                      problem -> {
+                        ui.execute(() -> failure.accept(Messages.of("切换连接", problem)));
+                        return null;
+                      }));
+      items.add(choose);
+    }
+    if (!list.isEmpty()) {
+      items.add(new SeparatorMenuItem());
+    }
+    MenuItem manage = new MenuItem("管理连接");
+    manage.setOnAction(event -> navigate.accept(Destination.SETTINGS));
+    items.add(manage);
+    profile.getItems().setAll(items);
   }
 
   /**
@@ -177,7 +204,6 @@ public final class Sidebar extends VBox {
           pill.setText(value > 99 ? "99+" : Integer.toString(value));
           pill.setVisible(value > 0);
           item.setAccessibleText(destination.title() + (value > 0 ? "，" + value + " 项需要关注" : ""));
-          item.pseudoClassStateChanged(ALERTED, value > 0);
         };
     count.addListener((property, before, now) -> show.run());
     badges.put(destination, pill);

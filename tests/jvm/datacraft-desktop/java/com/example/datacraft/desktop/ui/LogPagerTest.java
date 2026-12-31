@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.ui.component.LogPager;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import javafx.collections.FXCollections;
@@ -84,6 +85,32 @@ class LogPagerTest {
           source.clear();
           assertEquals(201, pager.lineCount());
           assertEquals(content(200, 201), pager.lines().getItems());
+        });
+  }
+
+  @Test
+  void aSinglePageShowsNoPagingAndTheWholeLogCanBeCopied() {
+    onFx(
+        () -> {
+          var source = FXCollections.observableArrayList(content(0, 3));
+          List<String> copied = new ArrayList<>();
+          try (LogPager pager = new LogPager(source, copied::add)) {
+            for (String step : List.of("首页", "上一页", "下一页", "末页")) {
+              assertFalse(button(pager, step).isVisible(), step);
+              assertFalse(button(pager, step).isManaged(), step);
+            }
+            source.addAll(content(3, 150));
+            assertTrue(button(pager, "首页").isVisible());
+            Button copy =
+                find(pager, Button.class).stream()
+                    .filter(button -> "复制已读日志".equals(button.getAccessibleText()))
+                    .findFirst()
+                    .orElseThrow();
+            copy.fire();
+            assertEquals(List.of(String.join("\n", content(0, 150))), copied);
+            source.clear();
+            assertTrue(copy.isDisabled());
+          }
         });
   }
 

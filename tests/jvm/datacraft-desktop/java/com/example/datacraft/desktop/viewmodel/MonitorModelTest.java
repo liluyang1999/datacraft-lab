@@ -269,7 +269,7 @@ class MonitorModelTest {
     assertEquals(0, model.alertCount().get());
     assertEquals("1.4.2", model.engineVersion().get());
     ui.until("Airflow's version arrived", () -> !model.airflowVersion().get().isEmpty());
-    assertEquals("3.3.2", model.airflowVersion().get());
+    assertEquals("3.4.1", model.airflowVersion().get());
   }
 
   @Test

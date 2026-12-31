@@ -167,4 +167,19 @@ class PollerTest {
     queue.removeFirst().run();
     assertEquals(List.of("current"), results);
   }
+
+  @Test
+  void aRefreshByTheUserForgetsTheBackoff() {
+    Poller<String> poller = poller();
+    poller.start();
+    ticker.advance(Duration.ZERO);
+    requests.getFirst().completeExceptionally(new IllegalStateException("down"));
+    ticker.advance(INTERVAL);
+    requests.get(1).completeExceptionally(new IllegalStateException("down"));
+    assertEquals(List.of(Duration.ofSeconds(10)), ticker.pending());
+    poller.refresh();
+    ticker.advance(Duration.ZERO);
+    requests.get(2).completeExceptionally(new IllegalStateException("down"));
+    assertEquals(List.of(INTERVAL), ticker.pending());
+  }
 }

@@ -299,7 +299,7 @@ button.quiet-button.danger:hover { background: var(--dc-failed-wash); }
 .row {
     display: flex; gap: 12px; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px;
 }
-.row.clickable:hover { background: var(--dc-surface-hover); cursor: pointer; }
+.row.clickable:hover, .recent.clickable:hover { background: var(--dc-surface-hover); cursor: pointer; }
 .row .grow { flex: 1; min-width: 0; }
 .pool-name { width: 160px; }
 .pool-meter { flex: 1; }

@@ -17,11 +17,14 @@ import com.example.datacraft.desktop.util.Formats;
 import com.example.datacraft.desktop.viewmodel.Labels;
 import com.example.datacraft.desktop.viewmodel.SettingsModel;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.ToLongFunction;
+import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContentDisplay;
@@ -124,20 +127,36 @@ public final class SettingsView implements View {
         .addListener(
             (property, before, profile) -> {
               if (profile != null && !profile.equals(model.editing().get())) {
-                model.edit(profile);
+                // Later: a dialog must not open in the middle of a selection change.
+                Platform.runLater(
+                    () -> {
+                      if (profile.equals(model.editing().get())
+                          || !profile.equals(list.getSelectionModel().getSelectedItem())) {
+                        return;
+                      }
+                      if (leavesDraft(dialogs)) {
+                        model.edit(profile);
+                      } else {
+                        showEdited(list);
+                      }
+                    });
               }
             });
+    model.editing().addListener((property, before, profile) -> showEdited(list));
+    // A reloaded list drops the selection, although the same profile is still in the form.
     model
-        .editing()
+        .profiles()
         .addListener(
-            (property, before, profile) -> {
-              if (profile == null) {
-                list.getSelectionModel().clearSelection();
-              } else if (!profile.equals(list.getSelectionModel().getSelectedItem())) {
-                list.getSelectionModel().select(profile);
+            (ListChangeListener<Profile>) change -> Platform.runLater(() -> showEdited(list)));
+    Button add =
+        Controls.button(
+            "添加连接",
+            () -> {
+              if (leavesDraft(dialogs)) {
+                model.newProfile();
               }
-            });
-    Button add = Controls.button("添加连接", model::newProfile, "quiet");
+            },
+            "quiet");
     add.setGraphic(Icons.plus());
     VBox left = new VBox(8, list, add);
 
@@ -178,8 +197,23 @@ public final class SettingsView implements View {
     form.addRow(line++, Controls.labelFor("口令", password, "field-label"), password);
     form.add(rememberRow, 1, line++);
 
-    Button error =
-        Controls.details("设置未完成", "连接设置", model.formError(), dialogs::details, "notice", "failed");
+    Button error = Controls.reason("连接设置", model.formError(), dialogs::details, "notice", "failed");
+    Map<SettingsModel.Field, TextField> checked =
+        Map.of(
+            SettingsModel.Field.NAME, name,
+            SettingsModel.Field.ENGINE_URL, engineUrl,
+            SettingsModel.Field.ENGINE_TOKEN, token,
+            SettingsModel.Field.AIRFLOW_URL, airflowUrl,
+            SettingsModel.Field.AIRFLOW_PASSWORD, password);
+    model
+        .invalidField()
+        .addListener(
+            (property, before, field) -> {
+              checked.forEach((key, input) -> Controls.styled(input, "invalid", key == field));
+              if (field != null) {
+                checked.get(field).requestFocus();
+              }
+            });
 
     Button save =
         Controls.button(
@@ -188,11 +222,10 @@ public final class SettingsView implements View {
                 model
                     .save()
                     .thenAccept(
-                        saved ->
-                            javafx.application.Platform.runLater(
-                                () -> toasts.success("已保存连接 " + saved.name()))),
+                        saved -> Platform.runLater(() -> toasts.success("已保存连接 " + saved.name()))),
             "primary");
     Button test = Controls.button("测试连接", model::test, "");
+    test.textProperty().bind(Bindings.when(model.testing()).then("正在测试").otherwise("测试连接"));
     test.setGraphic(Icons.of(Glyph.LINK, 16));
     Button connect =
         Controls.button(
@@ -201,19 +234,18 @@ public final class SettingsView implements View {
                 model
                     .activate()
                     .thenRun(
-                        () ->
-                            javafx.application.Platform.runLater(
-                                () -> toasts.info("已切换到 " + model.name().get()))),
+                        () -> Platform.runLater(() -> toasts.info("已切换到 " + model.name().get()))),
             "");
     connect
         .disableProperty()
         .bind(
             Bindings.createBooleanBinding(
-                () ->
-                    model.editing().get() != null
-                        && model.editing().get().id() == model.activeId().get(),
-                model.editing(),
-                model.activeId()));
+                    () ->
+                        model.editing().get() != null
+                            && model.editing().get().id() == model.activeId().get(),
+                    model.editing(),
+                    model.activeId())
+                .or(model.busy()));
     Button delete =
         Controls.button(
             "删除",
@@ -226,7 +258,7 @@ public final class SettingsView implements View {
               }
             },
             "danger");
-    delete.disableProperty().bind(model.editing().isNull());
+    delete.disableProperty().bind(model.editing().isNull().or(model.busy()));
     save.disableProperty().bind(model.busy());
     test.disableProperty().bind(model.busy());
     HBox buttons = Controls.row(12, save, test, connect, Controls.grow(), delete);
@@ -240,6 +272,22 @@ public final class SettingsView implements View {
     HBox.setHgrow(right, Priority.ALWAYS);
     HBox body = new HBox(32, left, right);
     return new VBox(16, OverviewView.heading(Glyph.LINK, "连接"), body);
+  }
+
+  /** Whether the form may be filled with something else: nothing unsaved, or the user agrees. */
+  private boolean leavesDraft(Dialogs dialogs) {
+    return !model.dirty()
+        || dialogs.confirmWithCancelDefault("放弃修改", "当前连接有未保存的修改，切换后会丢失。", "放弃修改");
+  }
+
+  /** The list marks the profile in the form, and nothing while a new one is typed in. */
+  private void showEdited(ListView<Profile> list) {
+    Profile edited = model.editing().get();
+    if (edited == null) {
+      list.getSelectionModel().clearSelection();
+    } else if (!edited.equals(list.getSelectionModel().getSelectedItem())) {
+      list.getSelectionModel().select(edited);
+    }
   }
 
   private static void showTest(HBox box, TestResult result, Dialogs dialogs) {
@@ -373,7 +421,7 @@ public final class SettingsView implements View {
     String path = model.dataLocation().toString();
     TextField location = new TextField();
     location.setAccessibleText(path);
-    location.setTooltip(new javafx.scene.control.Tooltip(path));
+    location.setTooltip(Controls.tip(path));
     var name = model.dataLocation().getFileName();
     String folder = Formats.identifierPreview(name == null ? path : name.toString());
     location.setText(folder);
@@ -410,7 +458,7 @@ public final class SettingsView implements View {
                     .clearCache()
                     .whenComplete(
                         (ignored, failure) ->
-                            javafx.application.Platform.runLater(
+                            Platform.runLater(
                                 () -> {
                                   if (failure == null) {
                                     toasts.success("已清除缓存");

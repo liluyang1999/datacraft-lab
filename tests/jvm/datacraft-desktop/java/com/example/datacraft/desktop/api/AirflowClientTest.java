@@ -10,13 +10,21 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -61,13 +69,118 @@ class AirflowClientTest {
     var dags = client.dags().join();
     client.dags().join();
     assertEquals(1, logins.get(), "the token is reused");
-    assertEquals("datacraft_spark_etl", dags.getFirst().dagId());
-    assertTrue(dags.getFirst().paused());
-    assertEquals(List.of("spark"), dags.getFirst().tags());
+    assertTrue(dags.complete());
+    assertEquals("datacraft_spark_etl", dags.rows().getFirst().dagId());
+    assertTrue(dags.rows().getFirst().paused());
+    assertEquals(List.of("spark"), dags.rows().getFirst().tags());
     var login = server.requests().getFirst();
     assertEquals("{\"username\":\"admin\",\"password\":\"pw\"}", login.body());
     assertTrue(server.requests().get(1).header("Authorization").startsWith("Bearer "));
     assertEquals("limit=100&order_by=dag_id&exclude_stale=true", server.requests().get(1).query());
+  }
+
+  @Test
+  void aDagListThatWasCutShortSaysHowManyThereAre() {
+    issuesTokens(Duration.ofHours(1));
+    server.on("GET /api/v2/dags", 200, "{\"total_entries\":140,\"dags\":[{\"dag_id\":\"a\"}]}");
+    var dags = client(Clock.fixed(NOW, ZoneOffset.UTC)).dags().join();
+    assertFalse(dags.complete());
+    assertEquals(140, dags.totalEntries().orElseThrow());
+  }
+
+  @Test
+  void requestsThatNeedASignInAtTheSameTimeShareOne() {
+    CountDownLatch held = new CountDownLatch(1);
+    server.on(
+        "POST /auth/token",
+        request -> {
+          logins.incrementAndGet();
+          await(held);
+          return StubServer.Answer.json(
+              201, "{\"access_token\":\"" + jwt(1, NOW.plus(Duration.ofHours(1))) + "\"}");
+        });
+    server.on("GET /api/v2/version", 200, "{\"version\":\"3.4.1\"}");
+    AirflowClient client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    var abandoned = client.version();
+    var others = Stream.generate(client::version).limit(8).toList();
+    abandoned.cancel(true);
+    held.countDown();
+    others.forEach(version -> assertEquals("3.4.1", version.join()));
+    assertEquals(1, logins.get(), "giving up one request does not end the sign-in of the others");
+  }
+
+  @Test
+  void aTokenRefusedForSeveralRequestsIsRenewedOnce() {
+    issuesTokens(Duration.ofHours(1));
+    CyclicBarrier both = new CyclicBarrier(2);
+    server.on(
+        "GET /api/v2/version",
+        request -> {
+          if (request.header("Authorization").contains(jwt(2, NOW.plus(Duration.ofHours(1))))) {
+            return StubServer.Answer.json(200, "{\"version\":\"3.4.1\"}");
+          }
+          await(both); // both requests carry the first token before either is refused
+          return StubServer.Answer.json(401, "{\"detail\":\"Invalid JWT token\"}");
+        });
+    AirflowClient client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    client.login().join();
+    var first = client.version();
+    var second = client.version();
+    assertEquals("3.4.1", first.join());
+    assertEquals("3.4.1", second.join());
+    assertEquals(2, logins.get(), "the second refusal is about the old token");
+  }
+
+  @Test
+  void refusedCredentialsAreSentAgainOnlyAfterAGrowingPause() {
+    AtomicReference<Instant> now = new AtomicReference<>(NOW);
+    InstantSource clock = now::get;
+    for (int status : List.of(401, 429)) {
+      logins.set(0);
+      server.on(
+          "POST /auth/token",
+          request -> {
+            logins.incrementAndGet();
+            return StubServer.Answer.json(status, "{\"detail\":\"refused\"}");
+          });
+      AirflowClient client = client(clock.withZone(ZoneOffset.UTC));
+      for (int poll = 0; poll < 5; poll++) {
+        ApiException failure = failure(() -> client.version().join());
+        assertEquals(status == 401 ? ApiError.UNAUTHORIZED : ApiError.THROTTLED, failure.error());
+      }
+      assertEquals(1, logins.get(), "polling does not hammer the sign-in");
+      now.updateAndGet(at -> at.plus(AirflowClient.REFUSAL_PAUSE));
+      failure(() -> client.version().join());
+      assertEquals(2, logins.get());
+      now.updateAndGet(at -> at.plus(AirflowClient.REFUSAL_PAUSE));
+      failure(() -> client.version().join());
+      assertEquals(2, logins.get(), "the second pause is longer");
+      now.updateAndGet(at -> at.plus(AirflowClient.MAX_REFUSAL_PAUSE));
+      failure(() -> client.version().join());
+      assertEquals(3, logins.get());
+    }
+  }
+
+  @Test
+  void anUnansweredSignInIsTriedAgainAtOnce() {
+    server.on(
+        "POST /auth/token",
+        request ->
+            logins.incrementAndGet() == 1
+                ? StubServer.Answer.disconnect()
+                : StubServer.Answer.json(
+                    201, "{\"access_token\":\"" + jwt(2, NOW.plusSeconds(3600)) + "\"}"));
+    server.on("GET /api/v2/version", 200, "{\"version\":\"3.4.1\"}");
+    AirflowClient client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    assertEquals(ApiError.INTERRUPTED, failure(() -> client.version().join()).error());
+    assertEquals("3.4.1", client.version().join());
+  }
+
+  @Test
+  void aClosedTransportFailsTheSignInInsteadOfRepeatingIt() {
+    AirflowClient client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    transport.close();
+    assertEquals(ApiError.UNREACHABLE, failure(() -> client.version().join()).error());
   }
 
   @Test
@@ -335,6 +448,31 @@ class AirflowClientTest {
   }
 
   @Test
+  void theTracebackOfAFailedTaskIsPartOfItsLog() {
+    issuesTokens(Duration.ofHours(1));
+    server.on(
+        "GET /api/v2/dags/d/dagRuns/r/taskInstances/t/logs/1",
+        200,
+        """
+        {"continuation_token":null,"content":[{"timestamp":"2026-10-27T10:00:00Z","level":"error",
+          "event":"Task failed with exception","error_detail":[
+            {"exc_type":"ValueError","exc_value":"bad rows","exc_notes":["row 7"],"is_cause":false,
+             "frames":[{"filename":"/opt/dags/etl.py","lineno":12,"name":"load","line":"  parse(row)"}]},
+            {"exc_type":"KeyError","exc_value":"'id'","exc_notes":[],"is_cause":true,"frames":[]}]}]}
+        """);
+    var chunk = client(Clock.fixed(NOW, ZoneOffset.UTC)).log("d", "r", "t", -1, 1, null).join();
+    assertEquals(
+        List.of(
+            "2026-10-27T10:00:00Z  ERROR  Task failed with exception",
+            "  ValueError: bad rows",
+            "    row 7",
+            "    File \"/opt/dags/etl.py\", line 12, in load",
+            "      parse(row)",
+            "  Caused by: KeyError: 'id'"),
+        chunk.lines());
+  }
+
+  @Test
   void aMappedTaskLogAsksForItsMapIndex() {
     issuesTokens(Duration.ofHours(1));
     server.on(
@@ -383,6 +521,24 @@ class AirflowClientTest {
             ("{\"sub\":\"admin\",\"n\":" + number + ",\"exp\":" + expiresAt.getEpochSecond() + "}")
                 .getBytes(StandardCharsets.UTF_8));
     return header + "." + claims + ".signature";
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      assertTrue(latch.await(10, TimeUnit.SECONDS));
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static void await(CyclicBarrier barrier) {
+    try {
+      barrier.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    } catch (BrokenBarrierException | TimeoutException alone) {
+      throw new IllegalStateException(alone);
+    }
   }
 
   private static ApiException failure(Runnable call) {

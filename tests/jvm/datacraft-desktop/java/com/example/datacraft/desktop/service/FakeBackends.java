@@ -117,7 +117,7 @@ public final class FakeBackends implements AutoCloseable {
             + started.minusSeconds(12)
             + "\",\"elapsedMillis\":12000}]}");
     airflow.on("GET /api/v2/importErrors", 200, "{\"import_errors\":[],\"total_entries\":0}");
-    airflow.on("GET /api/v2/version", 200, "{\"version\":\"3.3.2\",\"git_version\":null}");
+    airflow.on("GET /api/v2/version", 200, "{\"version\":\"3.4.1\",\"git_version\":null}");
     airflow.on(
         "GET /api/v2/pools",
         200,

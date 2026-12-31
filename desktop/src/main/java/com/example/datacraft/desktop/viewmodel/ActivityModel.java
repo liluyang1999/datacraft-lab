@@ -5,9 +5,13 @@ import com.example.datacraft.desktop.store.ActivityRepository;
 import com.example.datacraft.desktop.store.ActivityRepository.Entry;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -22,6 +26,7 @@ public final class ActivityModel implements Visibility {
   private final ObservableList<Entry> entries = FXCollections.observableArrayList();
   private final FilteredList<Entry> visible = new FilteredList<>(entries);
   private final ObjectProperty<Source> filter = new SimpleObjectProperty<>();
+  private final StringProperty problem = new SimpleStringProperty("");
   private boolean loaded;
   private boolean loading;
   private long generation;
@@ -44,6 +49,7 @@ public final class ActivityModel implements Visibility {
                   loaded = true;
                   loading = false;
                   early.clear();
+                  problem.set("");
                   entries.clear();
                 }));
   }
@@ -79,11 +85,13 @@ public final class ActivityModel implements Visibility {
                       loading = false;
                       if (failure == null) {
                         loaded = true;
+                        problem.set("");
                         entries.setAll(list);
                         early.stream().filter(entry -> !list.contains(entry)).forEach(this::add);
                       } else {
                         LOG.log(
                             System.Logger.Level.WARNING, "Activity could not be loaded", failure);
+                        problem.set("活动记录暂时无法读取，请刷新重试。");
                       }
                       early.clear();
                     }));
@@ -94,12 +102,28 @@ public final class ActivityModel implements Visibility {
     // New entries keep arriving while hidden: the list is current when the view returns.
   }
 
-  public void clear() {
-    log.clear();
+  /** Reads the list again after a failed read; new entries arrive by themselves. */
+  public void refresh() {
+    shown();
+  }
+
+  /** Deletes the record; the list empties once the store has done so. */
+  public CompletableFuture<Void> clear() {
+    return log.clear();
+  }
+
+  /** Every entry read, whatever the filter hides. */
+  public ObservableList<Entry> entries() {
+    return entries;
   }
 
   public ObservableList<Entry> visibleEntries() {
     return visible;
+  }
+
+  /** Why the list could not be read; empty when it was. */
+  public ReadOnlyStringProperty problem() {
+    return problem;
   }
 
   /** The source to show, or null for all. */

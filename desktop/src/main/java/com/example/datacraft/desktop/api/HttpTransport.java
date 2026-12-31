@@ -28,27 +28,21 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLHandshakeException;
 
 /**
  * The one HTTP client of the app: HTTP/1.1 with keep-alive, a 3 s connect timeout, virtual threads,
  * no redirects and no {@code Origin} header (the engine refuses run requests that carry one). Every
  * request has its own total time limit. A failure to connect becomes an {@link ApiException} with
- * {@link ApiError#UNREACHABLE}, and a request not answered within its limit one with {@link
- * ApiError#TIMED_OUT}.
+ * {@link ApiError#UNREACHABLE}, a request not answered within its limit one with {@link
+ * ApiError#TIMED_OUT}, and a connection that breaks before the answer one with {@link
+ * ApiError#INTERRUPTED}.
  */
 public final class HttpTransport implements AutoCloseable {
 
   /** A received answer: status, body bytes, and how long the round trip took. */
-  public record Response(int status, byte[] body, Duration latency, Map<String, String> headers) {
-
-    public String text() {
-      return new String(body, StandardCharsets.UTF_8);
-    }
-
-    public String header(String name) {
-      return headers.getOrDefault(name.toLowerCase(java.util.Locale.ROOT), "");
-    }
-  }
+  public record Response(int status, byte[] body, Duration latency) {}
 
   public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
   public static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
@@ -126,8 +120,8 @@ public final class HttpTransport implements AutoCloseable {
   }
 
   /**
-   * Sends the request; the future completes with any HTTP answer, or fails with UNREACHABLE or
-   * TIMED_OUT. Cancelling the future aborts the exchange.
+   * Sends the request; the future completes with any HTTP answer, or fails with UNREACHABLE,
+   * TIMED_OUT or INTERRUPTED. Cancelling the future aborts the exchange.
    */
   public CompletableFuture<Response> send(HttpRequest request) {
     long started = System.nanoTime();
@@ -141,7 +135,7 @@ public final class HttpTransport implements AutoCloseable {
                 return; // Cancellation before initialization must not send a late request.
               }
               if (failure != null) {
-                exchange.completeExceptionally(failure);
+                exchange.completeExceptionally(notSent(failure));
                 return;
               }
               try {
@@ -156,7 +150,7 @@ public final class HttpTransport implements AutoCloseable {
                       }
                     });
               } catch (RuntimeException error) {
-                exchange.completeExceptionally(error);
+                exchange.completeExceptionally(notSent(error));
               }
             });
     return linked(
@@ -172,18 +166,10 @@ public final class HttpTransport implements AutoCloseable {
                 }
                 throw notAnswered(request.uri(), failure);
               }
-              Map<String, String> headers =
-                  response.headers().map().entrySet().stream()
-                      .collect(
-                          Collectors.toMap(
-                              entry -> entry.getKey().toLowerCase(java.util.Locale.ROOT),
-                              entry -> String.join(",", entry.getValue()),
-                              (first, second) -> first));
               return new Response(
                   response.statusCode(),
                   response.body(),
-                  Duration.ofNanos(System.nanoTime() - started),
-                  headers);
+                  Duration.ofNanos(System.nanoTime() - started));
             }));
   }
 
@@ -199,13 +185,11 @@ public final class HttpTransport implements AutoCloseable {
     try {
       JsonNode body = json.readTree(response.body());
       if (body == null || !body.isObject()) {
-        throw new ApiException(
-            ApiError.PROTOCOL, response.status(), "the answer is not a JSON object");
+        throw new ApiException(ApiError.PROTOCOL, response.status(), "返回的不是 JSON 对象");
       }
       return body;
     } catch (IOException exception) {
-      throw new ApiException(
-          ApiError.PROTOCOL, response.status(), "the answer is not JSON", exception);
+      throw new ApiException(ApiError.PROTOCOL, response.status(), "返回的不是 JSON", exception);
     }
   }
 
@@ -221,11 +205,19 @@ public final class HttpTransport implements AutoCloseable {
     return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
   }
 
+  /** The request never left this computer, so nothing can have happened at the other end. */
+  private static ApiException notSent(Throwable failure) {
+    return new ApiException(ApiError.UNREACHABLE, 0, "请求未能发出", failure);
+  }
+
   static ApiException notAnswered(URI uri, Throwable failure) {
     Throwable cause =
         failure instanceof CompletionException && failure.getCause() != null
             ? failure.getCause()
             : failure;
+    if (cause instanceof ApiException known) {
+      return known;
+    }
     String where = uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
     String reason;
     if (cause instanceof HttpConnectTimeoutException) {
@@ -238,12 +230,51 @@ public final class HttpTransport implements AutoCloseable {
       reason = "无法解析主机名";
     } else if (cause instanceof ConnectException) {
       reason = "连接被拒绝";
+    } else if (hasCause(cause, SSLHandshakeException.class)) {
+      reason = "证书未通过校验"; // refused before the request was sent
+    } else if (plainPeer(cause)) {
+      reason = "对方不是 https 服务"; // it answered the handshake, so the request was not sent
+    } else if (cause instanceof IOException) {
+      // Connecting worked: the peer may have received the request before the connection broke.
+      return new ApiException(ApiError.INTERRUPTED, 0, where + "：连接中断", cause);
     } else {
-      reason =
-          cause.getClass().getSimpleName()
-              + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
+      return notSent(cause);
     }
     return new ApiException(ApiError.UNREACHABLE, 0, where + "：" + reason, cause);
+  }
+
+  /**
+   * Whether the first bytes the peer sent were no TLS. The JDK reports that as a plain
+   * SSLException, the type it also uses for a connection that breaks later; only the text tells
+   * them apart.
+   */
+  private static boolean plainPeer(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SSLException
+          && cause.getMessage() != null
+          && cause.getMessage().contains("plaintext connection?")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** What an answer with status {@code status} says when no backend rule covers it. */
+  static ApiError unexpected(int status) {
+    return switch (status) {
+      case 429 -> ApiError.THROTTLED;
+      // Written by a gateway in front of the backend, which knows only that it got no answer.
+      case 502, 503, 504 -> ApiError.INTERRUPTED;
+      default -> status >= 500 ? ApiError.SERVER : ApiError.PROTOCOL;
+    };
+  }
+
+  /**
+   * Whether the value may stand in a request header. The JDK refuses other characters with a
+   * message that repeats the value, so a credential has to be checked before it is used.
+   */
+  public static boolean headerSafe(String value) {
+    return value.chars().allMatch(character -> character > 0x20 && character < 0x7f);
   }
 
   /** Whether a future failed because someone cancelled it, at any depth of wrapping. */

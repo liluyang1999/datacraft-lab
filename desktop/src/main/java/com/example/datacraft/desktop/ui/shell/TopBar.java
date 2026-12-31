@@ -35,7 +35,7 @@ public final class TopBar extends HBox {
     Label title = Controls.label(name, "");
     title.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
     Label detail = Controls.label("", "latency", "secondary");
-    Tooltip tooltip = new Tooltip();
+    Tooltip tooltip = Controls.tip("");
     HBox box = new HBox(ring, title, detail);
     box.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
     box.getStyleClass().add("backend-status");

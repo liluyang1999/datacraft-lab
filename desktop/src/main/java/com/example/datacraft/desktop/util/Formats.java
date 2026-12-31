@@ -5,12 +5,17 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.Set;
 
 /** How numbers, sizes, durations and times read in the interface. */
 public final class Formats {
 
   private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
   private static final DateTimeFormatter DAY_CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm");
+
+  /** The metrics that count something, so that they get separators or a short form. */
+  private static final Set<String> COUNTS =
+      Set.of("rows", "columns", "expectedRows", "blankCells", "blankRows", "duplicateRows");
 
   private Formats() {}
 
@@ -59,23 +64,24 @@ public final class Formats {
 
   /** Compact display for known count metrics; the original remains available in details. */
   public static String compactMetric(String key, String value) {
-    if (key.equals("rows") || key.equals("columns") || key.equals("expectedRows")) {
-      try {
-        return compactCount(Long.parseLong(value));
-      } catch (NumberFormatException notANumber) {
-        return value;
-      }
+    if (!COUNTS.contains(key)) {
+      return metric(key, value);
     }
-    return metric(key, value);
+    try {
+      return compactCount(Long.parseLong(value));
+    } catch (NumberFormatException notANumber) {
+      return value;
+    }
   }
 
   /** A bounded figure for cards and meters. Keep the exact count available in details. */
   public static String compactCount(long count) {
     double magnitude = Math.abs((double) count);
-    if (magnitude >= 1_000_000_000_000L) {
+    // From the value that rounds up to the next unit on, so that no figure reads "10000.0 万".
+    if (magnitude >= 999_995_000_000L) {
       return String.format(Locale.ROOT, "%.2e", (double) count);
     }
-    if (magnitude >= 100_000_000) {
+    if (magnitude >= 99_999_500) {
       return String.format(Locale.ROOT, "%.1f 亿", count / 100_000_000.0);
     }
     if (magnitude >= 10_000) {
@@ -166,8 +172,7 @@ public final class Formats {
       return switch (key) {
         case "durationMillis" -> duration(Duration.ofMillis(Long.parseLong(value)));
         case "bytes", "maxBytes" -> bytes(Long.parseLong(value));
-        case "rows", "columns", "expectedRows" -> thousands(Long.parseLong(value));
-        default -> value;
+        default -> COUNTS.contains(key) ? thousands(Long.parseLong(value)) : value;
       };
     } catch (NumberFormatException notANumber) {
       return value;

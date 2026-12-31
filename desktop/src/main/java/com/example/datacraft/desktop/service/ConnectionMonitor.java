@@ -185,8 +185,9 @@ public final class ConnectionMonitor {
       airflowPoller.stop();
       reset();
       if (!paused) {
-        enginePoller.start();
-        airflowPoller.start();
+        // Not start(): the new connection must not inherit the back-off of the one before it.
+        enginePoller.restart();
+        airflowPoller.restart();
       }
     }
   }
@@ -293,8 +294,7 @@ public final class ConnectionMonitor {
         .dagProcessor()
         .ifPresent(component -> collectIssue(unhealthy, "DAG 处理器", component, checkedAt));
     if (unhealthy.isEmpty()) {
-      String summary =
-          "调度器心跳 " + Formats.ago(health.scheduler().heartbeat().orElseThrow(), checkedAt);
+      String summary = "心跳 " + Formats.ago(health.scheduler().heartbeat().orElseThrow(), checkedAt);
       return BackendStatus.up(health.latency(), summary, checkedAt);
     }
     return new BackendStatus(

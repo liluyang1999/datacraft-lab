@@ -110,7 +110,10 @@ public final class OverviewView implements View {
         .visibleProperty()
         .bind(Bindings.isEmpty(model.dags()).and(model.loaded()).and(model.problem().isEmpty()));
     noDags.managedProperty().bind(noDags.visibleProperty());
-    VBox pipelines = new VBox(10, heading(Glyph.PIPELINES, "流水线"), problem, lanes, noDags);
+    Button coverage =
+        Controls.details("仅显示部分流水线", "流水线覆盖", model.coverage(), dialogs::details, "text-warning");
+    VBox pipelines =
+        new VBox(10, heading(Glyph.PIPELINES, "流水线"), problem, coverage, lanes, noDags);
 
     TimeStrip strip =
         new TimeStrip(Icons.of(Glyph.PIPELINES, 16), Icons.of(Glyph.JOBS, 16))
@@ -126,7 +129,9 @@ public final class OverviewView implements View {
     VBox recentRows = new VBox(2);
     javafx.collections.ObservableList<RecentItem> newest =
         javafx.collections.FXCollections.observableArrayList();
-    var rows = Rows.bind(recentRows, newest, this::recentRow, this::updateRecentRow);
+    var rows =
+        Rows.bind(
+            recentRows, newest, () -> recentRow(openPipeline, openJob), this::updateRecentRow);
     Runnable showStrip =
         () -> {
           strip.set(marks(), clock.instant(), oldest());
@@ -297,16 +302,8 @@ public final class OverviewView implements View {
     ((RunBars) children.get(2)).set(Segments.ofDagRuns(dag.runs(), clock.instant()));
     StatusRing last = (StatusRing) children.get(3);
     Label ago = (Label) children.get(4);
-    dag.latest()
-        .ifPresentOrElse(
-            run -> {
-              last.set(Tones.of(run.tone()), "上次" + Labels.state(run.state()));
-              ago.setText(RunTimes.elapsed(run, clock.instant()));
-            },
-            () -> {
-              last.set("none", "尚未运行");
-              ago.setText("尚未运行");
-            });
+    LastRun.show(dag, last, ago, clock.instant());
+    row.setAccessibleText(LastRun.describe(dag, last, ago));
     Node paused = children.get(6);
     paused.setVisible(dag.dag().paused());
     paused.setManaged(dag.dag().paused());
@@ -344,7 +341,7 @@ public final class OverviewView implements View {
         .orElse("");
   }
 
-  private HBox recentRow() {
+  private HBox recentRow(Consumer<String> openPipeline, Consumer<String> openJob) {
     StackPane kind = new StackPane();
     kind.getStyleClass().add("lane-glyph");
     Label name = Controls.compactLabel("", "name", "latin");
@@ -358,7 +355,14 @@ public final class OverviewView implements View {
     duration.setPrefWidth(100);
     duration.setMaxWidth(120);
     HBox row = Controls.row(14, kind, name, state, time, duration);
-    row.getStyleClass().add("recent-row");
+    row.getStyleClass().addAll("recent-row", "clickable");
+    Controls.activatable(
+        row,
+        () -> {
+          if (row.getUserData() instanceof RecentItem item) {
+            (item.pipeline() ? openPipeline : openJob).accept(item.name());
+          }
+        });
     return row;
   }
 
@@ -378,6 +382,8 @@ public final class OverviewView implements View {
                         ? "未开始"
                         : "开始未知"));
     ((Label) children.get(4)).setText(item.duration().map(Formats::duration).orElse(""));
+    row.setAccessibleText(
+        item.name() + " " + item.state() + " " + ((Label) children.get(3)).getText());
   }
 
   @Override

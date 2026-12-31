@@ -138,7 +138,7 @@ function overview() {
   return `
     <div class="tiles three">
       ${tile("引擎 API", "engine", "4 ms", "作业 8 个", "success")}
-      ${tile("Airflow", "airflow", "6 ms", "调度器心跳 刚刚", "success")}
+      ${tile("Airflow", "airflow", "6 ms", "心跳 刚刚", "success")}
       <div class="tile backend">${ring("success", "pulse")}<div><div class="title">近期成功率</div>
         <div class="figure">82%</div><div class="caption">${dot("success")} 14　${dot("failed")} 3　${dot("running")} 1</div></div></div>
     </div>
@@ -147,7 +147,7 @@ function overview() {
       <div class="timeline"><span class="rail" style="top:8px"></span><span class="rail" style="top:34px"></span>${marks}</div>
       ${[["pipelines", "datacraft_spark_etl", "running", "02:43:00", ""], ["pipelines", "datacraft_engine_jobs", "success", "02:06:00", "48 s"],
          ["jobs", "csv-profile", "success", "01:58:12", "1.2 s"]].map(([glyph, name, tone, at, took]) =>
-        `<div class="recent">${icon(glyph)}<span class="latin">${name}</span>${dot(tone)}<span class="latin">${at}</span><span class="secondary latin">${took}</span></div>`).join("")}
+        `<div class="recent clickable">${icon(glyph)}<span class="latin">${name}</span>${dot(tone)}<span class="latin">${at}</span><span class="secondary latin">${took}</span></div>`).join("")}
     </div>`;
 }
 
@@ -195,7 +195,7 @@ function pipelines() {
         <span class="chip">48 s</span></div>
       ${heading("pipelines", "任务", '<span class="chip task-scope">可见实例  3</span>')}
       <div class="graph">${["noop", "echo", "spark_version"].map((task) =>
-        `<button class="card" aria-label="${task} 的日志" data-detail="第 1 次尝试 · 成功 · 18 s">${dot("success")}<span><span class="latin">${task}</span><span class="caption">成功 · 18 s</span><span class="caption">第 1 次</span></span></button>`).join("")}</div>
+        `<button class="card" aria-label="${task} 的日志" data-detail="成功 · 18 s">${dot("success")}<span><span class="latin">${task}</span><span class="caption">成功 · 18 s</span></span></button>`).join("")}</div>
     </div>`;
 }
 
@@ -246,16 +246,16 @@ function monitor() {
   const cells = (filled, total) => `<div class="meter">${Array.from({ length: total }, (_, index) => `<i class="${index < filled ? "running" : ""}"></i>`).join("")}</div>`;
   const component = (name, beat) => `<div class="component">${dot("success")}<span>${name}</span><span class="grow"></span><span class="caption">${beat}</span></div>`;
   const latency = (glyph, name, samples, latest, spread, share, tone) => `<div class="latency-row">${icon(glyph)}<span>${name}</span>
-    ${spark(samples)}<div class="right"><div class="metric latin">${latest}</div><div class="caption">${spread}</div></div>
+    ${spark(samples)}<div class="right" title="${spread}"><div class="metric latin">${latest}</div><div class="caption">最近</div></div>
     <div class="right"><div class="metric latin ${tone}">${share}</div><div class="caption">可用</div></div></div>`;
   const pool = (name, running, queued, slots) => `<div class="row"><span class="pool-name latin">${name}</span>
     <div class="meter bar pool-meter"><i class="running" style="width:${(running / slots) * 100}%"></i><i class="waiting" style="width:${(Math.min(queued, slots - running) / slots) * 100}%"></i></div>
-    <span class="caption" style="width:168px;text-align:right">运行 ${running}  排队 ${queued}  ${Math.max(0, slots - running - queued)} / ${slots} 空闲</span>
+    <span class="caption" style="width:96px;text-align:right">空闲 ${Math.max(0, slots - running - queued)} / ${slots}</span>
     ${details("资源池详情", `${name}\n容量  ${slots}\n运行  ${running}\n排队  ${queued}\n空闲  ${Math.max(0, slots - running - queued)}`)}</div>`;
   return `
     <div class="section">${heading("bell", "需要关注",
       (alerts.length ? `<span class="count">${alerts.length}</span>` : "") +
-      '<span class="caption checked">当前账号可见范围 · 检查于 02:46:43</span>')}${alertRows}</div>
+      '<span class="caption checked" title="检查时间。这里只统计当前账号可见的运行、资源池与 DAG 文件。">02:46:43</span>')}${alertRows}</div>
     <div class="tiles two">
       <div class="tile"><div class="tile-head">${icon("engine")}<span class="title">引擎 API</span><span class="grow"></span><span class="chip latin">v${PRODUCT_VERSION}</span>
         ${details("引擎运行详情", `同时运行  ${attention ? 4 : 1} / 4\n开始  ${attention ? 45 : 42}\n成功  38\n失败  3\n拒绝  ${attention ? 2 : 0}`)}</div>

@@ -10,6 +10,7 @@ import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.service.FakeBackends;
 import com.example.datacraft.desktop.service.ManualTicker;
+import com.example.datacraft.desktop.store.ActivityRepository;
 import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.store.RecentRunRepository.RecentRun;
 import java.net.URI;
@@ -114,6 +115,22 @@ class JobsModelTest {
     }
     ui.until("noop history loaded", () -> !model.recentLoading().get());
     assertTrue(model.recent().isEmpty());
+  }
+
+  @Test
+  void aRunWhoseAnswerWasLostIsNotCalledAFailure() throws Exception {
+    backends.engine.on("POST /jobs/noop/runs", request -> StubServer.Answer.disconnect());
+    select("noop");
+    model.run();
+    ui.until("the run ended", () -> !model.running().get());
+    assertEquals("连接在返回结果前中断：作业可能仍在引擎上运行，先核对再重新运行。", model.runError().get());
+    var entry =
+        context.activity().recent(10).join().stream()
+            .filter(item -> item.text().contains("noop"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("作业 noop 结果未知", entry.text());
+    assertEquals(ActivityRepository.Level.WARNING, entry.level());
   }
 
   @Test

@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 
-/** What the Airflow 3.3 REST API answers, reduced to what the app shows. */
+/** What Airflow's REST API v2 answers, reduced to what the app shows. */
 public final class AirflowModels {
 
   private AirflowModels() {}

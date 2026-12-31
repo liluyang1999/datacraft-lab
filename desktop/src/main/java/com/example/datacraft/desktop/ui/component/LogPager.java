@@ -1,5 +1,8 @@
 package com.example.datacraft.desktop.ui.component;
 
+import java.util.List;
+import java.util.function.Consumer;
+import javafx.beans.binding.Bindings;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
@@ -32,6 +35,11 @@ public final class LogPager extends VBox implements AutoCloseable {
   private final ListChangeListener<String> changed = change -> refresh();
 
   public LogPager(ObservableList<String> source) {
+    this(source, Controls::copy);
+  }
+
+  /** Hands everything read so far, not just the page shown, to {@code copy}. */
+  public LogPager(ObservableList<String> source, Consumer<String> copy) {
     this.source = source;
     getStyleClass().add("log-pager");
     setSpacing(8);
@@ -49,7 +57,14 @@ public final class LogPager extends VBox implements AutoCloseable {
     position.setMaxWidth(Double.MAX_VALUE);
     position.setAlignment(Pos.CENTER);
     HBox.setHgrow(position, Priority.ALWAYS);
-    getChildren().addAll(lines, Controls.row(6, first, previous, position, next, last));
+    Button copyAll =
+        Controls.iconButton(
+            Icons.of(Icons.Glyph.COPY, 16), "复制已读日志", () -> copy.accept(String.join("\n", source)));
+    copyAll.disableProperty().bind(Bindings.isEmpty(source));
+    for (Button step : List.of(first, previous, next, last)) {
+      step.managedProperty().bind(step.visibleProperty());
+    }
+    getChildren().addAll(lines, Controls.row(6, first, previous, position, next, last, copyAll));
     VBox.setVgrow(lines, Priority.ALWAYS);
     source.addListener(changed);
     refresh();
@@ -90,7 +105,11 @@ public final class LogPager extends VBox implements AutoCloseable {
     if (!lines.getItems().equals(visible)) {
       lines.getItems().setAll(visible);
     }
-    position.setText(count == 0 ? "0 行" : (start + 1) + "–" + end + " / " + count + " 行");
+    boolean paged = lastPage() > 0;
+    for (Button step : List.of(first, previous, next, last)) {
+      step.setVisible(paged);
+    }
+    position.setText(paged ? (start + 1) + "–" + end + " / " + count + " 行" : count + " 行");
     first.setDisable(page == 0);
     previous.setDisable(page == 0);
     next.setDisable(page == lastPage());

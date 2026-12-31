@@ -101,8 +101,7 @@ public final class TriggerService {
                 .thenCompose(
                     found -> {
                       if (found.filter(id::equals).isEmpty()) {
-                        return CompletableFuture.failedFuture(
-                            new IllegalStateException("提交记录已变更，请重新打开。"));
+                        return CompletableFuture.failedFuture(new Declined("提交记录已变更，请重新打开。"));
                       }
                       return lookup(connection, dagId, id)
                           .thenCompose(result -> finish(connection, dagId, id, result));
@@ -188,7 +187,7 @@ public final class TriggerService {
       Connection connection, String dagId, Supplier<CompletableFuture<T>> work) {
     Scope scope = new Scope(connection.profile().id(), dagId);
     if (!active(connection) || !busy.add(scope)) {
-      return CompletableFuture.failedFuture(new IllegalStateException("连接已切换或操作正在进行。"));
+      return CompletableFuture.failedFuture(new Declined("连接已切换或操作正在进行。"));
     }
     try {
       return work.get()

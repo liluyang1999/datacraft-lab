@@ -70,7 +70,7 @@ public final class TimeStrip extends Region {
       Circle dot = new Circle(DOT);
       dot.setManaged(false);
       dot.getStyleClass().addAll("strip-dot", "none");
-      Tooltip tip = new Tooltip();
+      Tooltip tip = Controls.tip("");
       tip.setShowDelay(javafx.util.Duration.millis(120));
       Tooltip.install(dot, tip);
       dot.setUserData(tip);

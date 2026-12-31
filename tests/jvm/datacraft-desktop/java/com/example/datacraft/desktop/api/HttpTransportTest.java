@@ -169,4 +169,18 @@ class HttpTransportTest {
       throw new AssertionError(interrupted);
     }
   }
+
+  @Test
+  void httpsToAPlainPortIsAnAddressErrorBecauseNothingWasSent() {
+    try (StubServer server = new StubServer();
+        HttpTransport transport = new HttpTransport()) {
+      URI https = URI.create("https://127.0.0.1:" + server.uri().getPort());
+      var request = transport.request(https, "/health", Duration.ofSeconds(5)).build();
+      var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
+      ApiException reported = (ApiException) failure.getCause();
+      assertEquals(ApiError.UNREACHABLE, reported.error());
+      assertTrue(reported.detail().contains("https"), reported.detail());
+      assertTrue(server.requests().isEmpty());
+    }
+  }
 }

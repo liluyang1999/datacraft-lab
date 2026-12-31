@@ -104,11 +104,36 @@ class ConnectionMonitorTest {
     connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
     Snapshot up = await(s -> s.engine().state() == State.UP && s.airflow().state() == State.UP);
     assertEquals("作业 2 个", up.engine().summary());
-    assertTrue(up.airflow().summary().startsWith("调度器心跳 "), up.airflow().summary());
+    assertTrue(up.airflow().summary().startsWith("心跳 "), up.airflow().summary());
     assertTrue(up.engine().latency().isPresent());
     assertEquals(1, up.engineLatency().size());
     assertTrue(activityTexts().contains("引擎 API 已连接"));
     assertTrue(activityTexts().contains("Airflow 已连接"));
+  }
+
+  @Test
+  void anotherConnectionDoesNotInheritTheBackOffOfTheOneBefore() throws InterruptedException {
+    connect(backends.engine.uri(), "w".repeat(40), backends.airflow.uri(), "wrong");
+    for (int failure = 1; failure <= 3; failure++) {
+      await(s -> s.engine().state() == State.UNAUTHORIZED);
+      Duration delay = Poller.backoff(INTERVAL, failure);
+      awaitPending(delay);
+      ticker.advance(delay);
+    }
+    awaitPending(Poller.backoff(INTERVAL, 4));
+    // The next connection fails as well: its first retry comes after one interval, not after 30 s.
+    connect(backends.engine.uri(), "x".repeat(40), backends.airflow.uri(), "wrong");
+    awaitPending(INTERVAL);
+  }
+
+  /** Waits until both backends have their next check scheduled after {@code delay}. */
+  private void awaitPending(Duration delay) throws InterruptedException {
+    List<Duration> expected = List.of(delay, delay);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (!expected.equals(ticker.pending()) && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
+    assertEquals(expected, ticker.pending());
   }
 
   @Test

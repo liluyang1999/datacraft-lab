@@ -221,7 +221,7 @@ class EndToEndTest {
     void isHealthyRunsVersion341AndHasTheProjectsDags() {
       assertTrue(airflow.health().join().healthy());
       assertEquals("3.4.1", airflow.version().join());
-      List<String> dags = airflow.dags().join().stream().map(dag -> dag.dagId()).toList();
+      List<String> dags = airflow.dags().join().rows().stream().map(dag -> dag.dagId()).toList();
       assertTrue(
           dags.containsAll(
               List.of("datacraft_engine_jobs", "datacraft_spark_etl", "datacraft_sftp_ingest")),
@@ -316,7 +316,7 @@ class EndToEndTest {
     }
 
     private static boolean paused(String dagId) {
-      return airflow.dags().join().stream()
+      return airflow.dags().join().rows().stream()
           .filter(dag -> dag.dagId().equals(dagId))
           .findFirst()
           .orElseThrow()

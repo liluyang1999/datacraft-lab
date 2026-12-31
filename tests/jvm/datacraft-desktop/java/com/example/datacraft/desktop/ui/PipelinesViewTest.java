@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
+import com.example.datacraft.desktop.api.StubServer;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.service.FakeBackends;
@@ -21,12 +22,17 @@ import com.example.datacraft.desktop.viewmodel.PipelinesModel;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +47,7 @@ class PipelinesViewTest {
   private Drawer drawer;
   private ToggleButton asJson;
   private PipelinesModel model;
+  private PipelinesView view;
   private StackPane root;
 
   @BeforeAll
@@ -65,7 +72,7 @@ class PipelinesViewTest {
                   Fx.UI);
           ThemeManager theme = new ThemeManager(context.preferences());
           Dialogs dialogs = new Dialogs(theme);
-          PipelinesView view =
+          view =
               new PipelinesView(
                   model,
                   context.clock(),
@@ -108,7 +115,11 @@ class PipelinesViewTest {
   private boolean errorContains(String text) {
     Optional<Button> action =
         FxTesting.find(drawer, Button.class).stream()
-            .filter(button -> button.isVisible() && "运行未提交".equals(button.getText()))
+            .filter(
+                button ->
+                    button.isVisible()
+                        && button.getAccessibleText() != null
+                        && button.getAccessibleText().startsWith("运行未提交："))
             .findFirst();
     if (action.isEmpty()) {
       return false;
@@ -204,6 +215,59 @@ class PipelinesViewTest {
           });
       onFx(model::hidden);
     }
+  }
+
+  @Test
+  void aLaneTellsUnknownRunsFromNone() {
+    onFx(
+        () -> {
+          Dag dag = new Dag("a", "名称甲", false, "", null, List.of(), false, Optional.empty());
+          Dag other = new Dag("b", "名称乙", false, "", null, List.of(), false, Optional.empty());
+          model
+              .dags()
+              .setAll(new DagRow(dag, List.of(), false), new DagRow(other, List.of(), true));
+          root.applyCss();
+          root.layout();
+          // Not connected, so the page lies under the empty state: read the labels themselves.
+          List<String> texts =
+              FxTesting.find(root, Label.class).stream().map(Label::getText).toList();
+          assertTrue(texts.contains("运行未知"), "a failed read is not an empty history");
+          assertTrue(texts.contains("尚未运行"));
+          assertTrue(
+              FxTesting.find(root, HBox.class).stream()
+                  .filter(row -> row.getStyleClass().contains("lane"))
+                  .allMatch(
+                      row ->
+                          row.getAccessibleText().startsWith("名称")
+                              && row.getAccessibleRole() == AccessibleRole.BUTTON));
+        });
+  }
+
+  @Test
+  void theDrawerNamesThePipelineAsItsLaneDoes() {
+    onFx(
+        () -> {
+          model
+              .dags()
+              .setAll(
+                  new DagRow(
+                      new Dag(
+                          "datacraft_spark_etl",
+                          "销售汇总",
+                          false,
+                          "",
+                          null,
+                          List.of(),
+                          false,
+                          Optional.empty()),
+                      List.of()));
+          FxTesting.find((javafx.scene.Parent) root.getChildren().getFirst(), Button.class).stream()
+              .filter(button -> "触发运行".equals(button.getText()))
+              .findFirst()
+              .orElseThrow()
+              .fire();
+          assertTrue(FxTesting.shows(drawer, "触发 销售汇总"));
+        });
   }
 
   @Test
@@ -303,5 +367,51 @@ class PipelinesViewTest {
           assertTrue(errorContains("参数名称"));
           assertEquals("another.csv", value.getText());
         });
+  }
+
+  @Test
+  void aPipelineOpenedBeforeTheListArrivesIsStillBroughtIntoView() {
+    StringBuilder dags = new StringBuilder();
+    for (int i = 0; i < 30; i++) {
+      dags.append("{\"dag_id\":\"dag_").append(i).append("\"},");
+    }
+    dags.append("{\"dag_id\":\"datacraft_spark_etl\"}");
+    CountDownLatch listed = new CountDownLatch(1);
+    try (FakeBackends backends = new FakeBackends().withPipelines()) {
+      backends.airflow.on(
+          "GET /api/v2/dags",
+          request -> {
+            try {
+              listed.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+            return StubServer.Answer.json(200, "{\"dags\":[" + dags + "],\"total_entries\":31}");
+          });
+      context
+          .profiles()
+          .saveAndActivate(
+              new Profile(
+                  Profile.NEW, "A", backends.engine.uri(), backends.airflow.uri(), "admin", true),
+              new Profile.Secrets(
+                  Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+          .join();
+      FxTesting.waitUntil("the connection is active", () -> model.connected().get());
+      onFx(
+          () -> {
+            drawer.close();
+            view.shown();
+            view.select("datacraft_spark_etl");
+          });
+      onFx(() -> {}); // whatever select() left for later ran before there was a list
+      listed.countDown();
+      FxTesting.waitUntil("the lanes are listed", () -> model.dags().size() == 31);
+      onFx(() -> {});
+      ScrollPane page = onFx(() -> FxTesting.find(root, ScrollPane.class).getFirst());
+      assertTrue(onFx(page::getVvalue) > 0, "the detail lies below thirty lanes");
+      onFx(view::hidden);
+    } finally {
+      listed.countDown();
+    }
   }
 }

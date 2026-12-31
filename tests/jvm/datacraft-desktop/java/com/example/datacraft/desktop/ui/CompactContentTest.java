@@ -14,6 +14,7 @@ import com.example.datacraft.desktop.ui.component.TaskGraph.Coverage;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.shell.Drawer;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
+import com.example.datacraft.desktop.viewmodel.Labels;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -22,10 +23,13 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.BeforeAll;
@@ -108,6 +112,75 @@ class CompactContentTest {
           assertEquals(null, opened.get());
         });
     FxTesting.assertHealthy();
+  }
+
+  @Test
+  void onlyARetryOrAMappedInstanceNamesItsAttempt() {
+    assertEquals("", Labels.attempt(-1, 0));
+    assertEquals("", Labels.attempt(-1, 1));
+    assertEquals("第 2 次", Labels.attempt(-1, 2));
+    assertEquals("映射 3 · 第 1 次", Labels.attempt(3, 1));
+    FxTesting.onFx(
+        () -> {
+          TaskGraph graph = new TaskGraph(ignored -> {});
+          var shape = List.of(new Task("load", "载入", List.of(), "operator"));
+          graph.set(shape, List.of(mapped(-1, "success", 1)), Coverage.CURRENT);
+          var card = graph.lookup(".task-card");
+          assertFalse(card.getAccessibleText().contains("第 1 次"));
+          assertTrue(card.getAccessibleText().contains("查看日志"));
+        });
+  }
+
+  @Test
+  void aFocusedCardIsRevealedWhereTheNextLayoutPutsIt() {
+    record Page(Stage stage, Button above, TaskGraph graph) {}
+    Page page =
+        FxTesting.onFx(
+            () -> {
+              Button above = new Button("别处"); // has the focus first
+              above.setMinHeight(100);
+              TaskGraph graph = new TaskGraph(ignored -> {});
+              var shape = List.of(new Task("load", "载入", List.of(), "operator"));
+              graph.set(shape, List.of(mapped(0, "failed", 1)), Coverage.CURRENT);
+              Region below = new Region();
+              below.setMinHeight(600);
+              ScrollPane scroll = new ScrollPane(new VBox(above, graph, below));
+              Stage stage = new Stage();
+              stage.setScene(new Scene(scroll, 500, 300));
+              stage.show();
+              above.requestFocus();
+              return new Page(stage, above, graph);
+            });
+    try {
+      FxTesting.settle();
+      FxTesting.onFx(
+          () -> {
+            // New data grows the page in the same moment in which the card gets the focus.
+            page.above().setMinHeight(700);
+            page.graph().lookup(".task-card").requestFocus();
+          });
+      FxTesting.settle();
+      FxTesting.onFx(
+          () -> {
+            var card = page.graph().lookup(".task-card");
+            var bounds = card.localToScene(card.getLayoutBounds());
+            assertTrue(
+                bounds.getMinY() >= 0 && bounds.getMaxY() <= 300, "card out of view: " + bounds);
+          });
+    } finally {
+      FxTesting.onFx(page.stage()::close);
+    }
+  }
+
+  @Test
+  void hoverTextWrapsInsteadOfRunningAcrossTheScreen() {
+    FxTesting.onFx(
+        () -> {
+          var tip = Controls.tip("很长的说明".repeat(80));
+          assertTrue(tip.isWrapText());
+          assertEquals(420, tip.getMaxWidth());
+          assertTrue(Controls.info("说明").isFocusTraversable());
+        });
   }
 
   private static TaskInstance mapped(int index, String state, int attempt) {

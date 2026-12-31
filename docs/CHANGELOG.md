@@ -63,8 +63,33 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
 - Focusing a pipeline task brings the card and log target into view on compact screens.
   Background polling leaves the scroll position alone.
 
+- The console says why a form cannot be sent on the page itself, marks the field, and asks before
+  an edited connection is left. Recent runs open their pipeline or job by mouse or keyboard.
+- Lanes and the overview tell an unread run history (运行未知) from an empty one, and say when only
+  part of the pipelines is listed. The latency row, pools and the log drawer show less text; the
+  rest is one hover or click away.
+- The keyboard stays inside an open drawer, also when a control in it is disabled, and closing it
+  returns the focus to where it was opened.
+- Compose and Swarm give PostgreSQL 90 seconds to stop, enough for its closing checkpoint.
+
 ### Fixed
 
+- The engine API closes a connection whose request has not arrived in full after 30 seconds, reads
+  and ignores at most 64 KiB of a run request's body (413 `request_too_large` beyond that), and
+  frees a run's place only after `/status` stopped listing it.
+- A connection lost during a run is recorded as an unknown outcome instead of a failure. Parallel
+  requests share one Airflow sign-in, and a refused password is not retried on every poll.
+- A focused task card is scrolled to where the page puts it even when new data moves it at that
+  moment.
+- The connection menu in the sidebar opens on the first click. A success message no longer pushes
+  an unread failure off the screen, also when three of them are open. Hover texts wrap.
+- When one stored secret cannot be opened, only that one is asked for and the other is kept;
+  saving no longer erases the one left blank.
+- An https address that leads to a plain http port is reported as a wrong address, not as an
+  interrupted request. A refresh by hand also ends the back-off after failures, and an address
+  with an invalid host name or a query says so.
+- A pipeline opened from the overview comes into view although the list arrives after it. After a
+  switch of connections the remaining runs of the old list are no longer requested.
 - After a lost Airflow trigger response the console checks the original run ID, including after
   restart. A conflict or an unreadable run stays pending. Starting over requires an explicit choice.
 - Pipeline cards show the mapped instance and attempt that Enter will open. Stale or inaccessible

@@ -61,7 +61,7 @@
 `./mvnw -Pdesktop -pl :datacraft-desktop -am verify` 运行；这个可选反应堆同时运行父工程，
 因此包含位于 `tests/jvm/` 下的测试源码格式检查，默认后端反应堆仍不构建桌面。CI 的 `desktop` 矩阵在
 Windows 与 Linux/Xvfb 下运行它，用 `cicd/build/check_test_counts.py --project desktop` 核对实际执行数：
-Linux 至少 220 项，Windows 至少 223 项。后者另测真实控件、本机文本范围与 UIA 属性契约。各自只运行本平台保险库测试，
+Linux 至少 304 项，Windows 至少 307 项。后者另测真实控件、本机文本范围与 UIA 属性契约。各自只运行本平台保险库测试，
 `verify` 不运行 `e2e` 测试。通过时把数目写成公开注解；再运行打包脚本，
 把界面截图、全部启动样本和原生库来源清单保存为带平台名称的构件。
 

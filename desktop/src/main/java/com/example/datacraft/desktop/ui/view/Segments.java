@@ -49,7 +49,9 @@ final class Segments {
                         + Formats.when(run.startedAt(), now, ZoneId.systemDefault())
                         + "  "
                         + Formats.duration(run.duration())
-                        + (run.message().isBlank() ? "" : "\n" + run.message()),
+                        + (run.message().isBlank()
+                            ? ""
+                            : "\n" + Formats.preview(run.message(), 80)),
                     run.jobName() + ":" + run.startedAt().toEpochMilli()))
         .toList();
   }

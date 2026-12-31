@@ -43,6 +43,14 @@ class FormatsTest {
   void compactMetricsOnlyAbbreviateKnownCounts() {
     assertEquals("1.2 万", Formats.compactMetric("rows", "12000"));
     assertEquals("1.2 亿", Formats.compactMetric("expectedRows", "120000000"));
+    for (String key : List.of("blankCells", "blankRows", "duplicateRows")) {
+      assertEquals("1.2 万", Formats.compactMetric(key, "12480"), key);
+      assertEquals("12,480", Formats.metric(key, "12480"), key);
+    }
+    assertEquals("9999.9 万", Formats.compactCount(99_999_499));
+    assertEquals("1.0 亿", Formats.compactCount(99_999_500));
+    assertEquals("9999.9 亿", Formats.compactCount(999_994_999_999L));
+    assertEquals("1.00e+12", Formats.compactCount(999_995_000_000L));
     assertEquals("9.22e+18", Formats.compactMetric("rows", Long.toString(Long.MAX_VALUE)));
     assertEquals("3.5.1", Formats.compactMetric("sparkVersion", "3.5.1"));
     assertEquals("1234567890123456789", Formats.compactMetric("identifier", "1234567890123456789"));

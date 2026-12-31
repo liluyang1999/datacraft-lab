@@ -33,13 +33,13 @@ import xml.etree.ElementTree as ET
 # counts: adding tests needs no change, but deliberately removing tests needs a lower floor in the
 # same commit.
 FLOORS = {
-    "datacraft-api": 37,
+    "datacraft-api": 40,
     "datacraft-common": 10,
     "datacraft-config": 14,
     "datacraft-engine": 34,
     "datacraft-io": 64,
     "datacraft-jobs": 91,
-    "datacraft-cli": 32,
+    "datacraft-cli": 33,
     "datacraft-spark": 64,
 }
 
@@ -67,8 +67,8 @@ MODULE_DIRS = {
 # of VaultPlatformTest's two platform tests and `verify` never runs the e2e-tagged ones, so the
 # common floor is shared; Windows additionally exercises its retained native text range.
 DESKTOP_DIRS = {"datacraft-desktop": "desktop"}
-DESKTOP_FLOORS = {"datacraft-desktop": 220}
-DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 223}
+DESKTOP_FLOORS = {"datacraft-desktop": 304}
+DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 307}
 # Seven engine cases (including both CSV jobs), four Airflow cases and the real window.
 COMPOSE_FLOORS = {"datacraft-desktop": 12}
 

@@ -278,15 +278,8 @@ public final class JobsModel implements Visibility {
                         state.error = "";
                       } else if (HttpTransport.cancelled(failure)) {
                         state.error = "已停止等待：作业仍在引擎上运行，结果不会显示在这里。";
-                      } else if (ApiException.of(failure)
-                          .map(
-                              api ->
-                                  api.error()
-                                      == com.example.datacraft.desktop.api.ApiError.TIMED_OUT)
-                          .orElse(false)) {
-                        state.error = "等待超过了设置里的上限：作业仍在引擎上运行，结果不会显示在这里。";
                       } else {
-                        state.error = describe(failure);
+                        state.error = describeRun(failure);
                       }
                       if (job.equals(selected.get())) {
                         showState(state);
@@ -401,14 +394,16 @@ public final class JobsModel implements Visibility {
     return states.computeIfAbsent(jobName, name -> new JobState());
   }
 
-  static String describe(Throwable failure) {
-    return ApiException.of(failure)
-        .map(api -> Messages.describe(ConnectionMonitor.ENGINE, api))
-        .orElseGet(
-            () ->
-                failure.getCause() == null
-                    ? failure.getMessage()
-                    : failure.getCause().getMessage());
+  private static String describe(Throwable failure) {
+    return Messages.of(ConnectionMonitor.ENGINE, failure);
+  }
+
+  private static String describeRun(Throwable failure) {
+    return switch (ApiException.of(failure).map(ApiException::error).orElse(null)) {
+      case TIMED_OUT -> "等待超过了设置里的上限：作业仍在引擎上运行，结果不会显示在这里。";
+      case INTERRUPTED -> "连接在返回结果前中断：作业可能仍在引擎上运行，先核对再重新运行。";
+      case null, default -> describe(failure);
+    };
   }
 
   @Override

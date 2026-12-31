@@ -62,6 +62,9 @@ import javafx.scene.layout.VBox;
  */
 public final class PipelinesView implements View {
 
+  /** What must be on screen for the user to see which pipeline is selected and how it ran. */
+  private static final double DETAIL_HEAD = 180;
+
   private final PipelinesModel model;
   private final Clock clock;
   private final Drawer drawer;
@@ -71,7 +74,13 @@ public final class PipelinesView implements View {
   private final StackPane root = new StackPane();
   private final TaskGraph graph;
   private Node logBody;
+
+  /** The pipeline to bring into view once the list is read. */
+  private String awaited;
+
   private final VBox lanes = new VBox(4);
+  private final VBox detail = new VBox(20);
+  private final ScrollPane scroll = new ScrollPane();
 
   public PipelinesView(
       PipelinesModel model,
@@ -99,9 +108,17 @@ public final class PipelinesView implements View {
                 drawer.close();
               }
             });
+    model
+        .loaded()
+        .addListener(
+            (property, before, now) -> {
+              if (now) {
+                revealAwaited();
+              }
+            });
     Label noDags = Controls.label("", "secondary");
     noDags.textProperty().bind(Bindings.when(model.loaded()).then("还没有流水线").otherwise("正在读取"));
-    noDags.visibleProperty().bind(Bindings.isEmpty(model.dags()));
+    noDags.visibleProperty().bind(Bindings.isEmpty(model.dags()).and(model.dagProblem().isEmpty()));
     noDags.managedProperty().bind(noDags.visibleProperty());
 
     Label title = Controls.compactLabel("", "section-title", "latin");
@@ -111,8 +128,7 @@ public final class PipelinesView implements View {
         .textProperty()
         .bind(
             Bindings.createStringBinding(
-                () -> model.selectedDag().get() == null ? "" : model.selectedDag().get(),
-                model.selectedDag()));
+                () -> displayName(model.selectedDag().get()), model.selectedDag(), model.dags()));
     Button trigger = Controls.button("触发运行", this::openTrigger, "primary");
     trigger.setGraphic(Icons.of(Glyph.PLAY));
     trigger.disableProperty().bind(model.selectedDag().isNull());
@@ -158,7 +174,9 @@ public final class PipelinesView implements View {
     model.selectedRun().addListener((property, before, now) -> showFacts.run());
     Label noRuns = Controls.label("", "secondary");
     noRuns.textProperty().bind(Bindings.when(model.runsLoaded()).then("还没有运行").otherwise("正在读取"));
-    noRuns.visibleProperty().bind(Bindings.isEmpty(model.runs()));
+    noRuns
+        .visibleProperty()
+        .bind(Bindings.isEmpty(model.runs()).and(model.detailProblem().isEmpty()));
     noRuns.managedProperty().bind(noRuns.visibleProperty());
     VBox runs = new VBox(10, OverviewView.heading(Glyph.ACTIVITY, "运行"), runBars, runFacts, noRuns);
 
@@ -194,19 +212,49 @@ public final class PipelinesView implements View {
             notice("任务实例读取失败", model.taskProblem()),
             graphScroll);
 
-    VBox detail = new VBox(20, header, detailProblem, runs, tasks);
+    detail.getChildren().addAll(header, detailProblem, runs, tasks);
     detail.getStyleClass().add("pipeline-detail");
     detail.visibleProperty().bind(model.selectedDag().isNotNull());
 
-    VBox page = new VBox(20, dagProblem, lanes, noDags, Controls.rule(), detail);
+    Button coverage =
+        Controls.details(
+            "仅显示部分流水线", "流水线覆盖", model.dagCoverage(), dialogs::details, "text-warning");
+    VBox page = new VBox(20, dagProblem, coverage, lanes, noDags, Controls.rule(), detail);
     page.getStyleClass().add("view-content");
-    ScrollPane scroll = new ScrollPane(page);
+    scroll.setContent(page);
     scroll.setFitToWidth(true);
 
     EmptyState empty = new EmptyState().set(Glyph.LINK, "先连接你的 Airflow", "添加连接", openSettings);
     empty.visibleProperty().bind(model.connected().not());
     scroll.visibleProperty().bind(model.connected());
     root.getChildren().addAll(scroll, empty);
+  }
+
+  /** The name a DAG goes by in the lanes; its id when it is not listed. */
+  private String displayName(String dagId) {
+    return model.dags().stream()
+        .filter(row -> row.dagId().equals(dagId))
+        .map(row -> row.dag().displayName())
+        .findFirst()
+        .orElse(dagId == null ? "" : dagId);
+  }
+
+  /** A lane far down a long list changes the detail below the fold: bring its top into view. */
+  private void reveal() {
+    Platform.runLater(
+        () -> {
+          Controls.settleLayout(scroll);
+          double extent =
+              scroll.getContent().getLayoutBounds().getHeight()
+                  - scroll.getViewportBounds().getHeight();
+          double top = detail.getBoundsInParent().getMinY();
+          double shown = scroll.getVvalue() * extent;
+          boolean visible =
+              top >= shown && top + DETAIL_HEAD <= shown + scroll.getViewportBounds().getHeight();
+          if (extent > 0 && !visible) {
+            scroll.setVvalue(Math.clamp((top - 12) / extent, 0, 1));
+          }
+        });
   }
 
   private void showGraph(Label scope) {
@@ -269,7 +317,7 @@ public final class PipelinesView implements View {
             run.duration()
                 .map(Formats::duration)
                 .orElse(run.tone().active() ? Labels.state(run.state()) : "耗时未知"));
-    Tooltip.install(state, new Tooltip(run.runId()));
+    Tooltip.install(state, Controls.tip(run.runId()));
     return run.duration().isEmpty() && run.tone().active()
         ? new Node[] {state, type, start}
         : new Node[] {state, type, start, took};
@@ -309,7 +357,8 @@ public final class PipelinesView implements View {
                         javafx.application.Platform.runLater(
                             () -> {
                               if (failure == null) {
-                                toasts.success((on ? "已恢复调度 " : "已暂停调度 ") + dag.dagId());
+                                toasts.success(
+                                    (on ? "已恢复调度 " : "已暂停调度 ") + dag.dag().displayName());
                               } else {
                                 toasts.failure(PipelineService.describe(failure));
                               }
@@ -326,7 +375,7 @@ public final class PipelinesView implements View {
         row,
         () -> {
           if (row.getUserData() instanceof DagRow dag) {
-            model.selectDag(dag.dagId());
+            select(dag.dagId());
           }
         });
     return row;
@@ -342,16 +391,8 @@ public final class PipelinesView implements View {
     ((RunBars) children.get(2)).set(Segments.ofDagRuns(dag.runs(), clock.instant()));
     StatusRing last = (StatusRing) children.get(3);
     Label ago = (Label) children.get(4);
-    dag.latest()
-        .ifPresentOrElse(
-            run -> {
-              last.set(Tones.of(run.tone()), "上次" + Labels.state(run.state()));
-              ago.setText(RunTimes.elapsed(run, clock.instant()));
-            },
-            () -> {
-              last.set("none", "尚未运行");
-              ago.setText("尚未运行");
-            });
+    LastRun.show(dag, last, ago, clock.instant());
+    row.setAccessibleText(LastRun.describe(dag, last, ago));
     ToggleButton toggle = (ToggleButton) children.get(6);
     toggle.setSelected(!dag.dag().paused());
     toggle.getTooltip().setText(dag.dag().paused() ? "调度已暂停：点按恢复" : "调度中：点按暂停");
@@ -377,7 +418,7 @@ public final class PipelinesView implements View {
 
   /** Selects a DAG and opens its trigger panel, e.g. from the play button of the overview. */
   public void trigger(String dagId) {
-    model.selectDag(dagId);
+    select(dagId);
     openTrigger();
   }
 
@@ -402,7 +443,7 @@ public final class PipelinesView implements View {
     VBox jsonField = new VBox(6, Controls.labelFor("运行配置（JSON）", jsonText, "secondary"), jsonText);
     VBox noteField = new VBox(6, Controls.labelFor("备注", note, "secondary"), note);
     StringProperty errorText = new SimpleStringProperty("");
-    Button error = notice("运行未提交", errorText);
+    Button error = Controls.reason("运行未提交", errorText, dialogs::details, "notice", "failed");
     Button submit = Controls.button("触发运行", () -> {}, "primary");
     submit.setGraphic(Icons.of(Glyph.PLAY));
     StringProperty receiptText = new SimpleStringProperty("");
@@ -548,7 +589,7 @@ public final class PipelinesView implements View {
                         switch (result) {
                           case TriggerService.Confirmed ignored -> {
                             drawer.close();
-                            toasts.success("已确认触发 " + dagId);
+                            toasts.success("已确认触发 " + displayName(dagId));
                           }
                           case TriggerService.Pending check -> show(check.runId(), check.reason());
                           case TriggerService.Rejected rejection ->
@@ -613,7 +654,7 @@ public final class PipelinesView implements View {
           }
           submission.observe(model.trigger(dagId, conf, note.getText()));
         });
-    drawer.open("触发 " + dagId, scroll, () -> {});
+    drawer.open("触发 " + displayName(dagId), scroll, () -> {});
     if (model.connected().get()) {
       submission.read();
     }
@@ -627,30 +668,23 @@ public final class PipelinesView implements View {
       return;
     }
     LogPager lines = new LogPager(model.logLines());
-    Label status = Controls.label("", "caption");
-    status
-        .textProperty()
-        .bind(
-            Bindings.when(model.logLoading())
-                .then("正在读取")
-                .otherwise(
-                    Bindings.createStringBinding(
-                        () -> model.logLines().size() + " 行", model.logLines())));
+    Label status = Controls.label("正在读取", "caption");
+    status.visibleProperty().bind(model.logLoading());
     Button more = Controls.button("继续读取", model::loadMoreLog, "");
     more.visibleProperty().bind(model.logNext().isNotEmpty());
     more.managedProperty().bind(more.visibleProperty());
     more.disableProperty().bind(model.logLoading());
     Button problem = notice("日志读取失败", model.logProblem());
-    VBox body = new VBox(12, problem, lines, Controls.row(12, status, Controls.grow(), more));
+    HBox reading = Controls.row(12, status, Controls.grow(), more);
+    reading.visibleProperty().bind(model.logLoading().or(model.logNext().isNotEmpty()));
+    reading.managedProperty().bind(reading.visibleProperty());
+    VBox body = new VBox(12, problem, lines, reading);
     VBox.setVgrow(lines, Priority.ALWAYS);
     body.setAlignment(Pos.TOP_LEFT);
-    int attempt = task.tryNumber();
+    String attempt = Labels.attempt(task.mapIndex(), task.tryNumber());
     logBody = body;
     drawer.open(
-        task.taskId()
-            + (task.mapIndex() >= 0 ? "[" + task.mapIndex() + "]" : "")
-            + " 的日志"
-            + (attempt > 1 ? " · 第 " + attempt + " 次尝试" : ""),
+        task.taskId() + " 的日志" + (attempt.isEmpty() ? "" : " · " + attempt),
         body,
         () -> {
           logBody = null;
@@ -693,5 +727,17 @@ public final class PipelinesView implements View {
   /** Selects a DAG, e.g. when the overview opens this view for one. */
   public void select(String dagId) {
     model.selectDag(dagId);
+    if (model.loaded().get()) {
+      reveal();
+    } else {
+      awaited = dagId; // the lanes that push its detail down are still to come
+    }
+  }
+
+  private void revealAwaited() {
+    if (awaited != null && awaited.equals(model.selectedDag().get())) {
+      reveal();
+    }
+    awaited = null;
   }
 }
