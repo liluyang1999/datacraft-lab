@@ -13,8 +13,8 @@ datacraft-lab 只有一个产品版本号，只在一处修改。后端各模块
 | --- | --- |
 | 根 POM 与八个后端模块、`desktop/pom.xml` | `<version>${revision}</version>`；模块的 `<parent>` 同样写 `${revision}` |
 | 命令行用法首行、引擎 API `GET /status` 的 `version` | `datacraft-common` 构建时过滤 `version.properties`，`AppInfo.version()` 读取 |
-| 桌面侧栏、设置“关于”、请求头 `User-Agent` | 桌面构建时过滤自己的 `version.properties`，`BuildInfo.version()` 读取 |
-| 设计原型的侧栏、关于和引擎样例 | `design/ui/build.py` 通过 `version.py` 生成 `design/ui/version.js`；`--check` 阻止版本漂移 |
+| 桌面“设置 › 版本”、请求头 `User-Agent` | 桌面构建时过滤自己的 `version.properties`，`BuildInfo.version()` 读取 |
+| 设计原型的版本与引擎样例 | `design/ui/build.py` 通过 `version.py` 生成 `design/ui/version.js`；`--check` 阻止版本漂移 |
 | 应用目录 `DatacraftLab`（jpackage 的 `--app-version`、启动器版本资源） | `cicd/desktop/package_desktop.py` 读取 `version.py`，并要求 jar 名中的版本与之相同 |
 | `Setup.exe` 与“已安装的应用”中的版本 | `cicd/desktop/build_installer.py` 以 `/DAppVersion` 传给 Inno Setup |
 | CI 的安装包构件名、发布核对 | `cicd/desktop/release.py outputs` 与 `cicd/release/deploy.py` 读取 `version.py` |
@@ -51,7 +51,7 @@ Windows 版本资源与安装器的升级、降级判断只比较数字。
 1. 退出数艺工坊，完整备份实际数据目录（默认 `~/.datacraft`，含 SQLite 及其伴随文件）并核对备份可读。
    备份可能含连接配置，留在受保护的位置。核对待安装包的来源和 SHA-256。
 2. 从 Windows“已安装的应用”正常卸载旧构建，确认程序登记已移除、数据目录仍在。异常时停止，不强删。
-3. 安装当前候选并打开原数据目录，校验侧栏、“设置 → 关于”、连接配置与活动记录。
+3. 安装当前候选并打开原数据目录，校验“设置 › 版本”、连接配置与活动记录。
    数据异常时退出并保留现场，从已核验的备份恢复，不用空配置覆盖原数据。
 
 托管 Windows 使用两个固定源码快照及各自的 `build.bat`，不依赖过期制品、不改写版本。

@@ -55,7 +55,7 @@
 | `runs(dag, limit)` | `GET /api/v2/dags/{dag_id}/dagRuns?limit={limit}&order_by=-run_after` | 泳道最多 20 次，选中后最多 25 次 |
 | `tasks(dag)` | `GET /api/v2/dags/{dag_id}/tasks` → `{"tasks":[{"task_id","task_display_name","downstream_task_ids","operator_name"…}]}` | DAG 的形状：任务与下游任务，画成流水线视图的图；每个 DAG 每个连接只读一次 |
 | `trigger(dag, id, conf, note)` | `POST /api/v2/dags/{dag_id}/dagRuns`，含 `dag_run_id`、`logical_date: null`、`conf` 和可选 `note` | 发送一次意图，认证续期保留请求体 |
-| `triggeredRun(dag, id)` | `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}` | 只核对指定 ID，无需依赖近期列表 |
+| `triggeredRun(dag, id)`、`run(dag, id)` | `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}` | 只核对指定 ID，无需依赖近期列表；所选运行已不在近期列表而尚未结束时，按 ID 跟踪到结束 |
 | `taskInstances(dag, run)` | `GET /api/v2/dags/{dag_id}/dagRuns/{run_id}/taskInstances?limit=100&order_by=id[&offset=…]` | 所选运行的任务状态与可见总数 |
 | `importErrors()` | `GET /api/v2/importErrors?limit=50&order_by=-timestamp` | 首屏与可见总数，含解析失败的文件、时间与堆栈 |
 | `pools()` | `GET /api/v2/pools?limit=50&order_by=name` | 首屏与可见总数，含总数、运行、排队、已调度、延后和空闲槽位，`slots` 为 -1 表示不限 |
@@ -64,8 +64,8 @@
 
 - 每次新提交分配 `manual__datacraft_<UUID>`。核对两处返回的 DAG、运行 ID、手动类型、已知运行状态和有效
   `run_after`。丢失回执、5xx、409 或无法验证的成功响应，最多自动读一次原 ID。409 本身不能确认。
-  读到 403、404、错误身份或非法内容仍待确认。人工核对也只读。登录失败、写请求明确收到 400、401、403、
-  404 或 422 才按未触发处理。收到 401 最多重新登录一次，发送前复核原连接。
+  读到 403、404、错误身份或非法内容仍待确认。人工核对也只读。登录失败、请求没有发出（`UNREACHABLE`）、写请求明确
+  收到 400、401、403、404、422 或 429 才按未触发处理。触发面板在结果到达之前已关闭时，结果以通知说明。收到 401 最多重新登录一次，发送前复核原连接。
   参考 Airflow 3.3.2 的[请求结构](https://github.com/apache/airflow/blob/3.3.2/airflow-core/src/airflow/api_fastapi/core_api/datamodels/dag_run.py#L206-L243)
   和[触发路由](https://github.com/apache/airflow/blob/3.3.2/airflow-core/src/airflow/api_fastapi/core_api/routes/public/dag_run.py#L715-L766)。
 - 列表仍按 `run_after` 排序。时间线和开始时间只使用 `start_date`，没有实际开始时不推算耗时或生成纪元时间。
@@ -79,9 +79,9 @@
 - 监控三项独立读取。仅当 `total_entries` 是非负长整数、与有效行数相等且每个标识唯一时，才能判为完整。
   等待人工输入和等待重试分别提醒，数量及详情仅来自可见页。任务键包含 DAG、运行、任务和映射序号。丢失或不合法的总数保留可用行并给出范围提醒。
   重复键、超过 50 行、标识无效或 HTTP 故障仅使该项未更新，不覆盖已有行。
-  兼容旧任务接口的空占位行仅限仍有有效行且明确提示覆盖不完整的情况。连接切换不沿用上一连接的数据。
-- DAG 列表首屏最多 100 个。可见总数大于已读行数或无法确认时，总览与流水线视图提示“仅显示部分流水线”。
-  每次最多并发 8 个运行列表请求；某个 DAG 的运行读取失败时保留该行并显示“运行未知”，不写成“尚未运行”。
+  兼容旧任务接口的空占位行仅限仍有有效行且明确提示未读全的情况。连接切换不沿用上一连接的数据。
+- DAG 列表首屏最多 100 个。可见总数大于已读行数或无法确认时，总览与流水线视图提示“仅部分流水线”。
+  每次最多并发 8 个运行列表请求；某个 DAG 的运行读取失败时保留该行并显示“运行未知”，不写成“还没有运行”。
 - 对返回正常的调度器、触发器和已提供的 DAG 处理器，桌面另以本次健康采样时间检查心跳。
   时间缺失、相差超过 5 分钟或明显超前时显示提醒，仍记录请求成功和原状态。5 分钟为桌面提示阈值，
   等于 10 个最长重试间隔，不替代 [Airflow 服务端各自配置的健康阈值](https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/logging-monitoring/check-health.html)。
@@ -89,7 +89,8 @@
 - 认证：先用配置中的用户名与口令换取 JWT，放在内存里，按令牌里的 `exp` 提前 60 s 续期；
   任一请求得到 401 时重新登录一次并重试，仍是 401 即报 `UNAUTHORIZED`（“用户名或口令不正确”）。
   并发的请求共用同一次登录。登录被拒后暂停 30 s 再试，连续被拒时逐次加倍，最长 5 min，
-  避免轮询用错误口令反复登录；修改并保存连接后立即重试。
+  避免轮询用错误口令反复登录；保存连接、手动刷新或再选一次当前连接都立即重试一次。
+  被限流（429）时的等待时间由服务端决定，手动刷新不缩短。
   JWT 不写入磁盘。
 - 路径中的 `dag_id`、`dag_run_id`、`task_id` 逐段百分号编码（兼容含 `:` 与 `+` 的运行 ID）。
 - 状态：DAG 运行 `queued`、`running`、`success`、`failed`；任务实例另有 `scheduled`、`up_for_retry`、
@@ -120,7 +121,7 @@
 | 作业目录 | 作业视图可见时 | 60 s，另可手动刷新 |
 | DAG 列表与运行柱 | 总览或流水线视图可见时 | 10 s |
 | 所选 DAG 的形状 | 第一次选中它时读一次 | 不轮询；切换连接后重新读取 |
-| 所选 DAG 的运行 | 流水线视图可见时 | 有 queued 或 running 时 3 s，否则 15 s |
+| 所选 DAG 的运行 | 流水线视图可见时 | 有 queued 或 running 时 3 s，否则 15 s；所选运行不在列表中且未结束时，同时按 ID 读取它，已被删除则改选最新一次 |
 | 所选运行的任务实例 | 同上 | 运行未结束时 3 s，结束后停止 |
 
 同一类数据同时只有一个请求在途：上一次还没返回时跳过这一轮，不排队。节能模式把表中其余的间隔放慢到三倍；

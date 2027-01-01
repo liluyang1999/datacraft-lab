@@ -515,7 +515,9 @@ nodes is out of reach. A GitHub runner, however, can be a swarm of one node.
   one (`docker stack rm datacraft` keeps the volumes).
 - One node proves nothing about placement, failover or traffic between nodes. Encryption between
   nodes needs ESP (IP protocol 50) to pass, which only a second node can show; while every service
-  is pinned to `DATACRAFT_DATA_NODE`, no service traffic crosses nodes at all. A second node was
+  is pinned to `DATACRAFT_DATA_NODE`, no traffic between services crosses nodes. A request to the
+  published UI port of another node does: the routing mesh forwards it over Docker's `ingress`
+  network, which is not encrypted by default, so the gateway belongs in front of the data node. A second node was
   tried once by hand on 2026-10-11, with two nested Docker engines on one machine: deployed from a
   manager, every task ran on the other node, the routing mesh answered on the node without tasks,
   and calls from a container on the manager to the API on the data node travelled in ESP (the
@@ -527,6 +529,27 @@ nodes is out of reach. A GitHub runner, however, can be a swarm of one node.
 - The network stays attachable, which the rehearsal uses for its own check, so a container started
   on any node of the swarm can join it. It then meets an API that demands its token and a Redis
   that demands its password, but only trusted nodes may join the swarm.
+- Since 2026-12-31 the wait for current tasks is a script of its own, `deploy/scripts/swarm-check.sh`,
+  so an operator applies the rehearsal's rule to a real deployment: every long-running service runs
+  the tasks of its current specification, the same ones for a minute. `docker stack deploy` returns
+  before that, and `docker service ls` shows a service that runs its previous configuration as
+  healthy. `deploy/scripts/swarm_tasks.py` compares whole container specifications, for this script
+  and for `airflow-init.sh`, because a changed `.env` may keep the image. It looks at every task, not
+  only at those that should run: the one Docker rejected holds the reason. It prints states and
+  Docker's errors, never a specification, which holds the secrets.
+- Since the same day backups are a script too, `deploy/scripts/backup.sh`, for Compose and Swarm. A
+  copied command left half a file under a final name when it failed, and pruning old files was left to
+  the reader. The Compose rehearsal restores what the script writes. Going back after an upgrade of
+  Airflow or its FAB provider means restoring the metadata database, since migrations do not undo
+  themselves; the deployment guide has the steps.
+- Since 2027-01-01 the stack limits Airflow's parallelism to the places its workers have. Without the
+  limit the scheduler handed every ready task to Redis, and one behind a long task was failed by
+  `task_queued_timeout`. Within the limit it waits in the scheduler, which has no such deadline. The
+  two numbers are set apart in `.env`; `swarm-deploy.sh` warns when they differ, since too low a
+  value only leaves workers idle.
+- Since the same day `deploy/scripts/clean-history.sh` deletes old run records and task logs. It has
+  no default age, because what it deletes is gone, and it is no service of the stack: the operator
+  decides when, after a backup.
 
 Steps: [deployment guide](../docs/guides/deployment.md) (Chinese).
 
@@ -616,3 +639,42 @@ describes them. The desktop follows the baseline, not the other way round.
 **Consequences.** A colour change is one edit and one generator run; the specification names tokens
 instead of copying values. The prototype is static HTML drawn from sample data: it shows the target,
 and the desktop's UI tests and snapshots show what the code does.
+
+## 19. The console's views are tabs in a flat window; ink marks one thing
+
+**Status:** Accepted (2026-12-31). Keeps decision 18; replaces the look its tokens described.
+
+**Context.** The console had a side panel with the icon and the name at its top, although the window's
+title bar shows both. The panel held 208 px for six words, its connection card and buttons used
+gradients, reflections and double borders, and similar controls differed in height and corners from
+page to page.
+
+**Decision.** The six views are tabs in one 56 px bar at the top; the connection and refresh stand at
+its right end. The icon and the name exist once, in the system title bar, which `WindowFrame` paints
+in the page's colour (Windows 11; elsewhere the system's own frame stays). Tabs at the bottom were
+rejected: they suit a thumb on a touch screen, but on a desktop they lie farthest from the title bar
+and the start of the content. Four rules bind every page: one page with one layer of sheets; controls
+are flat fills 34 px high, and only an input has a line; ink marks the current view and the one main
+action; only floating layers cast a shadow. `Page` is the only layout a view may use, and
+`build.py --check` also verifies heights and spacing.
+
+**Consequences.** Every page gets the full width, and a new control has one place to take its style
+from. A seventh or eighth view still fits the 960 px minimum window; more would need groups. The
+title bar's colour is the app's third native call (`DwmSetWindowAttribute`); when it is missing or
+fails, the frame keeps the system's look and nothing else changes.
+
+## 20. Runs of the engine API have platform threads of their own
+
+**Status:** Accepted (2026-12-31). Extends decision 11.
+
+**Context.** `serve-api` answers each request on a virtual thread and ran the job on it. A job that
+computes or reads files never yields its carrier thread, and there are only as many carriers as
+processors, so on a host with few processors a full set of runs kept `/health` from answering; an
+orchestrator would restart a container that was only busy.
+
+**Decision.** A run executes on a platform thread of its own; the request's virtual thread waits for
+it and interrupts it when the server stops. `--max-concurrent-runs` already bounds their number.
+
+**Consequences.** Health checks and `/status` answer while every place is taken, which
+`RunThreadsTest` shows with a scheduler of one carrier. The cost is one thread per run in progress,
+at most the configured limit.

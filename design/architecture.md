@@ -98,7 +98,7 @@ with a message that names the allow-list and points to this section.
 | `datacraft-config` | `modules/core/datacraft-config` | `DataCraftConfig` | `common` | Enforcer rule; Spark banned |
 | `datacraft-io` | `modules/io/datacraft-io` | `StorageService`, `LocalStorageService`, `LocalFiles`, `CsvFiles`, `RemoteFileTransfer`, `SftpClient`, `SftpConfig` | `common` | Enforcer rule; Spark banned |
 | `datacraft-engine` | `modules/core/datacraft-engine` | `DataJob`, `JobCatalog`, `JobRegistry`, `JobExecutionEngine`, `JobExecutionRequest`, `JobExecutionResult`, `JobStatus`, `ParameterKeys`, `BuiltInJobs` | `common` | Enforcer rule; Spark banned |
-| `datacraft-jobs` | `modules/processing/datacraft-jobs` | `JvmJobs`, `CsvProfileJob`, `FileChecksumJob`, `InputFiles` | `common`, `engine`, `io` | Enforcer rule; Spark banned |
+| `datacraft-jobs` | `modules/processing/datacraft-jobs` | `JvmJobs`, `CsvProfileJob`, `CsvQualityJob`, `FileChecksumJob`, `InputFiles` | `common`, `engine`, `io` | Enforcer rule; Spark banned |
 | `datacraft-spark` | `modules/processing/datacraft-spark` | `AbstractSparkDataJob`, `SparkJobs`, `SparkRuntimeConfig`, `SparkSessions`, `DataFrames`, path guards | `common`, `engine`; Spark (`provided`) | Enforcer rule |
 | `datacraft-api` | `modules/interfaces/datacraft-api` | `EngineHttpServer`, `EngineHttpServerConfig`, `EngineJson`, `HttpJsonResponse` | `common`, `engine` | Enforcer rule; Spark banned |
 | `datacraft-cli` | `modules/interfaces/datacraft-cli` | `Runner`, `CliParser`, `CommandLineArgs`; the shaded jar | every module | none: the composition root |

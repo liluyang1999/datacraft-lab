@@ -18,8 +18,8 @@
   仍可见且已存储，以及总览清除本机作业历史时保留远端流水线历史。
 - `SettingsViewTest` 检查连接字段、等待上限与本机位置都有独立关联标签，普通输入的可访问文本仍为真实值，
   令牌与口令仍为密码框。流水线 JSON 与备注也使用可见关联标签。
-- `ThemeContrastTest` 读取实际 CSS，对浅色与深色各检查 15 对文字和背景，最低比值为 4.5:1；覆盖提示文字、
-  正文、次要文字、状态文字、按钮和侧栏。该测试只证明这些配色组合，键盘、控件语义和原生无障碍仍由各自测试验证。
+- `ThemeContrastTest` 读取实际 CSS，对浅色与深色检查文字和背景：正文与次要文字对每一种底色、状态文字、
+  主按钮的三种状态、分段、计数与提示至少 4.5:1，输入提示至少 5.5:1，焦点环至少 3:1。该测试只证明这些配色组合，键盘、控件语义和原生无障碍仍由各自测试验证。
 
 2026-11-05 新增作业查找与质量检查回归：中文名称/说明和类型组合筛选、无匹配空态、
 隐藏当前作业时保留编辑上下文、外部跳转恢复选择；重复参数名和有值无名的行在提交前拦截，
@@ -55,15 +55,18 @@
 | 安装包 | 默认目录静默安装与卸载登记、启动已安装的应用、运行中拒绝安装、修复、拒绝降级、卸载保留数据目录、自选目录安装与卸载 | `cicd/desktop/verify_install.py`（CI 用机器级安装包，本机用 `--fixture` 每用户变体）；源码契约由 `tests/ci/test_installer.py` 覆盖 | Windows x64、Inno Setup 6 |
 | 运行范围与日志 | 0、99、100、101、200、201 个映射实例；缩页、跨页重复、权限丢失、总数变化、旧卡片与同名运行隔离；从任务图按回车读第 101 个映射实例的第 2 次尝试；人工输入等待不能显示正常 | `AirflowClientTest`、`PipelinesModelTest`、`CompactContentTest`、`MonitorModelTest`、`MainWindowTest` | 合成 HTTP 响应，窗口测试需要图形环境 |
 | 实时监控 | 引擎状态与 Airflow 导入错误、资源池、全局任务实例的解析与请求参数；提醒规则（失败先于警告、拒绝数只在同一引擎进程内累计）；延迟统计；可见与最小化时的轮询间隔；切换连接清空 | `LiveClientsTest`、`AlertsTest`、`LatencyStatsTest`、`MonitorModelTest`、`MeterAndSparklineTest` | 无需显示器（`MeterAndSparklineTest` 只做布局） |
+| 窗口外壳 | 标题栏颜色随主题与高对比度变化；六个视图标签的点按、方向键与快捷键，蓝印对准当前视图，提醒计数不移动其他标签 | `WindowFrameTest`、`ShellContentTest`、`MainWindowTest` | 图形环境；标题栏颜色一项仅 Windows |
 | 单实例 | 同一数据目录的第二次启动唤回第一个，另一个目录互不影响，关闭后释放 | `SingleInstanceTest` | 本机文件系统 |
 
 测试代码在 `tests/jvm/datacraft-desktop/java/`（仓库的测试都在 `tests/` 下）。单元到界面测试由
 `./mvnw -Pdesktop -pl :datacraft-desktop -am verify` 运行；这个可选反应堆同时运行父工程，
 因此包含位于 `tests/jvm/` 下的测试源码格式检查，默认后端反应堆仍不构建桌面。CI 的 `desktop` 矩阵在
 Windows 与 Linux/Xvfb 下运行它，用 `cicd/build/check_test_counts.py --project desktop` 核对实际执行数：
-Linux 至少 305 项，Windows 至少 308 项。后者另测真实控件、本机文本范围与 UIA 属性契约。各自只运行本平台保险库测试，
+Linux 至少 369 项，Windows 至少 373 项。后者另测真实控件、本机文本范围、UIA 属性契约与标题栏颜色。各自只运行本平台保险库测试，
 `verify` 不运行 `e2e` 测试。通过时把数目写成公开注解；再运行打包脚本，
 把界面截图、全部启动样本和原生库来源清单保存为带平台名称的构件。
+在本机运行时会在桌面上短暂打开真实窗口，不要关闭它们：窗口一关，JavaFX 就丢弃它的样式，之后的检查会报
+`Could not resolve '-dc-…'` 或界面停顿，这不是程序缺陷。调用栈里有 `WindowPeerListener.closing` 就是这种情况。
 
 `CacheSyncTest` 用临时 SQLite 触发器令第二次删除失败，验证两张表都回滚、没有提前发送通知，
 随后重试只清一次并保留草稿。窄窗滚动到本机数据区后，`MainWindowTest` 检查刷新和清除按钮边界，

@@ -127,6 +127,9 @@ task-owned temporary file; the wrapper reads it after Spark exits and removes it
 failure. This avoids treating Spark shutdown logs as results. `row_count` receives the conversion's
 `metrics.rows` as `expectedRows` and fails when the persisted dataset count differs.
 
+A key of the trigger conf that the DAG does not know, such as a misspelt `output`, fails the first
+task before anything is read or written; Airflow alone would ignore it and use the default path.
+
 Both data DAGs accept `schema` (Spark DDL, empty means infer), `inferSchema`, `multiLine`, `header`,
 `delimiter` and `encoding` (default `UTF-8`; name the file's charset, for example `GBK`) in trigger
 configuration. A file that is not valid text in its encoding fails the conversion instead of being

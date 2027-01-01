@@ -4,7 +4,7 @@
 
 ```
 ┌──────────────────────────── ui ────────────────────────────┐
-│ shell（窗口、侧栏、顶栏、通知）  views（总览、作业、流水线、活动、设置）│
+│ shell（窗口、顶栏、通知）  views（总览、作业、流水线、监控、活动、设置）│
 │ components（状态环、运行柱、DAG 图、时间线、参数编辑器…） theme（CSS、字体、图标）│
 └───────────────▲──────────────────────────────▲─────────────┘
                 │ 属性绑定（只在 FX 线程）        │ 用户操作
@@ -38,9 +38,9 @@
 | `desktop.store` | `LocalStore`（连接、迁移、写入串行化）、`SettingsRepository`、`TriggerRepository`、`ProfileRepository` 与 `Profile`、`PresetRepository`、`RecentRunRepository`、`ActivityRepository`、`SecretVault`（`DpapiVault`、`FileKeyVault`） |
 | `desktop.service` | `Session`（当前连接与两个客户端）、`ProfileService`（连接配置、测试连接、内存中的秘密）、`ConnectionMonitor` 与 `BackendStatus`、`Poller` 与 `Ticker`（含失败退避）、`JobService`、`PipelineService`、`TriggerService`、`MonitorService`（监控的实时数据：引擎状态、运行与等待的任务、资源池、导入错误，各部分独立成败）、`JobCatalog`（已知参数）、`ActivityLog`、`Messages`（出错时的说明） |
 | `desktop.viewmodel` | `StatusModel`、`OverviewModel`、`JobsModel`、`PipelinesModel`、`MonitorModel`、`ActivityModel`、`SettingsModel`；`Alerts`（由后台状态与实时数据推出的提醒，纯函数）、`LatencyStats`（延迟与可用性）；`ParamRow`（可观察参数行）、`ParamForm`（共享参数构造与收集规则）、`DagRow`、`Labels`（状态与类型的中文名）、`Visibility` |
-| `desktop.ui.shell` | `MainWindow`、`Navigator`（视图切换与懒加载）、`Sidebar`（含提醒计数）、`BrandMark`（侧栏标志）、`TopBar`、`Toasts`、`Drawer`（侧滑面板）、`Dialogs`、`AppIcon` |
+| `desktop.ui.shell` | `MainWindow`、`Navigator`（视图切换与懒加载）、`WindowFrame`（把系统标题栏涂成页面底色）、`TopBar`（视图标签、连接与刷新）、`ViewTabs`（六个视图、滑动的蓝印与提醒计数）、`ConnectionSwitch`（两端状态与切换连接）、`Toasts`、`Drawer`（侧滑面板）、`Dialogs`、`AppIcon` |
 | `desktop.ui.view` | 六个视图（含 `MonitorView`），各自只做布局与绑定；`Segments`（运行柱的高度、提示与选择键）、`RunTimes`（开始时间和本地、UTC 核对） |
-| `desktop.ui.component` | 图形：`StatusRing`（状态环）、`Donut`（结果构成）、`RunBars`（运行柱）、`TimeStrip`（最近运行的时间线）、`TaskGraph` 与 `GraphLayout`（DAG 图及其纯函数布局）、`RunMark`（勾与叉）、`BusyRing`（等待中的转圈）、`Sparkline`（延迟折线）、`Meter`（容量格与容量条）；日志：`LogPager`（每页 100 行、末页跟随、关闭释放监听）；表单与布局：`ParamEditor`、`EmptyState`、`Rows`（短列表的就地更新）、`Controls`（含提示用的 ⓘ 与标签片）、`Icons`（`Glyph` 枚举的线条图标）、`Tones` |
+| `desktop.ui.component` | 布局：`Page`（每一页的唯一布局：居中的一列区块、标题与纸页，视图不自定宽度、间距和底色）；图形：`StatusRing`（状态环）、`Donut`（结果构成）、`RunBars`（运行柱）、`TimeStrip`（最近运行的时间线）、`TaskGraph` 与 `GraphLayout`（DAG 图及其纯函数布局）、`RunMark`（勾与叉）、`BusyRing`（等待中的转圈）、`Sparkline`（延迟折线）、`Meter`（容量格与容量条）；日志：`LogPager`（每页 100 行、末页跟随、关闭释放监听）；表单：`ParamEditor`、`EmptyState`、`Rows`（短列表的就地更新）、`Controls`（含提示用的 ⓘ 与标签片）、`Icons`（`Glyph` 枚举的线条图标）、`Tones` |
 | `desktop.ui.theme` | `ThemeManager`（浅色、深色、跟随系统）、`Fonts`（中文用系统字体，数字用内置 Barlow）；样式表 `base.css`，以及由 `design/ui/build.py` 从设计令牌生成的 `light.css`、`dark.css` |
 | `desktop.ui` | `Motion`（全部动效与“减少动效”）、`FxWatchdog`（FX 线程停顿监测） |
 | `desktop.util` | `Fx`（FX 线程的执行器）、`Latest`（只移交最新值）、`Lists`（按主键就地更新）、`Maps`（保序、可含 null 的不可变副本）、`Formats` |
@@ -89,7 +89,8 @@
 草稿以逐行不可变快照保存参数定义、原始键和值，切换作业时重新构造可观察行。因此尚未命名、重名
 或完全空白的行也能保留，不会在转成请求参数映射时被合并。运行和保存预设前先检查键结构：去除
 键两端空白后不得重复，有值的行必须有键；运行另检查必填参数，预设可以保留为不完整模板。
-通过校验后才生成请求或预设的键值映射，空白值沿用后台默认值。预设应用还要核对所属作业名，
+通过校验后才生成请求或预设的键值映射，空白值沿用后台默认值；`delimiter` 是例外，空格与制表符是有效的分隔符，
+制表符可写作 `\t`。预设应用还要核对所属作业名，
 异步读取仍遵守连接与选择代次约束。逐行草稿仅保留在当前会话内，持久预设仍使用既有存储结构。
 
 作业与流水线通过独立的 `ParamRow` 和 `ParamForm` 共享这些参数规则，`ParamEditor` 不依赖
@@ -172,11 +173,12 @@ Rows 只更新变化的流水线泳道
 
 1. `Launcher` 确认 Java 不低于 25、JavaFX 可用，否则打印一行原因并退出（退出码 2）。
 2. `Launcher` 初始化 `~/.datacraft` 与日志，另起线程打开 SQLite 并迁移、读入设置、创建各服务，
-   同时启动 JavaFX 工具包；两者大约同时就绪。打不开本机数据（例如结构比应用新）时，窗口只显示原因并退出。
+   同时启动 JavaFX 工具包；两者大约同时就绪。打不开本机数据（例如结构比应用新，
+   或数据目录无法写入）时，窗口只显示原因并退出。
 3. 按屏幕可用区域计算初始尺寸或修正保存的位置，显示窗口与外壳并直接呈现首个视图；
    其余视图首次打开时才创建（懒加载）。后续切换才淡入，快速再次切换会停止旧动画并恢复原缓存策略。
 4. 等待第一个布局脉冲结束，在下一脉冲记录首帧；这个软件计时点不等于显示器的物理呈现时间。
-5. 随后绘制图标、恢复上次连接并启动健康检查；3 s 后启用 `FxWatchdog`。各阶段的 OS 进程年龄估计写入日志。
+5. 随后绘制图标、恢复上次连接（失败时以通知说明原因）并启动健康检查；3 s 后启用 `FxWatchdog`。各阶段的 OS 进程年龄估计写入日志。
 
 入口、日志配置、存储开始及后续阶段同时记录进程累计 CPU 时间，便于区分实际计算与启动等待；
 入口观测保留当时的时间，不把稍后的日志配置时间误记为进入 `main` 的时刻。
@@ -218,7 +220,7 @@ Windows 安装包由 `build.bat` 生成：`cicd/desktop/build_installer.py` 用 
 已打开日志绑定连接、DAG、运行、任务、映射序号和尝试次数。新页缺少该尝试或任务页读取失败时关闭抽屉，
 切换作用域清空内容、废弃在途日志。任务图与全局监控使用独立的读取预算，见[接口约定](api-integration.md)。
 
-`MonitorModel` 随窗口创建，而不是随视图：侧栏的提醒计数需要它。视图在屏幕上时每 5 s 读取一次（节能 15 s），
+`MonitorModel` 随窗口创建，而不是随视图：视图标签上的提醒计数需要它。视图在屏幕上时每 5 s 读取一次（节能 15 s），
 离开时每 60 s，窗口最小化时停止；一次读取由 `MonitorService.live()` 并行发出四个请求（引擎 `/status`、
 Airflow 的任务实例、资源池、导入错误），各部分独立成功或失败。失败时保留该部分上次的值，
 提供可打开的原因并合并为一条提醒。旧引擎的 404 清空状态和版本，仍按兼容模式处理。

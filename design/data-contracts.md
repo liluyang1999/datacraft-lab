@@ -128,6 +128,24 @@ than UTF-8, one short read of each file), and a wrong encoding whose bytes happe
 the named charset is not detected otherwise (UTF-8 text without a mark is always valid
 ISO-8859-1, and often valid GBK).
 
+The same pass requires some text. An export that broke off at once leaves a file of zero bytes or
+of line ends only; with a `schema` Spark would read it as zero rows, and the default overwrite would
+replace good output with an empty dataset. `csv-to-parquet` and `row-count` fail with "requirement
+failed: input is empty: it holds no line of text". A batch that has no records says so with a header
+line. With `header=false` there is no such line, so a batch without records cannot be told from one
+that broke off, and it fails as well: do not start the job for it. Blanks and NUL characters, which a
+full disk can leave, are no text. The rule looks at the input as a whole: an empty file beside others
+with records is normal, since Hive and MapReduce write one for every task without rows.
+
+A file has one kind of line ending. The reader learns it from the first line, so a file that starts
+with LF and goes on with CRLF would keep a carriage return at the end of every later record. When
+the last column's name or any of its values ends in one, `csv-to-parquet` fails before it writes:
+"requirement failed: input mixes line endings: values of the last column (<name>) end in a carriage
+return; write the file with one kind of line ending, and no carriage return at the end of a quoted
+value". The last column is the last one of the files, not a partition column taken from their paths.
+Most other types already fail as a malformed record. `DOUBLE` does not, because its parser ignores
+the character, so an inferred last column of that type is looked at as text.
+
 Since 4.0 Spark's readers accept only UTF-8, ISO-8859-1, US-ASCII and the UTF-16/32 family by
 themselves. For any other charset the job sets `spark.sql.legacy.javaCharsets=true` on its own
 session, which makes Spark use the JDK's charsets; no other session sees the setting.
@@ -147,7 +165,42 @@ spark-submit --master 'local[2]' --class com.example.datacraft.cli.Runner \
   --param 'schema=id STRING, amount DECIMAL(22,4), note STRING' --json
 ```
 
-`inferSchema=false` preserves text columns when no schema is supplied.
+`inferSchema=false` preserves text columns when no schema is supplied. Without inference the value
+of a partition directory is text as well: `store=001` stays `001` unless `schema` declares `store`
+with another type. With inference it is the number 1, like a column of the file.
+
+Inference recognises dates and timestamps in the spellings Spark reads by default, such as
+`2026-01-05`, `2026-01-05 10:20` and `2026-01-05T10:20:30.5+08:00`; a column that holds both is a
+timestamp in whatever order its rows come. Three kinds of values that Spark would change stay text,
+with their whole column: a time without a date, `08:30` or `T08:30`, to which Spark adds the day of
+the run, so the same file would give another value tomorrow; a month or a part number, `2026-01` or
+`1234-5`, which it reads as the first day of a month; and a number with a type suffix, `12D` or
+`12F`, which it reads as 12. A column declared `TIMESTAMP` or `DOUBLE` in `schema` is read as Spark's
+cast reads it. The checks of inferred types cost one more pass over the input, and only when it has
+a `TIMESTAMP` or a `DOUBLE` column.
+
+A partition column that the files hold as well keeps its place in the files and takes its value from
+the directory. This works with inferred types or `inferSchema=false`; Spark leaves the column out of
+a declared schema, so the header does not match it and the job fails.
+
+A declared `DECIMAL(p,s)` rounds what does not fit its scale: under `DECIMAL(10,2)`, `1.005` is
+stored as `1.01` and the job succeeds. Declare the scale the source really has. A value with more
+digits before the point than the type holds fails as a malformed record.
+
+A declared `DECIMAL` takes a point as the decimal mark. Spark by itself drops every comma, so `19,99`
+would be stored as 1999 and the job would succeed. A comma is accepted only where it can be nothing
+but a thousands separator: before a point, `1,234.50`, or several times, `1,234,567`. Any other fails
+before anything is written, with "requirement failed: input has a comma in the DECIMAL column <name>
+that is not surely a thousands separator; write the numbers with a point before the decimals". That
+includes `1,234`, which is one amount in Boston and another in Berlin. The check costs one more pass,
+only for a schema with a `DECIMAL` column. Inferred types keep such a column as text.
+
+A file that does not fit its columns fails with "Cannot read <file>: a record does not fit the
+columns or their types"; the record itself is not quoted, because messages are stored and displayed.
+When the header does not match, the message names the first difference, for example "Cannot read
+<file>: the header does not match the columns. Expected: amount but found: total". Without a schema
+every column needs a name of its own in the header: Spark names a column without one `_c1`, after its
+position, and then misses that name in the file.
 
 ## Write and verification behavior
 
@@ -166,7 +219,8 @@ skips names starting with _ or .)", in `csv-to-parquet` before anything is writt
 `row-count` instead of counting 0. Spark's file listing ignores names that start with `_` or `.`,
 so such a file, a directory holding only such files and an empty directory would otherwise read as
 zero rows whenever a `schema` is given, and the default overwrite would replace the destination
-with an empty dataset. A header-only file is a data file: it converts to zero rows.
+with an empty dataset. A header-only file is a data file: it converts to zero rows. A file without
+any text is not (see [CSV and numeric precision](#csv-and-numeric-precision)).
 
 | Mode | Existing destination | `metrics.rows` |
 | --- | --- | --- |
@@ -524,6 +578,11 @@ its place from the capacity check until its job returns, whether it succeeds, fa
 runs that wait inside a job (a Spark job for the session, `csv-profile` for its turn) count too
 and the number of waiting requests stays bounded. `GET /jobs`, `/status`, `/health` and requests
 rejected before the capacity check take no place.
+
+Each run has a platform thread of its own, while requests are read and answered on virtual threads.
+A run that only computes therefore never keeps `/health` or `/status` from answering, however few
+processors the container has. A run whose request is interrupted because the server closes is
+interrupted too.
 
 Query keys and values must be percent-encoded UTF-8; `+` in the query decodes to a space. For
 example, against the port that Compose publishes on loopback:

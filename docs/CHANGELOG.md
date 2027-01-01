@@ -27,8 +27,8 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   for two or more hosts, with backups and upgrades.
 - 数艺工坊, the desktop console: overview, jobs, pipelines, the new 监控 view (alerts, the engine's
   load and counters, Airflow's components, latency and availability of both backends, running tasks,
-  pools, DAG import errors) with an alert count in the sidebar, activity, and settings with an About
-  section. One running copy per data folder: a second start brings the window forward. Settings and
+  pools, DAG import errors) with an alert count beside its name, activity, and settings with the
+  versions in use. One running copy per data folder: a second start brings the window forward. Settings and
   caches stay in `~/.datacraft`.
 - A Windows installer, `Setup.exe` from `build.bat`: a machine-wide install with a Chinese wizard into
   `C:\Program Files\DatacraftLab` or a chosen folder, the name 数艺工坊 in the Start menu and in
@@ -54,9 +54,25 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
 - Settings displays separate run and activity counts. Ctrl+R refreshes them without changing
   connection drafts. Usage covers managed files only. Empty or unreadable caches cannot be cleared.
   The directory preview reveals the full path on focus or hover.
+- `deploy/scripts/swarm-check.sh` waits until every long-running service of the Swarm stack has run
+  the tasks of its current configuration for a minute, and names the services that do not with
+  Docker's reason.
+- `deploy/scripts/backup.sh` backs up the metadata database and the data volume of a Compose or Swarm
+  deployment. Only a backup that was read back gets its final name, and
+  `DATACRAFT_BACKUP_KEEP_DAYS` removes old ones after a success. The deployment guide has the steps
+  to restore one and to go back after an upgrade.
+- `deploy/scripts/clean-history.sh DAYS` deletes the run records and task logs of a deployment that
+  are older than DAYS; neither was ever removed before, so both grew without end.
 
 ### Changed
 
+- 数艺工坊 has a new look and a new way around. The six views are tabs at the top of the window
+  (click, Ctrl+1 to Ctrl+6 or the arrow keys) instead of a side panel; the icon and the name appear
+  once, in the window's title bar, which takes the colour of the page. The connection with the state
+  of both backends sits at the top right. Every control was redrawn to one flat style: quiet fills,
+  one height, one set of corners, ink for the current view and the one main action.
+- Texts are shorter and say one thing one way: 还没有运行 for nothing yet, 读取失败 for a failed read,
+  未更新 for old data, 仅部分 for an incomplete list.
 - The design prototype takes the same product version as the desktop from the root POM.
 - The Windows gate checks both a retained profile and a separate backup created by the
   historical desktop. Installer handoff requires the matching two-package evidence and checksum.
@@ -71,9 +87,48 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
 - The keyboard stays inside an open drawer, also when a control in it is disabled, and closing it
   returns the focus to where it was opened.
 - Compose and Swarm give PostgreSQL 90 seconds to stop, enough for its closing checkpoint.
+- `csv-to-parquet` and `row-count` fail on a CSV without any text, also with `header=false`, where
+  zero bytes used to count as zero rows. A pipeline whose batch may be empty should not start the
+  job for it. A file of blanks or NUL characters is such a file as well.
+- With inferred types, months (`2026-01`), part numbers that look like one (`1234-5`) and numbers
+  with a type suffix (`12D`) stay text in `csv-to-parquet`; they used to become a date or a number.
+  Without inference the value of a partition directory is text too: `store=001` stays `001` unless
+  the schema declares another type for it.
+- The two data DAGs fail on a trigger parameter they do not know. Airflow ignores it, so a misspelt
+  `output` used to overwrite the default dataset.
+- Swarm runs at most `AIRFLOW_PARALLELISM` tasks at once, like Compose; the value has to equal the
+  places of the workers, and `swarm-deploy.sh` says when it does not.
+- Dialogs are as high as their text, and an action that cannot be undone is coloured as one. A
+  parameter still to be filled in is a neutral hint instead of a red error.
 
 ### Fixed
 
+- A comma in a column declared `DECIMAL` no longer changes the amount: `19,99` was stored as 1999 and
+  the job succeeded. Such a file fails now, unless the comma can only separate thousands.
+- A file that Spark cannot read is reported with the reason (the header's first difference, or a
+  record that does not fit) instead of an error code, and without quoting the data.
+- A Swarm task that waited behind a long one was failed by Airflow after half an hour.
+- `swarm-check.sh` no longer waits for an update that Docker calls paused although every task runs.
+- The schema field of the trigger form in Airflow's web pages may stay empty.
+- The console says so when the last connection cannot be restored, when its data folder cannot be
+  written, and when a pipeline run is refused after the panel was closed. A request that never left
+  the machine is a plain refusal and leaves nothing to confirm.
+- A new run of a job no longer shows the result of the one before while it waits. A double click on
+  the run button runs the job once. Closing the console records the runs it was waiting for.
+- A wait limit that is no number falls back to the last one. A window closed while minimised comes
+  back where it was. Log messages of several lines are shown, counted and paged as such.
+- An engine that runs as many jobs as it has processors still answers `/health` and `/status`: every
+  run has a thread of its own, which is interrupted when the server stops.
+- A Spark job refuses an empty CSV file and one that mixes line endings, with the reason, instead of
+  reporting a success without columns or values that end in an invisible character. With inferred
+  types, a column that holds a time without a date stays text instead of getting the date of the run.
+- A log answer over 16 MiB is refused instead of exhausting the console's memory, and an open log
+  keeps its last million characters and says how many lines it left out.
+- A blank or tab delimiter reaches the job (a tab is typed as `\t`), and presets keep it.
+- When the local data cannot be opened, the console says why and stops, instead of an empty window.
+- Availability on the monitor counts every answered check, also one that reports a problem or a
+  refused sign-in; only an unreachable backend counts as down. A deployment without a triggerer no
+  longer shows it as a fault.
 - The engine API closes a connection whose request has not arrived in full after 30 seconds, reads
   and ignores at most 64 KiB of a run request's body (413 `request_too_large` beyond that), and
   frees a run's place only after `/status` stopped listing it.
@@ -81,13 +136,19 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   requests share one Airflow sign-in, and a refused password is not retried on every poll.
 - A focused task card is scrolled to where the page puts it even when new data moves it at that
   moment.
-- The connection menu in the sidebar opens on the first click. A success message no longer pushes
+- The connection menu opens on the first click. A success message no longer pushes
   an unread failure off the screen, also when three of them are open. Hover texts wrap.
 - When one stored secret cannot be opened, only that one is asked for and the other is kept;
   saving no longer erases the one left blank.
 - An https address that leads to a plain http port is reported as a wrong address, not as an
   interrupted request. A refresh by hand also ends the back-off after failures, and an address
   with an invalid host name or a query says so.
+- An active run stays selected and up to date when more than 25 newer runs exist, and a run that was
+  deleted gives way to the newest. Before, its tasks kept the last state for ever.
+- Refreshing, or choosing the active connection again, retries an Airflow sign-in that was refused,
+  and choosing it again keeps an edited connection form.
+- A finished run whose answer is too large to read is recorded as an unknown outcome, not a failure.
+- Names with an underscore are shown as they are on buttons and in the connection menu.
 - A pipeline opened from the overview comes into view although the list arrives after it. After a
   switch of connections the remaining runs of the old list are no longer requested.
 - After a lost Airflow trigger response the console checks the original run ID, including after

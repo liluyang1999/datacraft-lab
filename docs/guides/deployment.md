@@ -169,11 +169,28 @@ PostgreSQL 18 数据卷挂在 `/var/lib/postgresql`，数据写入 `/var/lib/pos
 脚本要加上 `Authorization: Bearer <令牌>` 请求头。从更早版本升级的已有部署不要直接套用新初始化文件，
 按顺序执行：
 
-1. 暂停 DAG 并等待运行中的任务结束。在 `git pull` 之前按第 5 节做 `pg_dump` 备份并另存 `.env`：
-   缺少必需密钥时，新的 Compose 文件连 `exec`、`ps`、`down` 都无法解析。
+1. 暂停 DAG 并等待运行中的任务结束。在 `git pull` 之前按第 5 节备份并另存 `.env`：
+   缺少必需密钥时，新的 Compose 文件连 `exec`、`ps`、`down` 都无法解析。旧版本里还没有 `backup.sh` 时，先用下面的
+   命令备份数据库，命令成功结束才算数：
+
+   ```bash
+   umask 077
+   mkdir -p backups
+   docker compose -f deploy/compose/docker-compose.yml exec -T postgres \
+     sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "backups/metadata-$(date -u +%Y%m%dT%H%M%SZ).dump"
+   ```
+
 2. 需要回退能力时先保留当前镜像，例如 `docker tag datacraft/airflow:latest datacraft/airflow:pre-upgrade`，
-   `datacraft/jvm` 同理；重建会覆盖 `latest`。回退需要旧版代码、旧镜像与升级前的数据库备份三者一致。
-3. `git pull` 后运行 `bash deploy/scripts/build-images.sh`。
+   `datacraft/jvm` 同理；重建会覆盖 `latest`。回退需要旧版代码、旧镜像与升级前的数据库备份三者一致：
+   按[第 5 节的恢复步骤](#恢复)执行第 1 至第 3 步，检出升级前的提交并放回当时的 `.env`，用 `docker tag` 把两个
+   `pre-upgrade` 镜像改回 `latest`，再执行第 5 步。
+3. `git pull` 后运行 `bash deploy/scripts/build-images.sh`，并更新数据库镜像；Compose 不会自己去取 `postgres:18`
+   的安全更新：
+
+   ```bash
+   docker compose -f deploy/compose/docker-compose.yml pull postgres
+   ```
+
 4. 检查 `.env`：五个必需密钥（含 `DATACRAFT_API_TOKEN`）都要有值；`compose-up.sh` 还要求它们与
    `AIRFLOW_ADMIN_PASSWORD` 通过上文的强度检查：每个值至少 32 个字符、六个值互不相同，Fernet 密钥须是
    32 字节的 URL 安全 base64 编码。
@@ -304,7 +321,7 @@ LocalExecutor 流程，并验证 PostgreSQL 备份恢复；正式云主机还需
 
 Compose 默认 `AIRFLOW_PARALLELISM=1`、`AIRFLOW_PARSING_PROCESSES=1`、API worker 为 1，
 `DATACRAFT_SPARK_MASTER=local[2]`。减少小主机上多个 DAG 同时启动 Spark JVM 的内存竞争。
-前三项只在 Compose 生效，Swarm 的并发见第 6 节。
+Swarm 的并发由 `AIRFLOW_PARALLELISM` 与 worker 的位置数共同决定，见第 6 节。
 DAG 自身还有 `max_active_runs=1`；它只是每个 DAG 的限制，不能代替全局并发限制。
 如果直接调用 JVM API 或手动启动 Spark，它们不受 Airflow 并发控制，应避免和大任务同时运行。
 JVM API 自身同时最多执行 4 个作业，超出的运行请求得到 503；对同时到达的 `csv-profile` 请求逐个处理
@@ -320,7 +337,7 @@ Swarm 的重启策略拉起新实例，而不是留下一个不再响应请求�
 
 Compose 与 Swarm 的每个服务都使用 json-file 日志，每个容器最多 3 份、每份 10 MB。
 **这不清理 Airflow 任务日志、数据库历史或数据输出。**
-为这些持久数据单独制定保留期和容量告警：先备份、确认过期范围，再用对应工具清理。
+前两者按[第 5 节](#清理历史)定期清理；数据输出要单独制定保留期。磁盘要有容量告警。
 不要把失败任务记录全部删掉来表示系统健康，也不要无限累积备份版本。R2 是备份候选；当前 Spark
 没有配置 S3A，不能直接把本地路径换成 `s3://` 就视为已经支持。
 
@@ -329,23 +346,111 @@ Compose 与 Swarm 的每个服务都使用 json-file 日志，每个容器最多
 需要同时保护：PostgreSQL 元数据、Fernet/JWT 等配置、所用镜像版本（DAG 与 jar 已打包在镜像中）、
 `datacraft-data` 中的业务文件，以及需要保留的任务日志。存储快照与数据库一致性备份不是同一回事。
 
-以下演示数据库备份；目标文件必须是新路径，`noclobber` 防止覆盖。目录权限限制为当前用户：
+### 备份
+
+元数据库与业务文件由一个脚本备份，Compose 与 Swarm 相同。它在存放数据卷的主机上运行，Swarm 部署就是数据节点
+（`DATACRAFT_DATA_NODE`，那里也要有一份仓库）：
 
 ```bash
-umask 077
-mkdir -p backups
-backup="backups/airflow-$(date -u +%Y%m%dT%H%M%SZ).dump"
-(set -o noclobber; docker compose -f deploy/compose/docker-compose.yml exec -T postgres \
-  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup")
+bash deploy/scripts/backup.sh              # 写入 backups/；也可以在后面给出另一个目录
 ```
 
-只有命令成功且恢复测试通过才可标记为有效备份；失败会留下不完整文件，应核对该次新建路径后移除。
-暂停写入任务后再备份业务文件与配置，以维持同一恢复点。按既定保留期加密上传到选定备份存储，
-记录校验和，保留异机副本。示例外部备份费用不是已经配置了自动上传。
+每次生成三个文件：`metadata-<UTC 时间>.dump`（数据库）、`data-<UTC 时间>.tar.gz`（业务文件）与
+`backup-<UTC 时间>.sha256`（两者的校验和）。两个备份都先读回检查，再改成这个名字；任何一步失败都以非零状态退出，
+不留下半个文件，也不删除旧备份。所以有正式名称的文件就是完整的备份。
 
-恢复时先在隔离环境创建新数据库，用 `pg_restore --exit-on-error` 恢复，核对 DAG 运行记录与业务输出，
-再决定生产切换；不要直接对现有生产数据库执行 `--clean`。CI 的 `cicd/images/smoke-compose.sh`
-演示了备份到临时文件、恢复到独立测试库、检查成功运行记录、再移除测试资源的过程。
+- 脚本不停止任何服务。有 DAG 正在运行时它会提醒：数据库与文件可能不是同一时刻的。需要同一恢复点时，先暂停相关
+  DAG，等运行中的任务结束再备份。打包期间有文件被改写时，脚本会失败。
+- 任务日志在 `airflow-logs` 卷里，不在备份中。
+- `.env` 另外加密保存，不要和备份放在一起：没有原来的 `AIRFLOW_FERNET_KEY`，恢复出的数据库里已加密的连接与变量
+  无法解密。
+
+备份不会自动发生。手工执行成功一次之后，用主机的 cron 每天执行；`DATACRAFT_BACKUP_KEEP_DAYS` 让脚本在当次备份成功
+之后删除同一目录里更早的备份，不设置则全部保留：
+
+```cron
+15 2 * * * cd /srv/datacraft-lab && DATACRAFT_BACKUP_KEEP_DAYS=14 bash deploy/scripts/backup.sh >> backups/backup.log 2>&1
+```
+
+同一台主机上的备份挡不住主机丢失：按既定保留期把文件加密复制到另一处，并定期做一次恢复测试。示例外部备份费用
+不是已经配置了自动上传。
+
+### 清理历史
+
+Airflow 不会自己删除旧的运行记录和任务日志，长期运行后数据库和 `airflow-logs` 卷会一直变大。下面的脚本删除早于指定
+天数的运行记录、任务记录与日志文件。定时 DAG 最近的一次定时运行总会保留，手动触发的运行到期就删除；连接、变量和
+业务文件不受影响：
+
+```bash
+bash deploy/scripts/clean-history.sh 90
+```
+
+它与备份脚本在同一台主机上运行，Compose 与 Swarm 相同，天数必须写明。删除后只能从备份找回，所以先有当次备份，
+再放进 cron，例如每周一次：
+
+```cron
+45 3 * * 0 cd /srv/datacraft-lab && bash deploy/scripts/clean-history.sh 90 >> backups/clean.log 2>&1
+```
+
+### 恢复
+
+先在隔离环境里恢复一遍，核对 DAG 运行记录与业务输出，再决定是否用于生产。CI 的
+`cicd/images/smoke-compose.sh` 每次都用同一个备份脚本备份，把数据库恢复到独立的测试库，并检查成功的运行记录。
+
+恢复会丢掉备份之后的全部运行记录和连接改动，执行第 4 步时还有文件。标着 Compose 与 Swarm 的命令只执行自己的那一组，
+第 1 步的变量供后面几步使用：
+
+1. 选定备份，核对校验和（手工备份没有这个文件，跳过这一条），找到数据库容器。Swarm 部署在数据节点上执行：
+
+   ```bash
+   stamp=20261231T021500Z                  # 换成要恢复的那一次
+   (cd backups && sha256sum --check "backup-$stamp.sha256")
+   # Compose：
+   postgres=$(docker compose -f deploy/compose/docker-compose.yml ps --quiet postgres)
+   volume=compose_datacraft-data
+   # Swarm：
+   postgres=$(docker ps --quiet --filter label=com.docker.swarm.service.name=datacraft_postgres)
+   volume=datacraft_datacraft-data
+   ```
+
+2. 暂停 DAG，等运行中的任务结束，再停止所有 Airflow 服务；数据库保持运行。
+
+   ```bash
+   # Compose：
+   docker compose -f deploy/compose/docker-compose.yml stop \
+     airflow-apiserver airflow-scheduler airflow-dag-processor airflow-triggerer
+   # Swarm，在 manager 上：
+   docker service ls --filter name=datacraft_airflow- --format '{{.Name}}=0' | xargs docker service scale
+   ```
+
+   Swarm 部署接着在数据节点上确认 `docker ps --filter name=datacraft_airflow-` 没有列出任何容器。
+3. 换掉数据库。第一条命令删除现有的元数据库：
+
+   ```bash
+   docker exec "$postgres" sh -c 'dropdb --force -U "$POSTGRES_USER" --maintenance-db=postgres "$POSTGRES_DB" &&
+     createdb -U "$POSTGRES_USER" --maintenance-db=postgres "$POSTGRES_DB"'
+   docker exec -i "$postgres" sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+     < "backups/metadata-$stamp.dump"
+   ```
+
+4. 只有业务文件也要回到那一刻时才执行。它先清空数据卷，再解开备份：
+
+   ```bash
+   docker run --rm -i --network none --volume "$volume:/data" --entrypoint sh postgres:18 \
+     -c 'find /data -mindepth 1 -delete && tar --numeric-owner -C /data -xzf -' < "backups/data-$stamp.tar.gz"
+   ```
+
+5. 重新启动。Compose 运行 `bash deploy/scripts/compose-up.sh`；Swarm 在 manager 上依次运行第 6 节的三条命令，
+   `swarm-deploy.sh` 会把副本数改回原值。然后按第 3 节做样本任务验收，再解除 DAG 的暂停。
+
+原来的主机已经丢失时，先让新主机跑起一个空的部署，再执行上面的步骤：检出同一个版本，把另外保存的 `.env` 放回
+`deploy/compose/.env`（不要重新运行 `deployment_env.py init`，新的 Fernet 密钥解不开备份里的连接），使用同一版本的
+镜像启动一次，确认服务正常，再从第 1 步开始。Swarm 还要把 `.env` 里的 `DATACRAFT_DATA_NODE` 改成新的数据节点。
+
+2026-12-31 在本机用 `postgres:18` 容器按第 1、3、4 步执行过一遍：表结构、行与文件的属主都回到备份时的样子，备份之后
+新增的文件不再存在。没有在真实 Airflow 部署上演练过整个恢复。
+
+### 停机
 
 ```bash
 bash deploy/scripts/compose-down.sh
@@ -363,7 +468,7 @@ bash deploy/scripts/compose-down.sh
 必须先解决共享输入输出、任务日志、数据库高可用、密钥管理和网络认证；不能仅增加 worker 数就宣称完成扩展。
 CI 构建阶段的 `images` 作业在一个单节点 Swarm 上按本节的步骤演练部署与升级
 （`cicd/images/smoke-swarm.sh`，见第 7 节）。两个节点的情形在 2026-10-11 手工验证过一次，不属于 CI：在一台
-机器上用两个嵌套的 Docker 引擎组成一个 manager 加一个数据节点的 Swarm，用本节的两个脚本从 manager 部署。
+机器上用两个嵌套的 Docker 引擎组成一个 manager 加一个数据节点的 Swarm，用当时的两个脚本（没有 `swarm-check.sh`）从 manager 部署。
 结果是全部任务都落在数据节点上，管理员能经没有任何任务的 manager 的 8080 端口登录（路由网格），manager 上
 一个接入 `datacraft-net` 的容器能凭令牌访问数据节点上的 JVM API，这些请求在两个节点之间由 ESP 承载
 （内核的安全关联计数从 0 增加），一次 DAG 运行经过 Redis 与 Celery worker。没有验证的是：真实主机之间的
@@ -389,7 +494,15 @@ docker push "$registry/datacraft-jvm:$tag"
 # 将同样的 DATACRAFT_REGISTRY、DATACRAFT_TAG 与 DATACRAFT_DATA_NODE 填入 deploy/compose/.env，然后：
 bash deploy/scripts/swarm-deploy.sh
 bash deploy/scripts/airflow-init.sh
+bash deploy/scripts/swarm-check.sh
 ```
+
+三条命令都成功才算部署完成。`docker stack deploy` 在 manager 记下服务定义后就返回，服务起不来也算成功；
+`swarm-check.sh` 等到每个常驻服务都以当前配置、按应有的副本数运行（有健康检查的要先变为健康），并且同一批任务
+持续运行 60 秒（`DATACRAFT_SETTLE_HOLD_SECONDS`），否则以非零状态退出并逐个写明原因，例如
+`datacraft_airflow-worker (rejected: No such image: …)`。它比较的是整份容器配置（镜像、环境变量等），所以只改了
+`.env` 的部署也要等新任务。默认最长 900 秒（`DATACRAFT_SETTLE_TIMEOUT`），每 5 秒检查一次
+（`DATACRAFT_SETTLE_POLL_SECONDS`）。升级时旧 worker 可能还在完成任务，此时把上限设到任务超时以上再等一次即可。
 
 `swarm-deploy.sh` 在 `DATACRAFT_TAG` 为空或为 `latest` 时于部署前退出；它用 Compose 文件的生效配置检查
 同一份 `.env`，并以 `--with-registry-auth` 部署，把 manager 的 registry 登录转发给各节点。
@@ -401,21 +514,44 @@ bash deploy/scripts/airflow-init.sh
 超时时提示用 `docker service ps --no-trunc datacraft_airflow-init` 与
 `docker service logs datacraft_airflow-init` 排查。
 
+### 升级与回退
+
+升级前按[第 5 节](#5-备份恢复和停机)暂停 DAG 并在数据节点上备份，记下现用的 `DATACRAFT_TAG`。先在数据节点上用 `docker pull` 取回两个新标签的镜像，
+否则服务停下之后才开始下载，中断会更久；再换成新标签，重新执行上面三条命令。
+
+回退分两种情况：
+
+- Airflow 与 FAB provider 的版本都没有变（两者都会改动元数据库的结构）：把 `DATACRAFT_TAG` 改回原值，再执行同样的
+  三条命令。
+- 其中一个的版本变了：迁移不会随镜像退回，旧版也可能拒绝启动。按[第 5 节的恢复步骤](#恢复)执行第 1 至第 3 步，用的是
+  升级前的那份备份；把 `DATACRAFT_TAG` 改回原值，再执行第 5 步。升级之后的运行记录和连接改动会丢失，业务文件不受影响。
+
+两个镜像里的版本可以这样比较，对新旧标签各执行一次：
+
+```bash
+docker run --rm --entrypoint python "$registry/datacraft-airflow:$tag" -m pip list | grep -E '^apache-airflow(-providers-fab)? '
+```
+
+不要用 `docker service rollback` 逐个回退：它只还原单个服务，各组件会停在不同版本，`.env` 也与实际不符。
+
 worker 默认 `AIRFLOW_WORKER_REPLICAS=1`、`AIRFLOW_WORKER_CONCURRENCY=1`。所有副本都在数据节点上，
 该节点同时最多运行“副本数 × 并发数”个任务，每个都可能是一个 Spark JVM；提高任一值前先测量该节点内存。
-`AIRFLOW_PARALLELISM`、`AIRFLOW_PARSING_PROCESSES` 等 Compose 设置不限制 Swarm。worker 设置
+`AIRFLOW_PARALLELISM` 必须等于这个乘积，否则 `swarm-deploy.sh` 会提醒：更大时，多出的任务在队列里等 worker，
+等待超过 10 分钟会被 Airflow 收回重排，三次之后判为失败；更小时 worker 空闲。位置不够时，任务留在调度器里等待，
+没有时限。`AIRFLOW_PARSING_PROCESSES` 只对 Compose 生效。worker 设置
 `DUMB_INIT_SETSID=0`，停止信号只发给 Celery 主进程；重新部署或更换镜像时，旧 worker 的停止宽限期为
 `DATACRAFT_TASK_TIMEOUT_MINUTES`（默认 60）分钟加 30 秒，让运行中的任务完成，只有 1 个副本时排队任务在此
 期间等待。Airflow API 服务器、调度器、DAG 处理器和触发器使用与 Compose 相同的健康检查，Celery worker
 没有健康检查。
 
 Swarm 模板的 Airflow UI 端口经路由网格在各节点发布，不是 Compose 的回环绑定，必须在云防火墙/认证网关处
-限制访问。JVM API 不发布端口，只在 overlay 网络内，同样只读挂载数据卷、设置 `DATACRAFT_DATA_ROOT`，
+限制访问。网关要直接指向数据节点：经其他节点进入的请求由 Docker 的 `ingress` 网络转发到数据节点，这个网络默认不加密，
+登录口令与会话会以明文经过节点之间。一定要经其他节点进入时，先按 Docker 文档用 `--opt encrypted` 重建 `ingress`。JVM API 不发布端口，只在 overlay 网络内，同样只读挂载数据卷、设置 `DATACRAFT_DATA_ROOT`，
 并要求 `.env` 中的 `DATACRAFT_API_TOKEN`。Redis 与数据库不对公网发布。节点间的 2377/tcp、
 7946/tcp+udp 与 4789/udp 只允许 swarm 节点互访。overlay 网络 `datacraft-net` 以 `encrypted` 选项创建，
 跨节点的流量经 IPsec 加密，因此节点之间还要放行 ESP（IP 协议 50）；Redis 要求 `REDIS_PASSWORD`，
-调度器与 worker 通过 broker 的 URL 提供它，没有口令的客户端会被拒绝。这两项只在单节点演练中验证过：
-带着它们的栈能够部署、运行和升级，Redis 确实拒绝未认证的客户端；跨节点的加密流量需要第二个节点才能验证。
+调度器与 worker 通过 broker 的 URL 提供它，没有口令的客户端会被拒绝。CI 的单节点演练每次都验证 Redis 拒绝
+未认证的客户端；跨节点的加密流量只在上面 2026-10-11 的双节点验证中看到过，CI 不覆盖。
 该网络仍然可被附加，同一网络里的容器之间不加密，JVM API 的令牌在其中仍是明文，所以只有可信节点才能加入 swarm。
 Redis 口令和其他密钥一样是服务定义的一部分，能在 manager 上查看服务定义的人可以读到它。
 
@@ -456,13 +592,13 @@ API 镜像没有令牌时拒绝启动、不带令牌的请求得到 401、以非
 这一步会触发新的 DAG 运行。执行数量要求见[桌面联调](../desktop/testing.md#端到端)。
 失败时在拆除之前依次输出各服务的日志、任务日志与容器状态。
 `cicd/images/smoke-swarm.sh` 同样仅限隔离 CI：它把当前 Docker 初始化为单节点 Swarm，启动一个只监听回环地址的
-registry，然后完全按第 6 节的步骤操作：以精确标签推送两个镜像，运行 `swarm-deploy.sh` 与 `airflow-init.sh`。
+registry，然后完全按第 6 节的步骤操作：以精确标签推送两个镜像，运行 `swarm-deploy.sh`、`airflow-init.sh` 与 `swarm-check.sh`。
 它要求每个常驻服务都在运行（有健康检查的服务要先变为健康），JVM API 没有发布端口、只在 overlay
 网络内凭令牌可用，Airflow UI 经路由网格能用生成的管理员口令登录而拒绝其他口令，Airflow 任务能写共享数据卷而
 API 只读，并让 `datacraft_engine_jobs` 经调度器、Redis 与 Celery worker 运行一次。随后它用第二个标签重新部署：
 一次性初始化服务必须再次运行，空闲的 worker 必须在收到第一个信号后停止（否则更新要等满一小时的任务宽限期），
 升级前的运行记录必须还在，升级后 DAG 再运行一次。脚本拒绝在已加入 Swarm 的 Docker 上或已有 `.env`
-时运行，结束时离开 Swarm 并删除栈、数据卷、registry 以及它给两个镜像加上的 registry 标签。单节点演练证明栈文件、两个脚本与镜像能一起工作，
+时运行，结束时离开 Swarm 并删除栈、数据卷、registry 以及它给两个镜像加上的 registry 标签。单节点演练证明栈文件、三个脚本与镜像能一起工作，
 不能说明多节点下的行为；两个节点的一次手工验证见第 6 节。
 CI 的每个步骤失败时，原因（失败的命令、指出错误的输出行与最后 30 行输出）会写成一条错误注解；注解不需要
 仓库权限即可通过 GitHub 的公开接口读取，读取方法见[开发指南](development.md#ci)。
@@ -501,7 +637,7 @@ Selector 的主机上 Spark 套件取消，而 CI 中 Spark 套件出现取消�
 平台相关测试按标签排除，而不是在运行时跳过：按操作系统自动激活的 `windows-host` profile 排除
 `posix-only` 测试（符号链接、文件名含 `?`、需要 winutils 的 Hadoop 本地写入），`posix-host` 排除
 `windows-only` 测试（NTFS junction），因此在 Windows 上运行测试不再需要开发者模式或 winutils。
-后端各模块合计要求 Linux 至少执行 350 项，Windows 至少执行 340 项。
+后端各模块合计要求 Linux 至少执行 362 项，Windows 至少执行 348 项。
 各模块的数量由[测试下限检查](../../cicd/build/check_test_counts.py)核对。
 
 当前尚未执行真实云部署、ARM 主机测试或多机 Swarm 故障切换；这些边界与“部署资料已准备”分开记录，
