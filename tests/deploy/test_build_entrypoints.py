@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import re
 import unittest
-import xml.etree.ElementTree as ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPER_PROPERTIES = ROOT / ".mvn" / "wrapper" / "maven-wrapper.properties"
@@ -38,25 +37,13 @@ class BuildEntrypointTests(unittest.TestCase):
         # Maven 3.10 would fetch a prefix file from every repository a dependency's POM names, on
         # each build: requests to third-party hosts, and a warning whenever one of them is down or
         # serves an expired certificate. The option is in .mvn/maven.config, which the wrapper, a
-        # plain mvn and the builder image all read, so the image copies .mvn/ before it runs Maven.
+        # plain mvn and the builder image all read, so the image copies it before it runs Maven.
         option = "-Daether.remoteRepositoryFilter.prefixes.resolvePrefixFiles=false"
         config = (ROOT / ".mvn" / "maven.config").read_text(encoding="utf-8")
         self.assertIn(option, config.splitlines())
         self.assertNotIn("\r", config)
         dockerfile = (ROOT / "deploy" / "docker" / "Dockerfile.build").read_text(encoding="utf-8")
-        self.assertIn("\nCOPY .mvn/ .mvn/\n", dockerfile)
-        self.assertLess(dockerfile.index("COPY .mvn/ .mvn/"), dockerfile.index("RUN mvn "))
-
-    def test_builder_image_dependency_layer_copies_every_module_pom(self):
-        # The POM-only layer resolves dependencies before the sources are copied; a module missing
-        # from it fails that step (silently, by design) and the cache layer stops helping.
-        pom = ElementTree.parse(ROOT / "pom.xml").getroot()
-        modules = [(module.text or "").strip() for module in pom.findall("{*}modules/{*}module")]
-        self.assertTrue(modules)
-        dockerfile = (ROOT / "deploy" / "docker" / "Dockerfile.build").read_text(encoding="utf-8")
-        copied = re.findall(r"^COPY (\S+)/pom\.xml (\S+)/$", dockerfile, re.MULTILINE)
-        self.assertEqual(sorted((module, module) for module in modules), sorted(copied))
-        self.assertRegex(dockerfile, re.compile(r"^COPY pom\.xml \./$", re.MULTILINE))
+        self.assertLess(dockerfile.index("\nCOPY . .\n"), dockerfile.index(" mvn "))
 
     def test_build_scripts_prefer_the_pinned_wrapper(self):
         shell = (ROOT / "deploy" / "scripts" / "build-jar.sh").read_text(encoding="utf-8")

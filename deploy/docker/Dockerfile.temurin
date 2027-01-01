@@ -46,20 +46,38 @@ ADD --checksum=sha256:${TEMURIN_JDK_ARM64_SHA256} https://github.com/adoptium/te
 FROM jre-${TARGETARCH} AS jre-archive
 FROM jdk-${TARGETARCH} AS jdk-archive
 
-FROM ${BASE_IMAGE} AS jre
+# The archives are mounted, never copied: a file that one layer adds and the next one deletes still
+# takes its full size in the image. The base's own Java goes first, so that no file of the old
+# release stays among the new, and the release file must name the pin.
+FROM ${BASE_IMAGE} AS jre-files
 ARG TEMURIN_VERSION
-COPY --from=jre-archive /temurin.tar.gz /tmp/temurin.tar.gz
-# The base's own Java goes first, so that no file of the old release stays among the new.
-RUN rm -rf /opt/java/openjdk && mkdir -p /opt/java/openjdk \
-    && tar -xzf /tmp/temurin.tar.gz -C /opt/java/openjdk --strip-components=1 --no-same-owner \
-    && rm /tmp/temurin.tar.gz && ldconfig && java -version
-# The official image names its own release here; it would otherwise still say the old one.
-ENV JAVA_VERSION=jdk-${TEMURIN_VERSION}
+RUN --mount=type=bind,from=jre-archive,source=/temurin.tar.gz,target=/mnt/temurin.tar.gz \
+    rm -rf /opt/java/openjdk && mkdir -p /opt/java/openjdk \
+    && tar -xzf /mnt/temurin.tar.gz -C /opt/java/openjdk --strip-components=1 --no-same-owner \
+    && ldconfig && java -version \
+    && grep -qxF "JAVA_RUNTIME_VERSION=\"${TEMURIN_VERSION}-LTS\"" /opt/java/openjdk/release
 
+# The API image ships this one. Its files are copied into a single layer, because the layers of the
+# official image would keep the Java they came with, under the one that replaced it. The environment
+# is the official image's, which a copy of the files does not bring along.
+FROM scratch AS jre
+ARG TEMURIN_VERSION
+COPY --from=jre-files / /
+ENV JAVA_HOME=/opt/java/openjdk \
+    PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LANG=en_US.UTF-8 \
+    LANGUAGE=en_US:en \
+    LC_ALL=en_US.UTF-8 \
+    JAVA_VERSION=jdk-${TEMURIN_VERSION}
+
+# Only the jar build uses this one, and it stays in the build cache: it keeps the layers of the
+# official image, which are on the disk already.
 FROM ${BASE_IMAGE} AS jdk
 ARG TEMURIN_VERSION
-COPY --from=jdk-archive /temurin.tar.gz /tmp/temurin.tar.gz
-RUN rm -rf /opt/java/openjdk && mkdir -p /opt/java/openjdk \
-    && tar -xzf /tmp/temurin.tar.gz -C /opt/java/openjdk --strip-components=1 --no-same-owner \
-    && rm /tmp/temurin.tar.gz && ldconfig && java -version && javac -version
+RUN --mount=type=bind,from=jdk-archive,source=/temurin.tar.gz,target=/mnt/temurin.tar.gz \
+    rm -rf /opt/java/openjdk && mkdir -p /opt/java/openjdk \
+    && tar -xzf /mnt/temurin.tar.gz -C /opt/java/openjdk --strip-components=1 --no-same-owner \
+    && ldconfig && java -version && javac -version \
+    && grep -qxF "JAVA_RUNTIME_VERSION=\"${TEMURIN_VERSION}-LTS\"" /opt/java/openjdk/release
+# The official image names its own release here; it would otherwise still say the old one.
 ENV JAVA_VERSION=jdk-${TEMURIN_VERSION}

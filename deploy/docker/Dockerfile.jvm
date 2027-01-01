@@ -20,11 +20,9 @@ ARG JRE_IMAGE
 FROM ${JAR_IMAGE} AS jar
 
 FROM ${JRE_IMAGE}
-# Acquire::Retries: one failed download from the package mirror must not fail the image build.
-RUN apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system --gid 10001 datacraft \
+# Nothing is installed: a package mirror that does not answer cannot fail this build, and the image
+# carries no more packages to patch than its base.
+RUN groupadd --system --gid 10001 datacraft \
     && useradd --system --uid 10001 --gid datacraft --no-create-home --shell /usr/sbin/nologin datacraft
 WORKDIR /opt/datacraft
 COPY --from=jar /dist/datacraft-cli.jar ./datacraft-cli.jar
@@ -35,9 +33,10 @@ ENV DATACRAFT_HOME=/opt/datacraft
 ENV DATACRAFT_DATA_ROOT=/opt/datacraft/data
 EXPOSE 8080
 
-# Basic container healthcheck against the API.
+# The container is healthy while the API answers GET /health with status 200. The base has no HTTP
+# client, and bash can open the connection itself.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD ["curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && read -r -t 4 version status reason <&3 && [[ $status == 200 ]]"]
 
 # Numeric, so orchestrators can verify the non-root user without reading /etc/passwd.
 USER 10001:10001

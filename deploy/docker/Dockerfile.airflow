@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 # check=skip=InvalidDefaultArgInFrom
 #
-# Airflow image for the single-host (Compose) and multi-host (Swarm) deployments. Extends the
-# official Airflow image with:
+# Airflow image for the single-host (Compose) and multi-host (Swarm) deployments. Extends the slim
+# official Airflow image, which has the core and no optional provider, with:
+#   * the providers the deployments and the DAGs use               -> requirements.txt
 #   * a JRE 25 (to run the non-Spark CLI jar)                      -> the pinned Temurin release
 #   * pyspark (provides spark-submit + the Spark runtime)          -> pinned to the JVM Spark version
 #   * the datacraft-cli jar and the DAGs
@@ -16,7 +17,7 @@
 # official JRE image with the pinned Temurin release of Dockerfile.temurin. A bare name here would
 # resolve to docker.io/datacraft/*, a Docker Hub namespace this project does not own.
 ARG JAR_IMAGE
-ARG AIRFLOW_IMAGE=apache/airflow:3.4.1
+ARG AIRFLOW_IMAGE=apache/airflow:slim-3.4.1
 ARG JRE_IMAGE
 
 FROM ${JAR_IMAGE} AS jar

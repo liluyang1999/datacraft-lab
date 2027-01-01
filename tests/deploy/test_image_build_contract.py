@@ -1,5 +1,6 @@
 """Image builds must refresh public bases without ever resolving the local-only builder remotely."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -7,23 +8,28 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 DOCKERFILES = DEPLOY / "docker"
 RUNTIME_DOCKERFILES = ("Dockerfile.jvm", "Dockerfile.airflow", "Dockerfile.spark")
 
-# Records every docker invocation; `compose version` must succeed for require_docker. With
-# FAILING_PULL set, the first PULL_FAILURES pulls of that image fail, as a registry that drops the
-# connection does.
+# Records every docker invocation; `compose version` must succeed for require_docker. With FAILING
+# set, the first FAILURES pulls or builds with that argument fail, as they do when a registry drops
+# the connection.
 DOCKER_STUB = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ['CALLS'], 'a') as out: out.write(json.dumps(sys.argv[1:]) + '\\n')
-failing = ['pull', os.environ.get('FAILING_PULL', '')]
-if sys.argv[1:] == failing:
+def fails(call): return call[0] in ('pull', 'build') and os.environ.get('FAILING') in call
+if sys.argv[1:] == ['buildx', 'version'] and os.environ.get('NO_BUILDX'):
+    sys.exit("docker: 'buildx' is not a docker command.")
+if fails(sys.argv[1:]):
     with open(os.environ['CALLS']) as calls:
-        pulls = sum(1 for line in calls if json.loads(line) == failing)
-    sys.exit(1 if pulls <= int(os.environ['PULL_FAILURES']) else 0)
+        tries = sum(1 for line in calls if fails(json.loads(line)))
+    sys.exit(1 if tries <= int(os.environ['FAILURES']) else 0)
+if sys.argv[1:3] in (['image', 'rm'], ['image', 'prune']) and os.environ.get('CLEANUP_FAILS'):
+    sys.exit(1)
 """
 # The retry waits are real sleeps in the script; the tests do not wait for them.
 SLEEP_STUB = "#!/bin/sh\nexit 0\n"
@@ -52,14 +58,17 @@ def temurin_args():
 
 # The images this project builds itself: never pulled, never looked up on docker.io.
 LOCAL = ("datacraft/",)
+# Those of them that only feed the other builds.
+BUILD_ONLY = ["datacraft/jar-builder:latest", "datacraft/maven:latest", "datacraft/jre:latest"]
 BUILD_ORDER = [("Dockerfile.temurin", "jdk"), ("Dockerfile.temurin", "jre"), ("Dockerfile.build", None),
                *((name, None) for name in RUNTIME_DOCKERFILES)]
 
 
 class ImageBuildContractTests(unittest.TestCase):
-    def run_build(self, status=0, **env):
+    def run_build(self, status=0, prepare=lambda root: None, **env):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            prepare(root)
             shutil.copytree(DEPLOY / "scripts", root / "deploy" / "scripts")
             stub = root / "bin" / "docker"
             stub.parent.mkdir()
@@ -79,6 +88,46 @@ class ImageBuildContractTests(unittest.TestCase):
             self.assertEqual(status, result.returncode, result.stderr)
             self.stderr = result.stderr
             return [json.loads(line) for line in calls.read_text().splitlines()]
+
+    def test_every_image_names_the_commit_it_was_built_from(self):
+        label = "org.opencontainers.image.revision="
+        commits = []
+
+        def repository(root):
+            git = ["git", "-C", str(root), "-c", "user.name=test", "-c", "user.email=test@example.com"]
+            subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+            # What run_build puts there itself is no part of the checkout.
+            (root / ".git" / "info" / "exclude").write_text("/deploy/\n/bin/\n/calls.jsonl\n")
+            (root / "tracked").write_text("committed")
+            subprocess.run([*git, "add", "tracked"], check=True)
+            subprocess.run([*git, "commit", "--quiet", "--message", "test"], check=True)
+            commits.append(subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                                          text=True).stdout.strip())
+
+        def changed(root):
+            repository(root)
+            (root / "tracked").write_text("changed since")
+
+        # The images copy whole directories, so a file that was never added is in them as well.
+        def added(root):
+            repository(root)
+            (root / "new").write_text("not added yet")
+
+        # Without a commit the label still has to replace the one of the official base image, which
+        # names a commit of that project.
+        for prepare, suffix in ((repository, ""), (changed, "-modified"), (added, "-modified"),
+                                (lambda root: commits.append("unknown"), "")):
+            builds = [call for call in self.run_build(prepare=prepare, BUILD_SPARK_IMAGE="true", GIT_CEILING_DIRECTORIES="/")
+                      if call[:1] == ["build"]]
+            self.assertEqual(len(BUILD_ORDER), len(builds))
+            for call in builds:
+                self.assertIn(label + commits[-1] + suffix, call, dockerfile(call))
+
+    def test_without_buildx_nothing_is_pulled_or_built(self):
+        # The legacy builder sets no TARGETARCH and knows no COPY --chmod.
+        calls = self.run_build(status=1, NO_BUILDX="1")
+        self.assertIn("docker-buildx", self.stderr)
+        self.assertFalse([call for call in calls if call[:1] in (["pull"], ["build"])])
 
     def test_runtime_dockerfiles_have_no_registry_resolvable_builder_default(self):
         for name in RUNTIME_DOCKERFILES:
@@ -125,24 +174,55 @@ class ImageBuildContractTests(unittest.TestCase):
             self.assertEqual("maven-seed=" + str(cache), seeded[0][seeded[0].index("--build-context") + 1])
         docker = (DOCKERFILES / "Dockerfile.build").read_text(encoding="utf-8")
         self.assertIn("FROM scratch AS maven-seed", docker)
-        self.assertIn("COPY --from=maven-seed / /root/.m2/repository/", docker)
-        self.assertLess(docker.index("COPY --from=maven-seed"), docker.index("RUN mvn "))
+        seed = docker.index("cp -a --update=none /maven-seed/. /root/.m2/repository/")
+        self.assertIn("--mount=type=bind,from=maven-seed,target=/maven-seed", docker)
+        self.assertLess(seed, docker.index("bash deploy/scripts/retry-central-429.sh mvn "))
 
-    def test_no_build_pulls_and_every_public_base_is_pulled_first(self):
+    def test_maven_dependencies_are_kept_in_a_cache_and_not_in_a_layer(self):
+        # A layer with the dependencies, close to 1 GB, was built anew by every change of a pom.xml,
+        # and the copy before it stayed in the build cache.
+        text = (DOCKERFILES / "Dockerfile.build").read_text(encoding="utf-8")
+        instructions = re.sub(r"(?m)^#.*\n", "", text).replace("\\\n", " ")
+        runs = re.findall(r"(?m)^RUN .*$", instructions)
+        self.assertEqual(1, len(runs), runs)
+        self.assertIn("--mount=type=cache,id=datacraft-maven,target=/root/.m2/repository,sharing=locked", runs[0])
+        self.assertEqual("FROM scratch", re.findall(r"(?m)^FROM .*$", instructions)[-1])
+        self.assertEqual("COPY --from=build /dist/ /dist/", instructions.strip().splitlines()[-1])
+
+    def test_only_builds_from_nothing_but_a_public_base_pull_it_and_the_others_have_it_pulled(self):
         calls = self.run_build(BUILD_SPARK_IMAGE="true")
         builds = [call for call in calls if call[:1] == ["build"]]
         self.assertEqual(BUILD_ORDER, [(dockerfile(call), target(call)) for call in builds])
         for call in builds:
-            # --pull would look the local images up on docker.io, a namespace this project does not
-            # own; the public bases are pulled explicitly instead, each with retries.
-            self.assertNotIn("--pull", call, dockerfile(call))
+            # --pull would look a local base up on docker.io, a namespace this project does not own.
+            # Where there is none, it leaves the public base in the build cache and no image behind.
+            local = [value for value in build_args(call).values() if value.startswith(LOCAL)]
+            self.assertEqual(not local, "--pull" in call, dockerfile(call))
             pulled = {c[1] for c in calls[:calls.index(call)] if c[:1] == ["pull"]}
             for key, value in build_args(call).items():
-                if not value.startswith(LOCAL):
+                if local and not value.startswith(LOCAL):
                     self.assertIn(value, pulled, f"{dockerfile(call)} {key}")
         self.assertFalse([call for call in calls if call[:1] == ["pull"] and call[1].startswith(LOCAL)])
         for call in builds[3:]:
             self.assertEqual("datacraft/jar-builder:latest", build_args(call)["JAR_IMAGE"])
+
+    def test_a_build_leaves_only_the_images_a_deployment_runs(self):
+        # Without this every build left its predecessor's images, several GB, and the ones that only
+        # other builds start from kept layers that Docker's own limit for the cache cannot reach.
+        calls = self.run_build(BUILD_SPARK_IMAGE="true")
+        builds = [call for call in calls if call[:1] == ["build"]]
+        last = calls.index(builds[-1])
+        self.assertEqual([["image", "rm", *BUILD_ONLY],
+                          ["image", "prune", "--force", "--filter", "label=com.example.datacraft.project=datacraft-lab"]],
+                         calls[last + 1:])
+        # Another project on the same engine has images without a name, too: the label tells ours.
+        for call in builds:
+            self.assertIn("com.example.datacraft.project=datacraft-lab", call, dockerfile(call))
+        self.assertFalse([call for call in calls if "--all" in call or "-a" in call])
+        # The images are there; what could not be removed does not make the build a failure.
+        self.run_build(CLEANUP_FAILS="1")
+        self.assertIn("Could not remove the images that only the build needs.", self.stderr)
+        self.assertIn("Could not remove the unused images of earlier builds.", self.stderr)
 
     def test_script_defaults_equal_the_dockerfile_defaults(self):
         calls = self.run_build(BUILD_SPARK_IMAGE="true")
@@ -161,8 +241,7 @@ class ImageBuildContractTests(unittest.TestCase):
         self.assertEqual("jre:test", builds[("Dockerfile.temurin", "jre")]["BASE_IMAGE"])
         self.assertEqual("airflow:test", builds[("Dockerfile.airflow", None)]["AIRFLOW_IMAGE"])
         self.assertNotIn(("Dockerfile.spark", None), builds)
-        for image in ("maven:test", "jre:test", "airflow:test"):
-            self.assertIn(["pull", image], calls)
+        self.assertIn(["pull", "airflow:test"], calls)
 
     def test_the_temurin_pin_names_one_release_with_a_checksum_for_each_archive(self):
         text = (DOCKERFILES / "Dockerfile.temurin").read_text(encoding="utf-8")
@@ -188,13 +267,18 @@ class ImageBuildContractTests(unittest.TestCase):
                               "${TEMURIN_FILE}.tar.gz /temurin.tar.gz", stage.group(1))
         for kind in ("jre", "jdk"):
             with self.subTest(target=kind):
-                stage = re.search(rf"(?ms)^FROM \$\{{BASE_IMAGE\}} AS {kind}$(.*?)(?=^FROM |\Z)", text)
-                assert stage is not None, f"no target {kind}"
+                name = {"jre": "jre-files", "jdk": "jdk"}[kind]
+                stage = re.search(rf"(?ms)^FROM \$\{{BASE_IMAGE\}} AS {name}$(.*?)(?=^FROM |\Z)", text)
+                assert stage is not None, f"no stage {name}"
                 body = stage.group(1)
-                self.assertIn(f"COPY --from={kind}-archive /temurin.tar.gz /tmp/temurin.tar.gz", body)
+                # Mounted: a copy would stay in the image as a layer, also after its removal.
+                self.assertIn(f"RUN --mount=type=bind,from={kind}-archive,source=/temurin.tar.gz,"
+                              "target=/mnt/temurin.tar.gz", body)
+                self.assertNotIn("COPY", body)
                 # The base's own Java goes first, so that no file of the old release stays among the new.
-                self.assertLess(body.index("rm -rf /opt/java/openjdk"), body.index("tar -xzf /tmp/temurin.tar.gz"))
-                self.assertIn("ENV JAVA_VERSION=jdk-${TEMURIN_VERSION}", body)
+                self.assertLess(body.index("rm -rf /opt/java/openjdk"), body.index("tar -xzf /mnt/temurin.tar.gz"))
+                target_stage = text[text.index(f" AS {kind}\n"):]
+                self.assertRegex(target_stage, r"JAVA_VERSION=\"?jdk-\$\{TEMURIN_VERSION\}")
 
     def test_the_java_floors_are_one_release_the_pin_meets(self):
         pom = (DEPLOY.parent / "pom.xml").read_text(encoding="utf-8")
@@ -212,21 +296,41 @@ class ImageBuildContractTests(unittest.TestCase):
     def test_a_failed_pull_is_retried_before_the_build_goes_on(self):
         # Docker Hub drops a token request now and then ("failed to fetch anonymous token ... EOF"),
         # which once stopped a local build that a plain rerun then finished.
-        calls = self.run_build(FAILING_PULL="apache/airflow:3.4.1", PULL_FAILURES="2")
-        self.assertEqual(3, calls.count(["pull", "apache/airflow:3.4.1"]))
+        calls = self.run_build(FAILING="apache/airflow:slim-3.4.1", FAILURES="2")
+        self.assertEqual(3, calls.count(["pull", "apache/airflow:slim-3.4.1"]))
         built = [(dockerfile(call), target(call)) for call in calls if call[:1] == ["build"]]
         self.assertEqual(BUILD_ORDER[:5], built)
-        self.assertIn("apache/airflow:3.4.1", self.stderr)
+        self.assertIn("apache/airflow:slim-3.4.1", self.stderr)
 
     def test_a_pull_that_keeps_failing_stops_the_build(self):
-        calls = self.run_build(status=1, FAILING_PULL="apache/airflow:3.4.1", PULL_FAILURES="99")
-        self.assertEqual(3, calls.count(["pull", "apache/airflow:3.4.1"]))
+        calls = self.run_build(status=1, FAILING="apache/airflow:slim-3.4.1", FAILURES="99")
+        self.assertEqual(3, calls.count(["pull", "apache/airflow:slim-3.4.1"]))
         built = [(dockerfile(call), target(call)) for call in calls if call[:1] == ["build"]]
         self.assertEqual(BUILD_ORDER[:4], built)
-        self.assertIn("apache/airflow:3.4.1", self.stderr)
+        self.assertIn("apache/airflow:slim-3.4.1", self.stderr)
 
-    def test_airflow_base_carries_the_fab_security_fixes(self):
+    def test_a_build_that_pulls_its_base_is_retried_like_a_pull(self):
+        base = "BASE_IMAGE=maven:3.10.0-eclipse-temurin-25"
+        calls = self.run_build(FAILING=base, FAILURES="2")
+        self.assertEqual(3, len([call for call in calls if base in call]))
+        calls = self.run_build(status=1, FAILING=base, FAILURES="99")
+        self.assertEqual(3, len([call for call in calls if call[:1] == ["build"]]), "and nothing after it")
+        self.assertIn("failed 3 times", self.stderr)
+
+    def test_the_jre_image_holds_one_java(self):
+        # On top of the official JRE image the old release would stay below the new one, in all
+        # images that start from it. ENV is not among the files, so the stage sets it again.
+        text = (DOCKERFILES / "Dockerfile.temurin").read_text(encoding="utf-8")
+        stage = text[text.index("\nFROM scratch AS jre\n"):]
+        self.assertIn("COPY --from=jre-files / /", stage)
+        for name in ("JAVA_HOME", "PATH", "LANG", "LC_ALL", "JAVA_VERSION"):
+            self.assertRegex(stage, rf"(?m)^(ENV |    ){name}=")
+
+    def test_airflow_base_is_the_slim_image_with_the_fab_security_fixes(self):
+        # The full image has some eighty providers that no DAG and no service here uses.
         tag = arg_defaults("Dockerfile.airflow")["AIRFLOW_IMAGE"].rsplit(":", 1)[1]
+        self.assertTrue(tag.startswith("slim-"), tag)
+        tag = tag.removeprefix("slim-")
         self.assertGreaterEqual(tuple(int(part) for part in tag.split(".")), (3, 3, 2))
 
     def test_runtime_images_keep_their_user_and_data_directory_contracts(self):
@@ -252,6 +356,45 @@ class ImageBuildContractTests(unittest.TestCase):
         spark = (DOCKERFILES / "Dockerfile.spark").read_text(encoding="utf-8")
         self.assertRegex(spark, r"(?m)^RUN mkdir -p /opt/datacraft/data ")
         self.assertRegex(spark, r"(?m)^\s+DATACRAFT_DATA_ROOT=/opt/datacraft/data$")
+
+    def test_the_api_image_installs_nothing(self):
+        # Its one package, curl for the health check, brought nineteen more with it, and on 2027-01-01
+        # a mirror that kept answering 502 failed the whole build in spite of five retries.
+        jvm = (DOCKERFILES / "Dockerfile.jvm").read_text(encoding="utf-8")
+        self.assertNotRegex(jvm, r"apt(-get)? |curl")
+
+    def test_the_health_check_of_the_api_image_reads_the_status(self):
+        jvm = (DOCKERFILES / "Dockerfile.jvm").read_text(encoding="utf-8")
+        line = re.search(r'(?m)^HEALTHCHECK .*\\\n\s+CMD (\[.*\])$', jvm)
+        assert line is not None, "no HEALTHCHECK in the exec form"
+        command = json.loads(line.group(1))
+
+        def exit_code(port):
+            bound = [part.replace("/8080", f"/{port}") for part in command]
+            return subprocess.run(bound, stderr=subprocess.DEVNULL, timeout=10, check=False).returncode
+
+        requests = []
+        for status, healthy in ((200, True), (503, False), (404, False)):
+            class Answer(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    requests.append(self.path)
+                    # The code and the phrase must not be mixed up: only the first is the status.
+                    self.send_response(status, "200 of 200")
+                    self.end_headers()
+
+                def log_message(self, format, *args):
+                    pass
+
+            with self.subTest(status=status), HTTPServer(("127.0.0.1", 0), Answer) as server:
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    self.assertEqual(healthy, exit_code(server.server_port) == 0)
+                finally:
+                    server.shutdown()
+                    thread.join()
+        self.assertEqual(["/health"] * 3, requests)
+        self.assertNotEqual(0, exit_code(server.server_port), "nothing listens any more")
 
     def test_every_image_takes_its_java_from_the_pinned_temurin_release(self):
         # The official images lag security releases (25.0.5 on 2026-10-27, five days after its
@@ -283,8 +426,6 @@ class ImageBuildContractTests(unittest.TestCase):
             for call in re.findall(r"apt-get [^\n]*", re.sub(r"(?m)^#.*$", "", text)):
                 with self.subTest(dockerfile=name, call=call):
                     self.assertRegex(call, r"^apt-get -o Acquire::Retries=[3-9] ")
-        jvm = (DOCKERFILES / "Dockerfile.jvm").read_text(encoding="utf-8")
-        self.assertEqual(2, len(re.findall(r"apt-get -o Acquire::Retries=", jvm)))
 
     def test_the_image_and_the_dag_tests_install_the_security_overrides_last(self):
         # Reassert the TLS pins after pyspark, even when they match the constraints.

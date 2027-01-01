@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # check=skip=InvalidDefaultArgInFrom
 #
-# Builder image: compiles the reactor and produces the shaded CLI jar at /dist/datacraft-cli.jar.
+# Jar image: compiles the reactor and carries the shaded CLI jar at /dist/datacraft-cli.jar.
 # Built once and consumed by the jvm / spark / airflow images via `COPY --from`. Uses JDK 25 (the
 # project's target bytecode) for a containerized build independent of the host JDK, using the same
 # Maven version as the wrapper in .mvn/wrapper/maven-wrapper.properties (bump both together).
@@ -12,28 +12,24 @@ ARG MAVEN_IMAGE
 # Empty for normal operator builds. Hosted CI can supply the backend's dependency
 # repository as a separate BuildKit context. No Maven settings or CLI jar are inputs.
 FROM scratch AS maven-seed
-FROM ${MAVEN_IMAGE}
 
+FROM ${MAVEN_IMAGE} AS build
 WORKDIR /workspace
-
-# 1) Copy only the POMs first so dependency resolution is cached independently of source changes.
-#    .mvn/ comes with them: it holds the Maven options every run of this build uses.
-COPY .mvn/ .mvn/
-COPY pom.xml ./
-COPY modules/core/datacraft-common/pom.xml modules/core/datacraft-common/
-COPY modules/core/datacraft-config/pom.xml modules/core/datacraft-config/
-COPY modules/io/datacraft-io/pom.xml modules/io/datacraft-io/
-COPY modules/core/datacraft-engine/pom.xml modules/core/datacraft-engine/
-COPY modules/processing/datacraft-jobs/pom.xml modules/processing/datacraft-jobs/
-COPY modules/processing/datacraft-spark/pom.xml modules/processing/datacraft-spark/
-COPY modules/interfaces/datacraft-api/pom.xml modules/interfaces/datacraft-api/
-COPY modules/interfaces/datacraft-cli/pom.xml modules/interfaces/datacraft-cli/
-COPY --from=maven-seed / /root/.m2/repository/
-RUN mvn -B -ntp -pl :datacraft-cli -am dependency:go-offline || true
-
-# 2) Copy sources and build the shaded jar (Spark stays provided, so the jar is a few MB).
+# .mvn/ holds the Maven options every run of this build uses.
 COPY . .
-# Tests run in CI and locally from tests/; the image build skips compiling them (not in the context).
-RUN bash deploy/scripts/retry-central-429.sh mvn -B -ntp -Dstyle.color=never -pl :datacraft-cli -am package -Dmaven.test.skip=true \
+# The dependencies (about 900 MB) stay in a cache mount of the builder, not in a layer: a changed
+# POM or a newer base image downloads what is new instead of everything, and keeps one copy on the
+# disk instead of one more with each change. Locked, because two Maven runs must not write one
+# repository at the same time. Tests run in CI and locally from tests/; the image build skips
+# compiling them (not in the context).
+RUN --mount=type=cache,id=datacraft-maven,target=/root/.m2/repository,sharing=locked \
+    --mount=type=bind,from=maven-seed,target=/maven-seed \
+    cp -a --update=none /maven-seed/. /root/.m2/repository/ \
+    && bash deploy/scripts/retry-central-429.sh mvn -B -ntp -Dstyle.color=never -pl :datacraft-cli -am package -Dmaven.test.skip=true \
     && mkdir -p /dist \
     && cp modules/interfaces/datacraft-cli/target/datacraft-cli.jar /dist/datacraft-cli.jar
+
+# The image is the jar and nothing else: no source, no JDK and no dependency stays on the host
+# under its name.
+FROM scratch
+COPY --from=build /dist/ /dist/

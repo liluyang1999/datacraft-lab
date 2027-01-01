@@ -129,6 +129,12 @@ class MavenArgsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             docker_context.maven_args(guarded.replace("retry-central-429", "unrelated"))
 
+    def test_mounts_before_the_command_are_not_arguments(self):
+        mounted = DOCKERFILE.replace("RUN mvn ", "RUN --mount=type=cache,target=/root/.m2/repository \\\n"
+                                     "    --mount=type=bind,from=seed,target=/seed \\\n    mvn ")
+        self.assertNotEqual(DOCKERFILE, mounted)
+        self.assertEqual(docker_context.maven_args(DOCKERFILE), docker_context.maven_args(mounted))
+
     def test_command_line_prints_one_argument_per_line_and_reports_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             dockerfile = Path(directory) / "Dockerfile"

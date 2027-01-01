@@ -122,7 +122,9 @@ def maven_args(dockerfile_text):
     for line in joined.splitlines():
         if not line.startswith("RUN "):
             continue
-        for command in line[len("RUN "):].split("&&"):
+        # The mounts of the instruction stand before its command.
+        instruction = re.sub(r"^(?:\s*--[a-z]+=\S+)+", "", line[len("RUN "):])
+        for command in instruction.split("&&"):
             words = shlex.split(command)
             if words[:2] == ["bash", "deploy/scripts/retry-central-429.sh"]:
                 words = words[2:]

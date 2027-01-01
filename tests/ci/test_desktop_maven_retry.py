@@ -75,9 +75,9 @@ class MavenRateLimitTests(unittest.TestCase):
         build = (REPO / ".github/workflows/build.yml").read_text(encoding="utf-8")
         image = (REPO / "deploy/docker/Dockerfile.build").read_text(encoding="utf-8")
         self.assertIn("bash deploy/scripts/retry-central-429.sh ./mvnw ", build)
-        self.assertIn("RUN bash deploy/scripts/retry-central-429.sh mvn ", image)
-        self.assertLess(image.index("COPY .mvn/ .mvn/"), image.index("RUN bash deploy/scripts/"))
-        self.assertLess(image.index("COPY . ."), image.index("RUN bash deploy/scripts/"))
+        guarded = image.index("bash deploy/scripts/retry-central-429.sh mvn ")
+        self.assertEqual(1, image.count(" mvn "))
+        self.assertLess(image.index("\nCOPY . .\n"), guarded)
 
     def test_the_packaging_error_has_a_location_after_the_status_code(self):
         result, calls = self.run_gate(THROTTLED + " @ com.example:pom, line 20")

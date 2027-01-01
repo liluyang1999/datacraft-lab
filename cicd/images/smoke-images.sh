@@ -46,9 +46,19 @@ done
 # The optional Spark image too: no stack uses it, and it would otherwise never be built.
 BUILD_SPARK_IMAGE=true bash deploy/scripts/build-images.sh
 
-docker run --rm --entrypoint sh datacraft/jar-builder:latest -c \
-  'test ! -e /workspace/backups/ci-probe.dump && test ! -e /workspace/.env' ||
-  fail "The build context leaked backups/ or .env into datacraft/jar-builder."
+# What `COPY . .` of the jar build receives, as Docker itself sends it: written to a tar archive, so
+# no image is left of it.
+printf 'FROM scratch\nCOPY . /\n' | docker build --quiet --file - --output "type=tar,dest=$work/context.tar" . >/dev/null
+tar -tf "$work/context.tar" > "$work/context.txt"
+grep -qx 'pom.xml' "$work/context.txt" || fail "The build context could not be read."
+if grep -E '^(\.env|backups(/|$))' "$work/context.txt"; then
+  fail "The build context contains backups/ or .env, which the jar build would copy into a layer."
+fi
+
+# Only the images a deployment runs stay, with the public bases they are built on.
+left=$(docker image ls --filter label=com.example.datacraft.project=datacraft-lab --format '{{.Repository}}' | sort -u | paste -sd ' ' -)
+[[ "$left" == "datacraft/airflow datacraft/jvm datacraft/spark" ]] ||
+  fail "The build leaves other images than the three that run: $left"
 
 # Every image runs the Temurin release pinned in deploy/docker/Dockerfile.temurin, which is at or
 # above the floor the Enforcer also requires (a test keeps the two floors equal).
@@ -58,16 +68,13 @@ pinned=$(sed -n 's/^ARG TEMURIN_VERSION=//p' deploy/docker/Dockerfile.temurin)
 jre_release() { # <image> <key>: one value from the Java release file of the image
   docker run --rm --entrypoint sed "$1" -n "s/^$2=\"\\(.*\\)\"\$/\\1/p" /opt/java/openjdk/release
 }
-base_version=$(jre_release datacraft/jre:latest JAVA_VERSION)
-base_runtime=$(jre_release datacraft/jre:latest JAVA_RUNTIME_VERSION)
-[[ "$base_runtime" == "$pinned-LTS" ]] ||
-  fail "datacraft/jre runs Java '$base_runtime', not the pinned Temurin $pinned."
-printf '%s\n' "$java_floor" "$base_version" | sort -V -C ||
+printf '%s\n' "$java_floor" "${pinned%%+*}" | sort -V -C ||
   fail "The pinned Temurin $pinned is below the Java floor $java_floor."
-for image in datacraft/jar-builder:latest datacraft/jvm:latest datacraft/airflow:latest datacraft/spark:latest; do
+# Dockerfile.temurin holds the JDK that compiles the jar to the same pin while it is built.
+for image in datacraft/jvm:latest datacraft/airflow:latest datacraft/spark:latest; do
   image_runtime=$(jre_release "$image" JAVA_RUNTIME_VERSION)
-  [[ "$image_runtime" == "$base_runtime" ]] ||
-    fail "$image runs Java '$image_runtime', not the pinned Temurin '$base_runtime'."
+  [[ "$image_runtime" == "$pinned-LTS" ]] ||
+    fail "$image runs Java '$image_runtime', not the pinned Temurin $pinned."
 done
 
 # The image serves on all interfaces, so without a token it must refuse to start at all. A server
@@ -85,21 +92,21 @@ esac
   fail "datacraft/jvm without a token stopped for another reason: $refusal"
 
 # A test-only token for this run. The container receives it through its environment; the checks
-# below also put it on the command line of curl inside that container, which ends with the runner.
+# below also put it on the command line of curl in a container of its own, which ends with the runner.
 DATACRAFT_API_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 export DATACRAFT_API_TOKEN
 docker run -d --name "$container" -e DATACRAFT_API_TOKEN datacraft/jvm:latest >/dev/null
-healthy=false
+# The health check of the image itself decides: Compose and Swarm act on nothing else.
+health=starting
 for ((attempt=0; attempt<30; attempt++)); do
-  if docker exec "$container" curl --fail --silent http://127.0.0.1:8080/health; then
-    healthy=true
-    break
-  fi
+  health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
+  [[ "$health" == starting ]] || break
   sleep 2
 done
-if [[ "$healthy" != true ]]; then
+if [[ "$health" != healthy ]]; then
   docker logs "$container"
-  fail "The datacraft/jvm API did not become healthy."
+  docker inspect --format '{{json .State.Health.Log}}' "$container"
+  fail "The health check of datacraft/jvm says '$health' instead of healthy."
 fi
 [[ "$(docker exec "$container" id -u)" != 0 ]] || fail "datacraft/jvm must not run as root."
 if docker exec "$container" test -w /opt/datacraft/datacraft-cli.jar; then
@@ -111,8 +118,10 @@ if docker exec "$container" test -e /opt/datacraft/data; then
   fail "datacraft/jvm must not contain /opt/datacraft/data."
 fi
 docker exec "$container" java -jar /opt/datacraft/datacraft-cli.jar --command noop --json
+# The API image has no HTTP client; the Airflow image has curl and joins the network of the API.
 api() { # <curl arguments>: the response body, then the status code on a line of its own
-  docker exec "$container" curl -sS -m 10 -w '\n%{http_code}' "$@"
+  docker run --rm --network "container:$container" --entrypoint curl datacraft/airflow:latest \
+    -sS -m 10 -w '\n%{http_code}' "$@"
 }
 bearer="Authorization: Bearer $DATACRAFT_API_TOKEN"
 # /health is open for the health check; everything under /jobs needs exactly this token.
@@ -200,8 +209,8 @@ fi
 docker run --rm --entrypoint python \
   -v "$PWD:/workspace:ro" datacraft/airflow:latest \
   -B /workspace/tests/smoke/airflow_runtime_smoke.py --jar /opt/datacraft/datacraft-cli.jar
-notice "Runtime images verified" "The jar builder, datacraft/jvm, datacraft/airflow and" \
-  "datacraft/spark were built from this commit; the three runtime images run Java $base_runtime;" \
+notice "Runtime images verified" "datacraft/jvm, datacraft/airflow and datacraft/spark were built" \
+  "from this commit and are all the build leaves; they run Java $pinned;" \
   "the API starts only with a token and answers 401 without it; the Spark image converted and" \
   "counted a file inside its data directory; the initializer ran under UID 1000; the three" \
   "pipelines ran inside the Airflow image. SFTP refused disabled checks and a wrong pin," \
