@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.api.AirflowModels.DagRun;
+import com.example.datacraft.desktop.api.AirflowModels.LogChunk;
 import com.example.datacraft.desktop.api.AirflowModels.TaskInstance;
 import com.example.datacraft.desktop.api.RunTone;
 import com.example.datacraft.desktop.api.StubServer;
@@ -769,6 +770,30 @@ class PipelinesModelTest {
     assertEquals(1, model.logDropped().get(), "and the reader learns what is missing");
     model.closeLog();
     assertEquals(0, model.logDropped().get());
+  }
+
+  @Test
+  void blankLinesCountTowardsWhatIsKeptOfALog() throws Exception {
+    List<DagRun> runs = etlRuns();
+    ticker.advance(Duration.ZERO);
+    ui.until("the tasks are listed", () -> model.tasks().size() == 2);
+    String blank = "\\n".repeat(LogChunk.MAX_LINES - 1);
+    AtomicInteger parts = new AtomicInteger();
+    backends.airflow.on(
+        "GET " + runPath(runs.getFirst()) + "/taskInstances/csv_to_parquet/logs/1",
+        request ->
+            StubServer.Answer.json(
+                200,
+                "{\"content\":[\"%send %d\"],\"continuation_token\":\"more\"}"
+                    .formatted(blank, parts.incrementAndGet())));
+    model.openLog(model.tasks().getFirst());
+    ui.until("the log is read", () -> !model.logLoading().get());
+    assertEquals(0, model.logDropped().get());
+    model.loadMoreLog();
+    ui.until("the log goes on", () -> !model.logLoading().get());
+    assertEquals(LogChunk.MAX_LINES, model.logLines().size());
+    assertEquals("end 2", model.logLines().getLast());
+    assertEquals(LogChunk.MAX_LINES, model.logDropped().get());
   }
 
   @Test

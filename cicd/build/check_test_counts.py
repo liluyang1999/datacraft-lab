@@ -67,8 +67,8 @@ MODULE_DIRS = {
 # of VaultPlatformTest's two platform tests and `verify` never runs the e2e-tagged ones, so the
 # common floor is shared; Windows additionally exercises its retained native text range.
 DESKTOP_DIRS = {"datacraft-desktop": "desktop"}
-DESKTOP_FLOORS = {"datacraft-desktop": 369}
-DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 373}
+DESKTOP_FLOORS = {"datacraft-desktop": 371}
+DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 375}
 # Seven engine cases (including both CSV jobs), four Airflow cases and the real window.
 COMPOSE_FLOORS = {"datacraft-desktop": 12}
 

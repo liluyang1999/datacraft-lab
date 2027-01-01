@@ -491,7 +491,7 @@ pom's `<modules>`.
 | `datacraft-cli` | 33 | 33 |
 
 `--project desktop` checks the desktop console instead (`desktop/target/surefire-reports`): the
-floor is 369 on Linux and 373 on Windows, which also runs three real native accessibility tests
+floor is 371 on Linux and 375 on Windows, which also runs three real native accessibility tests
 and the one of the title bar.
 Each runs its own `VaultPlatformTest` case; `verify` excludes `e2e`. The desktop matrix checks the
 floor after `verify`. The Compose rehearsal runs `-Pe2e clean test` after the single-run database

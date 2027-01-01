@@ -63,7 +63,10 @@ public final class PipelinesModel implements Visibility {
   static final Duration ACTIVE = Duration.ofSeconds(3);
   static final Duration IDLE = Duration.ofSeconds(15);
 
-  /** About 2 MB of text: beyond it the oldest lines go, and {@link #logDropped} counts them. */
+  /**
+   * About 2 MB of text: beyond it, or beyond {@link LogChunk#MAX_LINES} lines, the oldest lines go,
+   * and {@link #logDropped} counts them.
+   */
   public static final int LOG_LIMIT_CHARS = 1024 * 1024;
 
   /**
@@ -728,14 +731,15 @@ public final class PipelinesModel implements Visibility {
       logChars += line.length();
     }
     int drop = 0;
-    while (logChars > LOG_LIMIT_CHARS && drop < all.size() - 1) {
+    while (all.size() - drop > LogChunk.MAX_LINES
+        || (logChars > LOG_LIMIT_CHARS && drop < all.size() - 1)) {
       logChars -= all.get(drop).length();
       drop++;
     }
+    logDropped.set(logDropped.get() + drop + chunk.dropped());
     if (drop == 0) {
       logLines.addAll(chunk.lines());
     } else {
-      logDropped.set(logDropped.get() + drop);
       logLines.setAll(all.subList(drop, all.size()));
     }
     logNext.set(chunk.next().orElse(""));

@@ -321,7 +321,7 @@ floors and a separate set of 12 end-to-end cases that require running backends.
 not count) and fails when a module is below its floor. Floors are minimums: adding tests needs no
 change, removing tests needs a lower floor in the same commit. A test in `tests/ci` checks that
 the script's module map matches the POM's `<modules>`. The desktop console, outside the default reactor,
-is checked with `--project desktop` against floors of 369 on Linux and 373 on Windows; Windows
+is checked with `--project desktop` against floors of 371 on Linux and 375 on Windows; Windows
 additionally exercises three real native accessibility lifecycle and property contracts and the
 colour of the title bar.
 The Compose rehearsal restores the single scheduled run first. It then runs a clean desktop

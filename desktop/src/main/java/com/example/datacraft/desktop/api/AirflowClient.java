@@ -23,9 +23,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -576,7 +578,7 @@ public final class AirflowClient {
         path,
         null,
         body -> {
-          List<String> lines = new ArrayList<>();
+          NewestLines lines = new NewestLines();
           for (JsonNode entry : body.path("content")) {
             if (entry.isArray()) {
               for (JsonNode part : entry) {
@@ -588,7 +590,9 @@ public final class AirflowClient {
           }
           String continuation = body.path("continuation_token").asText("");
           return new LogChunk(
-              lines, continuation.isEmpty() ? Optional.empty() : Optional.of(continuation));
+              List.copyOf(lines.kept),
+              lines.dropped,
+              continuation.isEmpty() ? Optional.empty() : Optional.of(continuation));
         });
   }
 
@@ -828,20 +832,34 @@ public final class AirflowClient {
     return line.indexOf('\u001b') < 0 ? line : TERMINAL_CODE.matcher(line).replaceAll("");
   }
 
-  /** Adds each line of a text that may hold several; the first one follows {@code head}. */
-  private static void addLines(List<String> lines, String indent, String head, String text) {
-    List<String> parts = plain(text).lines().toList();
-    lines.add(indent + head + (parts.isEmpty() ? "" : parts.getFirst()));
-    parts.stream().skip(1).forEach(part -> lines.add(indent + part));
+  /** The lines of a log as they are read, without the oldest beyond the limit. */
+  private static final class NewestLines {
+    private final ArrayDeque<String> kept = new ArrayDeque<>();
+    private int dropped;
+
+    void add(String line) {
+      if (kept.size() == LogChunk.MAX_LINES) {
+        kept.removeFirst();
+        dropped++;
+      }
+      kept.addLast(line);
+    }
+
+    /** Adds each line of a text that may hold several; the first one follows {@code head}. */
+    void addAll(String indent, String head, String text) {
+      Iterator<String> parts = plain(text).lines().iterator();
+      add(indent + head + (parts.hasNext() ? parts.next() : ""));
+      parts.forEachRemaining(part -> add(indent + part));
+    }
   }
 
   /** The lines of one log entry: its text and, when it reports an exception, the traceback. */
-  private static void logLines(JsonNode entry, List<String> lines) {
+  private static void logLines(JsonNode entry, NewestLines lines) {
     if (entry.isTextual()) {
-      addLines(lines, "", "", entry.asText());
+      lines.addAll("", "", entry.asText());
       return;
     }
-    addLines(lines, "", "", logLine(entry));
+    lines.addAll("", "", logLine(entry));
     boolean first = true;
     for (JsonNode error : entry.path("error_detail")) {
       String relation =
@@ -850,9 +868,9 @@ public final class AirflowClient {
               : error.path("is_cause").asBoolean(false) ? "Caused by: " : "During handling of: ";
       first = false;
       String type = relation + text(error, "exc_type") + ": ";
-      addLines(lines, "  ", type, text(error, "exc_value"));
+      lines.addAll("  ", type, text(error, "exc_value"));
       for (JsonNode note : error.path("exc_notes")) {
-        addLines(lines, "    ", "", note.asText());
+        lines.addAll("    ", "", note.asText());
       }
       for (JsonNode frame : error.path("frames")) {
         lines.add(

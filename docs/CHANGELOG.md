@@ -116,7 +116,8 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
 - A new run of a job no longer shows the result of the one before while it waits. A double click on
   the run button runs the job once. Closing the console records the runs it was waiting for.
 - A wait limit that is no number falls back to the last one. A window closed while minimised comes
-  back where it was. Log messages of several lines are shown, counted and paged as such.
+  back where it was. Log messages of several lines are shown, counted and paged as such; the newest
+  20,000 lines are kept, since millions of blank ones would otherwise fill the memory.
 - An engine that runs as many jobs as it has processors still answers `/health` and `/status`: every
   run has a thread of its own, which is interrupted when the server stops.
 - A Spark job refuses an empty CSV file and one that mixes line endings, with the reason, instead of

@@ -202,8 +202,14 @@ public final class AirflowModels {
     }
   }
 
-  /** One part of a task log; {@code next} continues it. */
-  public record LogChunk(List<String> lines, Optional<String> next) {
+  /**
+   * One part of a task log, at most its newest {@link #MAX_LINES} lines; {@code dropped} counts the
+   * older ones that were left out and {@code next} continues the log.
+   */
+  public record LogChunk(List<String> lines, int dropped, Optional<String> next) {
+    /** A blank line has no characters but takes memory too, and a task may write millions. */
+    public static final int MAX_LINES = 20_000;
+
     public LogChunk {
       lines = List.copyOf(lines);
     }

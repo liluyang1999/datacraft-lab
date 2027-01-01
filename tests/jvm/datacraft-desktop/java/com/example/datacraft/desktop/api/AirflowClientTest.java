@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.datacraft.desktop.api.AirflowModels.LogChunk;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -500,6 +501,21 @@ class AirflowClientTest {
             "    second",
             ""),
         chunk.lines());
+  }
+
+  @Test
+  void ofAMessageWithCountlessLinesOnlyTheNewestAreKept() {
+    issuesTokens(Duration.ofHours(1));
+    server.on(
+        "GET /api/v2/dags/d/dagRuns/r/taskInstances/t/logs/1",
+        200,
+        "{\"continuation_token\":null,\"content\":[\"first\",\""
+            + "\\n".repeat(LogChunk.MAX_LINES + 4)
+            + "last\"]}");
+    var chunk = client(Clock.fixed(NOW, ZoneOffset.UTC)).log("d", "r", "t", -1, 1, null).join();
+    assertEquals(LogChunk.MAX_LINES, chunk.lines().size());
+    assertEquals("last", chunk.lines().getLast());
+    assertEquals(6, chunk.dropped(), "the reader learns how many are missing");
   }
 
   @Test
