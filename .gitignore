@@ -27,6 +27,8 @@
 /tmp/
 /warehouse/
 /backups/
+# Settings of one host; Compose reads the file next to docker-compose.yml.
+/deploy/compose/docker-compose.override.yml
 /spark-warehouse/
 /.airflow/
 /.worktrees/

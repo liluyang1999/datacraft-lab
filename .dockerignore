@@ -23,6 +23,7 @@ cicd/
 # The desktop console is a separate Maven project that no image contains.
 desktop/
 deploy/compose/.env
+deploy/compose/docker-compose.override.yml
 
 # Runtime state, database dumps and env files that .gitignore already excludes: never send them to
 # the daemon, where Dockerfile.build's `COPY . .` would bake them into an image layer. Copies of

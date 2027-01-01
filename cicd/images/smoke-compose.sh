@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts the complete Compose stack from the images smoke-images.sh built and exercises the real
 # scheduler -> Execution API -> LocalExecutor path: fresh generated secrets, the admin login, the
-# API token, the data volume's permissions, the three image-baked DAGs, one triggered run, and a
-# metadata backup restored into a separate database, then the desktop against both services.
+# API token, the data volume's permissions, the three image-baked DAGs, one triggered run, the regular
+# health check, and a metadata backup restored into a separate database, then the desktop against
+# both services.
 # Needs Docker, JDK 25 and the Linux desktop test prerequisites. Disposable CI runners only: it
 # refuses to run unless CI=true and when deploy/compose/.env exists, and it removes the stack and
 # its volumes.
@@ -131,7 +132,15 @@ done
 
 # Prove that what the documented backup script writes is restorable, into a separate database.
 backup_dir=$(mktemp -d)
+# The regular check has to see that a backup is missing, and nothing else once there is one. How full
+# the disk of a runner is says nothing about it.
+export DATACRAFT_HEALTH_MIN_FREE_PERCENT=1
+findings=$(bash deploy/scripts/health-check.sh "$backup_dir" 2>&1) &&
+  fail "The health check passed without a backup."
+[[ "$(grep -c . <<< "$findings")" == 1 && "$findings" == *"No complete backup"* ]] ||
+  fail "The health check should report the missing backup alone, but says: $findings"
 bash deploy/scripts/backup.sh "$backup_dir"
+bash deploy/scripts/health-check.sh "$backup_dir"
 (cd "$backup_dir" && sha256sum --check backup-*.sha256)
 # shellcheck disable=SC2016
 "${compose[@]}" exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" datacraft_restore_check'
@@ -149,6 +158,7 @@ grep -qx success <<< "$state" || fail "The clean-up of old history deleted a new
 notice "Compose stack verified" "Generated secrets, the admin login and the API token work;" \
   "${#dags[@]} DAGs are registered from the image; datacraft_engine_jobs ran through the scheduler," \
   "the Execution API and LocalExecutor; the metadata backup restores into a separate database;" \
+  "the health check misses only the backup before it and nothing after it;" \
   "the clean-up of old history keeps the new run."
 
 # Keep the optional aggregate database separate from Airflow metadata, even on this disposable server.

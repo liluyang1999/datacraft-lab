@@ -90,6 +90,8 @@ class SwarmScriptTests(unittest.TestCase):
         self.assertEqual([["stack", "deploy", "--with-registry-auth", "-c", "deploy/swarm/docker-stack.yml",
                            "datacraft"]], self.deployments(calls))
         self.assertIn("airflow-init.sh", result.stdout)
+        # AIRFLOW_WEB_BIND, in the same .env, does not protect this stack; only a firewall does.
+        self.assertRegex(result.stderr, r"port 8080 of every node.*AIRFLOW_WEB_BIND")
 
     def test_a_parallelism_that_does_not_fit_the_workers_is_pointed_out(self):
         for values, warned in (({}, False), ({"AIRFLOW_WORKER_REPLICAS": "2"}, True),

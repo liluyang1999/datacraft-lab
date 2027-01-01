@@ -42,8 +42,11 @@ places=$((${AIRFLOW_WORKER_REPLICAS:-1} * ${AIRFLOW_WORKER_CONCURRENCY:-1}))
   warn "AIRFLOW_PARALLELISM is ${AIRFLOW_PARALLELISM:-1}, but the workers have places for ${places} tasks (AIRFLOW_WORKER_REPLICAS x AIRFLOW_WORKER_CONCURRENCY). With more, a task may wait for a worker until Airflow fails it; with fewer, workers stay idle."
 
 if ! docker node ls >/dev/null 2>&1; then
-  die "This host is not a swarm manager. Initialise one with:  docker swarm init"
+  die "This host is not a swarm manager. Initialise one with:  docker swarm init --advertise-addr <its private address>"
 fi
+# The routing mesh knows no address to bind to, and host firewalls (ufw, firewalld) do not filter the
+# ports Docker publishes.
+warn "The Airflow UI will listen, as plain HTTP, on port ${AIRFLOW_WEB_PORT:-8080} of every node; AIRFLOW_WEB_BIND applies to Compose only. Limit the port in the cloud firewall."
 
 log "Deploying datacraft stack to swarm..."
 # Forwards this manager's registry login (docker login) so every node can pull private images.

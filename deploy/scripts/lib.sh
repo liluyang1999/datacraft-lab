@@ -43,14 +43,21 @@ ensure_env_file() {
 # to it, or COMPOSE_FILE). The configuration that is checked is then the one that starts and stops.
 compose() { (cd "${REPO_ROOT}/deploy/compose" && docker compose "$@"); }
 
-# The ID of the one running container of a service on this host. The containers of a Swarm carry their
-# service's name; Compose knows its own.
-service_container() {
+# The IDs of the running containers of a service on this host, one in a line; nothing without one.
+# The containers of a Swarm carry their service's name; Compose knows its own.
+service_containers() {
   local found
   found="$(docker ps --quiet --filter "label=com.docker.swarm.service.name=datacraft_$1")"
   if [[ -z "${found}" && -f "${REPO_ROOT}/deploy/compose/.env" ]]; then
     found="$(compose ps --quiet "$1")"
   fi
+  printf '%s' "${found}"
+}
+
+# The ID of the one running container of a service on this host.
+service_container() {
+  local found
+  found="$(service_containers "$1")"
   [[ -n "${found}" ]] || die "No running $1 container of this deployment on this host (Swarm: use the data node)."
   [[ "${found}" != *$'\n'* ]] || die "Two $1 containers are running; wait until the update is over."
   printf '%s\n' "${found}"

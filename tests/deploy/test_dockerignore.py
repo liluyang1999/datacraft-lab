@@ -100,7 +100,7 @@ class DockerignoreTests(unittest.TestCase):
         dockerfiles = sorted((ROOT / "deploy" / "docker").glob("Dockerfile.*"))
         copied = {dockerfile.name: copied_from_the_context(dockerfile.read_text(encoding="utf-8"))
                   for dockerfile in dockerfiles}
-        self.assertIn("pom.xml", copied["Dockerfile.build"])
+        self.assertIn(".", copied["Dockerfile.build"])
         self.assertIn("orchestration/airflow/dags/", copied["Dockerfile.airflow"])
         for name, sources in copied.items():
             for source in sources:

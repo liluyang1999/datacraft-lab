@@ -32,6 +32,8 @@ elif args[:2] == ['inspect', '--format']:
 elif args[:2] == ['volume', 'inspect']:
     expected = {'swarm': 'datacraft', 'compose': 'compose'}[deployment] + '_datacraft-data'
     status = int(args[2] != expected or fault == 'volume')
+elif args[:1] == ['exec'] and 'pg_database_size' in args[-1]:
+    print('40')
 elif args[:1] == ['exec'] and 'psql' in args[-1]:
     print('2' if fault == 'busy' else '0')
 elif args[:1] == ['exec'] and 'pg_dump' in args[-1]:
@@ -40,6 +42,9 @@ elif args[:1] == ['exec'] and 'pg_dump' in args[-1]:
     status = int(fault == 'dump')
 elif args[:2] == ['exec', '--interactive'] and args[3:] == ['pg_restore', '--file=/dev/null']:
     status = int(sys.stdin.read() != 'PGDMP complete' or fault == 'unreadable')
+elif args[:2] == ['run', '--rm'] and 'du' in args:
+    print(('999999999999' if fault == 'large' else '60') + '\t/data')
+    status = int(fault == 'size')
 elif args[:2] == ['run', '--rm']:
     archive = gzip.compress(b'files of the data volume')
     sys.stdout.buffer.write(archive[:-4] if fault == 'cut' else archive)
@@ -67,6 +72,8 @@ class BackupTests(unittest.TestCase):
         self.backups = self.root / "backups"
         self.env = {**os.environ, "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}", "CALLS": str(self.calls)}
         self.env.pop("DATACRAFT_BACKUP_KEEP_DAYS", None)
+        # Whatever is free where the tests run is enough, unless a test says otherwise.
+        self.env["DATACRAFT_BACKUP_RESERVE_MB"] = "0"
 
     def backup(self, *args, deployment="compose", **env):
         return subprocess.run(["bash", str(self.root / "deploy" / "scripts" / "backup.sh"), *args],
@@ -89,7 +96,8 @@ class BackupTests(unittest.TestCase):
                 self.assertEqual({(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in (metadata, data)},
                                  listed)
                 self.assertEqual({0o600}, {path.stat().st_mode & 0o777 for path in (metadata, data, sums)})
-        run = next(call for call in map(json.loads, self.calls.read_text().splitlines()) if call[:1] == ["run"])
+        run = next(call for call in map(json.loads, self.calls.read_text().splitlines())
+                   if call[:1] == ["run"] and "tar" in call)
         self.assertIn("compose_datacraft-data:/data:ro", run)
 
     def test_a_step_that_fails_leaves_nothing_that_looks_like_a_backup(self):
@@ -99,6 +107,23 @@ class BackupTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertNotIn("Backup complete", result.stdout)
                 self.assertEqual([], self.kept())
+
+    def test_a_backup_that_may_fill_the_disk_is_not_begun(self):
+        # Under /var/lib/docker, often the same disk, PostgreSQL stops once it cannot write its log.
+        for options in ({"FAULT": "large"}, {"DATACRAFT_BACKUP_RESERVE_MB": "999999999"}):
+            with self.subTest(options=options):
+                self.calls.write_text("")
+                result = self.backup(**options)
+                self.assertEqual(1, result.returncode)
+                self.assertRegex(result.stderr, r"Not enough space in \S+/backups: [0-9]+ MB free")
+                self.assertEqual([], self.kept())
+                self.assertNotIn("pg_dump", self.calls.read_text())
+
+    def test_a_size_that_cannot_be_read_stops_the_backup(self):
+        result = self.backup(FAULT="size")
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], self.kept())
+        self.assertNotIn("pg_dump", self.calls.read_text())
 
     def test_it_needs_one_running_database_and_its_data_volume(self):
         for options, message in (({"deployment": "none"}, "No running postgres container"),
@@ -133,7 +158,8 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(2 + 2 * 3, len(kept))
 
     def test_wrong_arguments_change_nothing(self):
-        for args, env in ((("one", "two"), {}), ((), {"DATACRAFT_BACKUP_KEEP_DAYS": "0"})):
+        for args, env in ((("one", "two"), {}), ((), {"DATACRAFT_BACKUP_KEEP_DAYS": "0"}),
+                          ((), {"DATACRAFT_BACKUP_RESERVE_MB": "2G"})):
             result = self.backup(*args, **env)
             self.assertEqual(1, result.returncode)
             self.assertFalse(self.backups.exists())
