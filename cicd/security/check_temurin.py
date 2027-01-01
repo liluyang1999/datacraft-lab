@@ -8,7 +8,7 @@ release fixes vulnerabilities, so this check asks Adoptium's API (https://api.ad
 - which checksums Adoptium publishes for the four archives of the pinned release; one that
   differs from the pin fails the check (BuildKit would refuse that archive at build time).
 
-The advisories workflow runs it every Monday and on a push that changes the pin. Standard
+The check stage runs it on every push and every Monday (.github/workflows/check.yml). Standard
 library only.
 
 Usage: python3 -B cicd/security/check_temurin.py [REPOSITORY_ROOT]

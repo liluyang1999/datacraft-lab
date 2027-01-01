@@ -33,19 +33,19 @@ import xml.etree.ElementTree as ET
 # counts: adding tests needs no change, but deliberately removing tests needs a lower floor in the
 # same commit.
 FLOORS = {
-    "datacraft-api": 40,
+    "datacraft-api": 41,
     "datacraft-common": 10,
     "datacraft-config": 14,
     "datacraft-engine": 34,
     "datacraft-io": 64,
     "datacraft-jobs": 91,
     "datacraft-cli": 33,
-    "datacraft-spark": 64,
+    "datacraft-spark": 75,
 }
 
 # The same on Windows, where the build excludes the posix-only tests (symbolic links, `?` in file
 # names, Hadoop local writes) and runs datacraft-io's windows-only junction tests instead.
-WINDOWS_FLOORS = {**FLOORS, "datacraft-io": 66, "datacraft-jobs": 89, "datacraft-spark": 54}
+WINDOWS_FLOORS = {**FLOORS, "datacraft-io": 66, "datacraft-jobs": 89, "datacraft-spark": 61}
 
 PLATFORM_FLOORS = {"linux": FLOORS, "windows": WINDOWS_FLOORS}
 
@@ -67,8 +67,8 @@ MODULE_DIRS = {
 # of VaultPlatformTest's two platform tests and `verify` never runs the e2e-tagged ones, so the
 # common floor is shared; Windows additionally exercises its retained native text range.
 DESKTOP_DIRS = {"datacraft-desktop": "desktop"}
-DESKTOP_FLOORS = {"datacraft-desktop": 305}
-DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 308}
+DESKTOP_FLOORS = {"datacraft-desktop": 369}
+DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 373}
 # Seven engine cases (including both CSV jobs), four Airflow cases and the real window.
 COMPOSE_FLOORS = {"datacraft-desktop": 12}
 
