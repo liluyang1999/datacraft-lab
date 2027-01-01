@@ -1,6 +1,7 @@
 package com.example.datacraft.spark
 
 import com.example.datacraft.engine.ParameterKeys
+import org.apache.spark.sql.catalyst.csv.CSVExprUtils
 
 import java.nio.charset.{Charset, StandardCharsets}
 
@@ -71,10 +72,25 @@ private[spark] object CsvReadOptions {
     charset.canEncode &&
       Ascii.getBytes(charset).sameElements(Ascii.getBytes(StandardCharsets.US_ASCII))
 
+  /**
+   * The characters that separate two values when the option reads `delimiter`: Spark takes a
+   * backslash with a `t` for a tab, and two backslashes for one.
+   */
+  def separator(delimiter: String): String =
+    try CSVExprUtils.toDelimiterStr(delimiter)
+    catch {
+      // The second is what Spark throws for a backslash with nothing behind it.
+      case _: IllegalArgumentException | _: StringIndexOutOfBoundsException =>
+        throw new IllegalArgumentException(
+          "delimiter has a backslash that stands for no character; write \\t for a tab and \\\\ for " +
+            "a backslash"
+        )
+    }
+
   def apply(parameters: Map[String, String], inferSchema: Boolean): Map[String, String] = {
     val delimiter = parameters.getOrElse(ParameterKeys.DELIMITER, ",")
     require(
-      delimiter.nonEmpty && !delimiter.exists(c =>
+      delimiter.nonEmpty && !separator(delimiter).exists(c =>
         c == '\n' || c == '\r' || c == '\u0000' || c == '"'
       ),
       "delimiter must be nonempty and must not contain quotes, newlines or NUL"

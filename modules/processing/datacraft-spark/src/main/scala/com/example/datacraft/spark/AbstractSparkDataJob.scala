@@ -6,6 +6,7 @@ import com.example.datacraft.engine.{
   JobExecutionResult,
   ParameterKeys
 }
+import com.univocity.parsers.common.TextParsingException
 import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.SparkSession
 
@@ -24,9 +25,10 @@ import scala.jdk.CollectionConverters._
  *
  * When the Spark runtime itself cannot be loaded (a plain `java -jar` launch), a missing Spark or
  * Hadoop class makes the job return a FAILED result that names the class and points to
- * spark-submit. When a file cannot be read because of its header or a record, the message says so;
- * every other failure propagates unchanged to the engine. That includes a missing class when Spark
- * itself can be loaded, such as a file-system connector built for another Hadoop.
+ * spark-submit. When a file cannot be read because of its header or a record, the message says so,
+ * and a message into which Spark wrote the stack trace of a task ends before it. Every other
+ * failure propagates unchanged to the engine. That includes a missing class when Spark itself can
+ * be loaded, such as a file-system connector built for another Hadoop.
  */
 abstract class AbstractSparkDataJob extends DataJob {
 
@@ -61,7 +63,10 @@ abstract class AbstractSparkDataJob extends DataJob {
           try runSpark(spark, parameters)
           catch {
             case failure: Exception =>
-              throw AbstractSparkDataJob.unreadable(failure).getOrElse(failure)
+              throw AbstractSparkDataJob
+                .unreadable(failure, parameters.get(ParameterKeys.INPUT))
+                .orElse(AbstractSparkDataJob.withoutTrace(failure))
+                .getOrElse(failure)
           }
         JobExecutionResult.succeeded(
           name(),
@@ -135,28 +140,41 @@ private object AbstractSparkDataJob {
    * reason is in a cause, and for a record that one quotes the data, which belongs in no message.
    * Only for failures inside a session: this needs Spark's classes, which a plain JVM lacks.
    */
-  private def unreadable(failure: Exception): Option[Exception] = failure match {
-    case spark: SparkThrowable if condition(spark).startsWith("FAILED_READ_FILE") =>
-      val causes = Iterator.iterate(failure.getCause)(_.getCause).takeWhile(_ != null).toSeq
-      val reason =
-        if (causes.exists(condition(_).startsWith("MALFORMED_RECORD")))
-          Some("a record does not fit the columns or their types")
-        else
-          causes.flatMap(cause => Option(cause.getMessage)).collectFirst {
-            case message if message.contains("CSV header") =>
-              // The lists of all names and the file, which the message names already, are left out.
-              message.linesIterator
-                .map(_.trim)
-                .filterNot(line => Seq("Header: ", "Schema: ", "CSV ").exists(line.startsWith))
-                .map(_.replaceFirst("found:$", "found: a column without a name"))
-                .mkString("the header does not match the columns. ", " ", "")
-          }
-      reason.map { text =>
-        val file = Option(spark.getMessageParameters.get("path")).getOrElse("the input")
-        new IllegalArgumentException(s"Cannot read $file: $text", failure)
-      }
-    case _ => None
+  private def unreadable(failure: Exception, input: Option[String]): Option[Exception] = {
+    val causes = Iterator.iterate[Throwable](failure)(_.getCause).takeWhile(_ != null).toSeq
+    val reason =
+      // The parser of the CSV quotes the text around the place where it stopped.
+      if (causes.exists(_.isInstanceOf[TextParsingException])) Some("a record is malformed")
+      else if (!condition(failure).startsWith("FAILED_READ_FILE")) None
+      else if (causes.exists(condition(_).startsWith("MALFORMED_RECORD")))
+        Some("a record does not fit the columns or their types")
+      else
+        causes.tail.flatMap(cause => Option(cause.getMessage)).collectFirst {
+          case message if message.contains("CSV header") =>
+            // The lists of all names and the file, which the message names already, are left out.
+            message.linesIterator
+              .map(_.trim)
+              .filterNot(line => Seq("Header: ", "Schema: ", "CSV ").exists(line.startsWith))
+              .map(_.replaceFirst("found:$", "found: a column without a name"))
+              .mkString("the header does not match the columns. ", " ", "")
+        }
+    reason.map { text =>
+      val file = causes
+        .collectFirst {
+          case spark: SparkThrowable if condition(spark).startsWith("FAILED_READ_FILE") =>
+            spark.getMessageParameters.get("path")
+        }
+        .orElse(input)
+        .getOrElse("the input")
+      new IllegalArgumentException(s"Cannot read $file: $text", failure)
+    }
   }
+
+  /** What Spark says about a failed task, without the stack trace it writes behind that. */
+  private def withoutTrace(failure: Exception): Option[Exception] =
+    Option(failure.getMessage).map(message => message -> message.indexOf("\n\tat ")).collect {
+      case (message, end) if end > 0 => new RuntimeException(message.take(end).strip, failure)
+    }
 
   private def condition(failure: Any): String = failure match {
     case spark: SparkThrowable => Option(spark.getCondition).getOrElse("")

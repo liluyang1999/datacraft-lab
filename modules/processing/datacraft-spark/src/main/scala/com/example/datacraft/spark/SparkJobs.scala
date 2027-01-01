@@ -26,7 +26,7 @@ final class SparkVersionJob extends AbstractSparkDataJob {
  * inferSchema, multiLine, escape, encoding (contract: design/data-contracts.md). The input must be
  * a literal file or directory path, because glob matches cannot be overlap-checked. When `dataRoot`
  * is set, by default from the `DATACRAFT_DATA_ROOT` environment variable, input and output must lie
- * strictly beneath it. Input that is not valid text in its encoding fails before anything is
+ * strictly beneath it. Input whose text is damaged (see [[CsvText]]) fails before anything is
  * written.
  */
 final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment())
@@ -54,6 +54,10 @@ final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment(
     val outputPath   = new Path(output)
     val outputExists = outputPath.getFileSystem(hadoopConf).exists(outputPath)
     if (outputExists && mode == "ignore") {
+      require(
+        DataFrames.isComplete(spark, output),
+        s"Output exists but is not complete: $output; remove it or use mode=overwrite"
+      )
       return Map("rows" -> "0", "input" -> input, "output" -> output, "skipped" -> "true")
     }
     require(
@@ -61,6 +65,8 @@ final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment(
       s"Output already exists: $output"
     )
     val csv = CsvInput.read(spark, input, readOptions, CsvReadOptions.schema(parameters))
+    if (outputExists && mode == "append")
+      DataFrames.requireAppendable(spark, output, csv.frame.schema)
     // Materialize and validate every column before overwrite; count and write share this snapshot.
     val dataFrame = csv.frame.persist(StorageLevel.MEMORY_AND_DISK)
     try {
@@ -109,8 +115,10 @@ final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment(
  * Counts rows in a dataset. Parameters: input, inputFormat (default parquet), optional expectedRows
  * (fails on mismatch), schema, and for inputFormat=csv the shared CSV options, encoding included
  * (contract: design/data-contracts.md). CSV and JSON are read in FAILFAST mode and counted over
- * complete records; other formats use Spark's reader defaults. An input without any data file fails
- * rather than counting zero rows, and so does CSV that is not valid text in its encoding.
+ * complete records; other formats use Spark's reader defaults. An input without any data file, or
+ * with some that Spark would leave out, fails rather than counting too few rows, and so do CSV
+ * whose text is damaged (see [[CsvText]]) and JSON with more than one value on a line (see
+ * [[JsonText]]).
  */
 final class RowCountJob extends AbstractSparkDataJob {
 
@@ -130,11 +138,11 @@ final class RowCountJob extends AbstractSparkDataJob {
     val schema                             = CsvReadOptions.schema(parameters)
     val data                               =
       if (format.equalsIgnoreCase("csv")) CsvInput.read(spark, input, options, schema).frame
-      else
-        DataFrames.requireDataFiles(
-          DataFrames.read(spark, format, input, options, schema),
-          ParameterKeys.INPUT
-        )
+      else {
+        DataFrames.requireDataFiles(spark, input, ParameterKeys.INPUT)
+        if (format.equalsIgnoreCase("json")) JsonText.check(spark, input, ParameterKeys.INPUT)
+        DataFrames.read(spark, format, input, options, schema)
+      }
     // count() can prune every column and bypass FAILFAST validation. Read complete rows here.
     val rows =
       if (RowCountJob.CompleteRecordFormats.contains(format.toLowerCase(java.util.Locale.ROOT)))

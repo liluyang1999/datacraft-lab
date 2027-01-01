@@ -8,7 +8,8 @@ final case class SparkRuntimeConfig(
     master: String,
     warehouseDir: Option[String],
     shufflePartitions: Int,
-    enableHiveSupport: Boolean
+    enableHiveSupport: Boolean,
+    sessionTimeZone: String = SparkRuntimeConfig.DefaultSessionTimeZone
 ) {
 
   require(appName.trim.nonEmpty, "Spark appName must not be blank.")
@@ -16,7 +17,10 @@ final case class SparkRuntimeConfig(
   require(shufflePartitions > 0, "Spark shufflePartitions must be positive.")
 
   def sparkSettings: Map[String, String] = {
-    val base = Map("spark.sql.shuffle.partitions" -> shufflePartitions.toString)
+    val base = Map(
+      "spark.sql.shuffle.partitions" -> shufflePartitions.toString,
+      "spark.sql.session.timeZone"   -> sessionTimeZone
+    )
     warehouseDir.fold(base)(path => base + ("spark.sql.warehouse.dir" -> path))
   }
 }
@@ -25,6 +29,12 @@ object SparkRuntimeConfig {
 
   val DefaultMaster: String         = "local[*]"
   val DefaultShufflePartitions: Int = 8
+
+  /**
+   * Spark by itself takes the time zone of the host. A timestamp without one would then be another
+   * instant on a laptop than in a container, from the same file.
+   */
+  val DefaultSessionTimeZone: String = "UTC"
 
   def local(appName: String): SparkRuntimeConfig =
     SparkRuntimeConfig(
@@ -41,13 +51,16 @@ object SparkRuntimeConfig {
   /** Launcher property that carries spark-submit's shuffle partition setting. */
   private val LauncherShufflePartitionsKey = "spark.sql.shuffle.partitions"
 
+  /** Launcher property that carries spark-submit's session time zone. */
+  private val LauncherSessionTimeZoneKey = "spark.sql.session.timeZone"
+
   /**
    * Derives a runtime configuration from job execution parameters. The master and shuffle
    * partitions come from the job parameter when present, then from the launcher configuration
    * (spark-submit copies `--master` and `--conf` into system properties), then from the local
-   * defaults `local[*]` and 8. The application name is trimmed and defaults to
-   * `datacraft-lab-<jobName>`; it is never inherited from the launcher, which always names the
-   * application after its main class.
+   * defaults `local[*]` and 8. The session time zone comes from the launcher configuration, or is
+   * UTC. The application name is trimmed and defaults to `datacraft-lab-<jobName>`; it is never
+   * inherited from the launcher, which always names the application after its main class.
    */
   def fromParameters(
       jobName: String,
@@ -71,6 +84,11 @@ object SparkRuntimeConfig {
         .orElse(CsvReadOptions.int(launcherConf, LauncherShufflePartitionsKey, min = 1))
         .getOrElse(DefaultShufflePartitions),
       enableHiveSupport =
-        CsvReadOptions.boolean(parameters, ParameterKeys.SPARK_ENABLE_HIVE, default = false)
+        CsvReadOptions.boolean(parameters, ParameterKeys.SPARK_ENABLE_HIVE, default = false),
+      sessionTimeZone = launcherConf
+        .get(LauncherSessionTimeZoneKey)
+        .map(_.trim)
+        .filter(_.nonEmpty)
+        .getOrElse(DefaultSessionTimeZone)
     )
 }

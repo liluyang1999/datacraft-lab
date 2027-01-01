@@ -9,7 +9,7 @@ import java.io.{IOException, InputStream}
 import java.net.URI
 import java.util.UUID
 
-class DataFramesResourceSpec extends AnyFunSuite {
+class CsvTextResourceSpec extends AnyFunSuite {
 
   private def withInput(
       extension: String
@@ -29,7 +29,7 @@ class DataFramesResourceSpec extends AnyFunSuite {
 
   test("a decompressor constructor failure still closes its raw input") {
     withInput(".fail") { (path, configuration, fileSystem) =>
-      val failure = intercept[IOException](DataFrames.startsWithUtf8Mark(path, configuration))
+      val failure = intercept[IOException](CsvText.startsWithUtf8Mark(path, configuration))
       assert(failure.getMessage == "decompressor initialization failed")
       assert(fileSystem.input.closed, "the raw input was leaked before the read try/finally")
     }
@@ -38,7 +38,7 @@ class DataFramesResourceSpec extends AnyFunSuite {
   test("cleanup failure is suppressed under a decompressor constructor failure") {
     withInput(".fail") { (path, configuration, fileSystem) =>
       fileSystem.input.failClose = true
-      val failure = intercept[IOException](DataFrames.startsWithUtf8Mark(path, configuration))
+      val failure = intercept[IOException](CsvText.startsWithUtf8Mark(path, configuration))
       assert(failure.getMessage == "decompressor initialization failed")
       assert(failure.getSuppressed.toSeq.map(_.getMessage) == Seq("input close failed"))
       assert(fileSystem.input.closed)
@@ -49,7 +49,7 @@ class DataFramesResourceSpec extends AnyFunSuite {
     withInput(".csv") { (path, configuration, fileSystem) =>
       fileSystem.input.failRead = true
       fileSystem.input.failClose = true
-      val failure = intercept[IOException](DataFrames.startsWithUtf8Mark(path, configuration))
+      val failure = intercept[IOException](CsvText.startsWithUtf8Mark(path, configuration))
       assert(failure.getMessage == "input read failed")
       assert(failure.getSuppressed.toSeq.map(_.getMessage) == Seq("input close failed"))
       assert(fileSystem.input.closed)
@@ -58,7 +58,7 @@ class DataFramesResourceSpec extends AnyFunSuite {
 
   test("the BOM probe closes successful input and detects its bytes") {
     withInput(".csv") { (path, configuration, fileSystem) =>
-      assert(DataFrames.startsWithUtf8Mark(path, configuration))
+      assert(CsvText.startsWithUtf8Mark(path, configuration))
       assert(fileSystem.input.closed)
     }
   }

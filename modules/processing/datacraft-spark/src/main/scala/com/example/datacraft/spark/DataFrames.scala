@@ -1,18 +1,12 @@
 package com.example.datacraft.spark
 
-import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
-import org.apache.hadoop.io.compress.CompressionCodecFactory
-import org.apache.spark.sql.{DataFrame, SparkSession}
-import org.apache.spark.sql.functions.{col, input_file_name}
+import org.apache.hadoop.mapreduce.lib.output.FileOutputCommitter
 import org.apache.spark.sql.types.{StringType, StructField, StructType}
-import org.apache.spark.util.SerializableConfiguration
+import org.apache.spark.sql.{DataFrame, SparkSession}
 
 import java.net.URI
-import java.nio.{ByteBuffer, CharBuffer}
-import java.nio.charset.{Charset, CharsetDecoder, CodingErrorAction, StandardCharsets}
 import java.util.Locale
-import scala.util.Using
 
 /** Reusable, format-agnostic Spark read/write helpers shared by all data jobs. */
 object DataFrames {
@@ -42,161 +36,108 @@ object DataFrames {
   private val SparkCharsets = Set("UTF-8", "ISO-8859-1", "US-ASCII")
 
   /**
-   * Fails when a file-based read matched no data file. Spark's file listing skips names starting
-   * with `_` or `.`, so such a file, a directory holding only such files and an empty directory all
-   * read as zero rows once a schema is given, and an overwrite would then replace good output with
-   * an empty dataset. A header-only file is a data file: it reads as zero rows and passes.
+   * The lines of the files that a read of `path` covers: their text in the first column, then the
+   * columns that come from partition directories, `day=1`.
+   *
+   * The text source calls its one column "value", and a partition of that name takes its place. So
+   * the text gets a name that no partition of this input has.
    */
-  def requireDataFiles(dataFrame: DataFrame, parameter: String): DataFrame = {
+  def lines(spark: SparkSession, path: String): DataFrame = {
+    val source = spark.read.format("text")
+    val names  = source.load(path).columns.map(_.toLowerCase(Locale.ROOT)).toSet
+    val line   = Iterator.from(0).map(number => s"line$number").filterNot(names).next()
+    source.schema(StructType(Seq(StructField(line, StringType)))).load(path)
+  }
+
+  /**
+   * Fails when a file-based read of `path` would cover no data file, or not all of them. Spark's
+   * file listing skips names starting with `_` or `.`, so such a file, a directory holding only
+   * such files and an empty directory all read as zero rows once a schema is given, and an
+   * overwrite would then replace good output with an empty dataset. A header-only file is a data
+   * file: it reads as zero rows and passes.
+   *
+   * Spark leaves other files out without a word, so these fail as well: those in subdirectories of
+   * a directory, unless the subdirectories name partitions, `day=1`; and, once one of them does,
+   * those that lie beside the partitions.
+   */
+  def requireDataFiles(spark: SparkSession, path: String, parameter: String): Unit = {
+    val listed      = lines(spark, path)
+    val files       = dataFiles(spark, path)
+    val partitioned = listed.columns.length > 1
+    // The listing of partitioned data names every file, also those that a read then leaves out.
+    val omitted =
+      if (partitioned) files.filterNot(isInPartition(new Path(path), _))
+      else files.filterNot(listed.inputFiles.toSet)
     require(
-      dataFrame.inputFiles.nonEmpty,
+      omitted.isEmpty,
+      s"$parameter holds ${omitted.length} data file(s) " +
+        (if (partitioned) "beside its partition directories" else "in subdirectories") +
+        s" that Spark does not read, the first is ${omitted.min}; name the directory that holds " +
+        "the files"
+    )
+    require(
+      files.nonEmpty,
       s"$parameter contains no data files (Spark skips names starting with _ or .)"
     )
-    dataFrame
+  }
+
+  /** Whether a directory between `root` and `file` names a partition. */
+  private def isInPartition(root: Path, file: String): Boolean = {
+    val above = root.toUri.getPath
+    Iterator
+      .iterate(new Path(new URI(file)).getParent)(_.getParent)
+      .takeWhile(directory => directory != null && !above.endsWith(directory.toUri.getPath))
+      .exists(_.getName.contains("="))
+  }
+
+  /** The data files at `path` and in every directory below it. */
+  def dataFiles(spark: SparkSession, path: String): Seq[String] =
+    spark.read.format("text").option("recursiveFileLookup", "true").load(path).inputFiles.toSeq
+
+  /**
+   * Whether the directory or file at `path` holds a dataset that was written to its end. Spark
+   * deletes the old files first and keeps the new ones in `_temporary` until all are written, so a
+   * write that was interrupted leaves an empty directory or one with that name in it.
+   */
+  def isComplete(spark: SparkSession, path: String): Boolean = {
+    val root       = new Path(path)
+    val fileSystem = root.getFileSystem(spark.sparkContext.hadoopConfiguration)
+    fileSystem.getFileStatus(root).isFile ||
+    !fileSystem.exists(new Path(root, FileOutputCommitter.PENDING_DIR_NAME)) &&
+    dataFiles(spark, path).nonEmpty
   }
 
   /**
-   * Fails when a CSV input holds no text at all, or bytes that are not valid in `charset`.
+   * Fails when rows of `schema` would not become part of the dataset at `path`.
    *
-   * An export that broke off at once leaves a file without a header or a record, one on a full disk
-   * a file of NULs. With a schema given Spark reads it as zero rows, and an overwrite would replace
-   * good output with an empty dataset; a file that means "no records" has its header line.
-   *
-   * Spark's CSV reader does not fail on them: it puts U+FFFD in their place and succeeds, so a file
-   * written in another encoding would be converted into damaged text. This reads the input once
-   * more, as raw lines (decompressed the way the CSV reader would), and decodes every line
-   * strictly. A wrong encoding whose bytes happen to be valid in `charset` cannot be told apart and
-   * still passes, with one exception: a file that begins with the UTF-8 byte order mark is UTF-8.
-   *
-   * Returns the lower-case names of the partition columns, which come from the directories.
+   * Spark appends files without a look at those that are there. Reading the dataset then takes the
+   * columns of one of them: others disappear, and a type that differs fails only then. A write that
+   * was killed leaves the files it had finished in `_temporary`; the commit of the next one would
+   * publish them as well, so its rows would be more than it reports.
    */
-  def requireText(
-      spark: SparkSession,
-      path: String,
-      charset: Charset,
-      parameter: String
-  ): Set[String] = {
-    // A Charset is not serializable; its name is, and resolves again in every task.
-    val name = charset.name()
-    // Listed once, for the files a read of this path covers and for its partition columns.
-    val listed = spark.read.format("text").load(path)
-    if (charset != StandardCharsets.UTF_8)
-      requireNoUtf8Mark(spark, listed.inputFiles.toSeq, name, parameter)
-    // The text source calls its one column "value", and a partition directory of that name
-    // (value=...) takes its place, so the check would read the partition's value instead of the
-    // lines. The column gets a name that no partition of this input has.
-    val taken = listed.schema.fieldNames.map(_.toLowerCase(Locale.ROOT)).toSet
-    val line  = Iterator.from(0).map(number => s"line$number").filterNot(taken).next()
-    val raw   = spark.read
-      .format("text")
-      .schema(StructType(Seq(StructField(line, StringType))))
-      .load(path)
-    val (lines, firstFile, text) = raw
-      // The text source keeps the bytes of each line as they are; the cast hands them over.
-      .select(input_file_name(), col(line).cast("binary"))
-      .rdd
-      .mapPartitions { rows =>
-        val decoder = Charset
-          .forName(name)
-          .newDecoder()
-          .onMalformedInput(CodingErrorAction.REPORT)
-          .onUnmappableCharacter(CodingErrorAction.REPORT)
-        val scratch = CharBuffer.allocate(DecodingBuffer)
-        // Each line that says something: the file of an undecodable one, or "" for text.
-        rows.flatMap { row =>
-          val line = row.getAs[Array[Byte]](1)
-          if (!decodes(decoder, scratch, line)) Some(row.getString(0))
-          else if (line.exists(byte => (byte & 0xff) > ' ')) Some("")
-          else None
-        }
-      }
-      .aggregate((0L, "", false))(
-        {
-          case ((count, first, _), "")      => (count, first, true)
-          case ((count, first, text), file) => (count + 1, earlier(first, file), text)
-        },
-        { case ((left, a, x), (right, b, y)) => (left + right, earlier(a, b), x || y) }
-      )
+  def requireAppendable(spark: SparkSession, path: String, schema: StructType): Unit = {
+    val pending = new Path(path, FileOutputCommitter.PENDING_DIR_NAME)
     require(
-      lines == 0,
-      s"$parameter is not valid $name: $lines line(s) cannot be decoded, the first in " +
-        s"$firstFile; set encoding to the charset the data was written in"
+      !pending.getFileSystem(spark.sparkContext.hadoopConfiguration).exists(pending),
+      s"Output holds what an interrupted write left: $pending; remove it before you append"
     )
-    require(text, s"$parameter is empty: it holds no line of text")
-    raw.schema.fieldNames.filterNot(_ == line).map(_.toLowerCase(Locale.ROOT)).toSet
-  }
-
-  /** Characters decoded at a time; the text is only checked, so it is never kept. */
-  private val DecodingBuffer = 8192
-
-  /**
-   * Whether `bytes` are a complete text in the decoder's charset. The characters go into `scratch`
-   * and are discarded, so a long line costs no second copy of itself.
-   */
-  private def decodes(decoder: CharsetDecoder, scratch: CharBuffer, bytes: Array[Byte]): Boolean = {
-    val input = ByteBuffer.wrap(bytes)
-    decoder.reset()
-    // With no more input to come, a character cut short at the end is an error as well.
-    var result = decoder.decode(input, scratch.clear(), true)
-    while (result.isOverflow) result = decoder.decode(input, scratch.clear(), true)
-    if (result.isError) false
-    else {
-      var flushed = decoder.flush(scratch.clear())
-      while (flushed.isOverflow) flushed = decoder.flush(scratch.clear())
-      true
-    }
-  }
-
-  /** The three bytes some programs put in front of UTF-8 text. */
-  private val Utf8Mark = Array(0xef, 0xbb, 0xbf).map(_.toByte)
-
-  /**
-   * Fails when a file begins with the UTF-8 byte order mark although another charset was named.
-   * Hadoop's line reader drops the mark, so the line check never sees it, while the CSV reader
-   * decodes its three bytes in the given charset and puts them into the first column's name.
-   */
-  private def requireNoUtf8Mark(
-      spark: SparkSession,
-      files: Seq[String],
-      name: String,
-      parameter: String
-  ): Unit = if (files.nonEmpty) {
-    val context         = spark.sparkContext
-    val configuration   = new SerializableConfiguration(context.hadoopConfiguration)
-    val slices          = math.min(files.length, context.defaultParallelism)
-    val (marked, first) = context
-      .parallelize(files, slices)
-      .filter(file => startsWithUtf8Mark(new Path(new URI(file)), configuration.value))
-      .aggregate((0L, ""))(
-        { case ((count, first), file) => (count + 1, earlier(first, file)) },
-        { case ((left, a), (right, b)) => (left + right, earlier(a, b)) }
-      )
-    require(
-      marked == 0,
-      s"$parameter is not valid $name: $marked file(s) start with the UTF-8 byte order mark, " +
-        s"the first is $first; set encoding to UTF-8"
-    )
-  }
-
-  /** Reads the first three bytes of the text in `file`, decompressed like the readers do. */
-  private[spark] def startsWithUtf8Mark(file: Path, configuration: Configuration): Boolean = {
-    val codec = new CompressionCodecFactory(configuration).getCodec(file)
-    // Own the raw stream before constructing its wrapper: codec initialization can also fail.
-    // Using preserves a read/initialization failure when cleanup throws another exception.
-    Using.resource(file.getFileSystem(configuration).open(file)) { raw =>
-      if (codec == null) raw.readNBytes(Utf8Mark.length).sameElements(Utf8Mark)
-      else
-        Using.resource(codec.createInputStream(raw)) { stream =>
-          stream.readNBytes(Utf8Mark.length).sameElements(Utf8Mark)
+    if (dataFiles(spark, path).nonEmpty) {
+      // Spark resolves the columns of a file by name, without regard to case or order.
+      def types(of: StructType) =
+        of.fields.map(field => field.name.toLowerCase(Locale.ROOT) -> field.dataType.sql).toMap
+      val existing = types(spark.read.parquet(path).schema)
+      val added    = types(schema)
+      (existing.keySet ++ added.keySet).toSeq.sorted
+        .find(name => existing.get(name) != added.get(name))
+        .foreach { name =>
+          throw new IllegalArgumentException(
+            s"requirement failed: Output $path has other columns than the rows to append: $name is " +
+              s"${existing.getOrElse(name, "missing")} there and ${added.getOrElse(name, "missing")} " +
+              "here; set schema to the columns of the output"
+          )
         }
     }
   }
-
-  /** The smaller of two file names, where an empty name stands for none. */
-  private def earlier(left: String, right: String): String =
-    if (left.isEmpty) right
-    else if (right.isEmpty || left <= right) left
-    else right
 
   def write(
       dataFrame: DataFrame,

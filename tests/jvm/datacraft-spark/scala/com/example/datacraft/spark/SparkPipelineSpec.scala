@@ -1,35 +1,21 @@
 package com.example.datacraft.spark
 
-import com.example.datacraft.common.Lifecycle
-import com.example.datacraft.engine.{
-  JobExecutionEngine,
-  JobExecutionRequest,
-  JobExecutionResult,
-  JobRegistry,
-  JobStatus,
-  ParameterKeys
-}
+import com.example.datacraft.engine.{JobExecutionResult, JobStatus, ParameterKeys}
 import com.example.datacraft.spark.FileFixtures.deleteRecursively
-import org.scalatest.funsuite.AnyFunSuite
+import org.apache.spark.sql.SparkSession
 
 import java.io.ByteArrayOutputStream
-import java.nio.channels.Selector
-import java.nio.charset.{Charset, StandardCharsets}
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.util.TimeZone
 import java.util.zip.GZIPOutputStream
-import scala.jdk.CollectionConverters._
 
 /**
  * End-to-end check that Spark really starts on the running JDK and that [[AbstractSparkDataJob]]
  * produces genuine results through the engine. The other Spark specs only assert pure
  * configuration, so this is the suite that actually exercises the Spark runtime.
  */
-class SparkPipelineSpec extends AnyFunSuite {
-
-  private val sparkParameters = Map(
-    ParameterKeys.SPARK_MASTER             -> "local[1]",
-    ParameterKeys.SPARK_SHUFFLE_PARTITIONS -> "1"
-  )
+class SparkPipelineSpec extends SparkJobFixture {
 
   private val GlobRejection = "input must be a literal file or directory path"
 
@@ -61,60 +47,6 @@ class SparkPipelineSpec extends AnyFunSuite {
     try stream.write(bytes)
     finally stream.close()
     buffer.toByteArray
-  }
-
-  /**
-   * Spark's Netty transport cannot start without working NIO selectors. On Windows the selector
-   * wakeup pipe is an AF_UNIX socket, which some profile TEMP trees cannot host; the build points
-   * `jdk.net.unixdomain.tmpdir` at the module target directory to avoid that. Any host that still
-   * cannot open a selector cancels instead of reporting a project defect. CI fails on a cancel.
-   */
-  private def requireNioSelectors(): Unit =
-    try {
-      val selector = Selector.open()
-      selector.close()
-    } catch {
-      case failure: Throwable =>
-        cancel(
-          "Spark needs NIO selectors, which this host's JVM cannot open " +
-            s"(${failure.getClass.getSimpleName}: ${failure.getMessage}). " +
-            "Environment limitation, not a project defect - this suite runs on Linux and in CI."
-        )
-    }
-
-  /**
-   * Hadoop's local file system needs `winutils.exe` (HADOOP_HOME or hadoop.home.dir) to write files
-   * on Windows. Writing tests cancel on a Windows host without it; other hosts always run them.
-   */
-  private def requireLocalHadoopWrites(): Unit =
-    if (
-      System.getProperty("os.name", "").startsWith("Windows") &&
-      sys.env.get("HADOOP_HOME").forall(_.isBlank) &&
-      sys.props.get("hadoop.home.dir").forall(_.isBlank)
-    )
-      cancel(
-        "Hadoop needs winutils (HADOOP_HOME or hadoop.home.dir) to write local files on Windows. " +
-          "Environment limitation, not a project defect - this test runs on Linux and in CI."
-      )
-
-  private def execute(
-      engine: JobExecutionEngine,
-      jobName: String,
-      parameters: Map[String, String]
-  ): JobExecutionResult =
-    engine.execute(
-      JobExecutionRequest.of(jobName, Lifecycle.DEV, (sparkParameters ++ parameters).asJava)
-    )
-
-  /**
-   * The Spark jobs with an explicit data root, so an ambient `DATACRAFT_DATA_ROOT` cannot confine
-   * the temporary paths these tests use.
-   */
-  private def newEngine(dataRoot: Option[String] = None): JobExecutionEngine = {
-    val registry = new JobRegistry()
-    List(new SparkVersionJob, new CsvToParquetJob(dataRoot), new RowCountJob)
-      .foreach(registry.register)
-    new JobExecutionEngine(registry)
   }
 
   test("CSV options preserve identifiers decimals and multiline records", PosixOnly) {
@@ -191,38 +123,6 @@ class SparkPipelineSpec extends AnyFunSuite {
     } finally deleteRecursively(workDir)
   }
 
-  /**
-   * Converts and counts `input` against an existing output: both must fail with `message`, and the
-   * output must stay as it was.
-   */
-  private def assertRefused(
-      workDir: Path,
-      input: Path,
-      message: String,
-      options: Map[String, String] = Map.empty
-  ): Unit = {
-    val output = workDir.resolve("existing")
-    Files.createDirectory(output)
-    Files.writeString(output.resolve("sentinel"), "keep")
-    val schema    = "schema" -> "id INT, amount DECIMAL(10,2)"
-    val engine    = newEngine()
-    val converted = execute(
-      engine,
-      "csv-to-parquet",
-      options ++ Map("input" -> input.toString, "output" -> output.toString, schema)
-    )
-    assert(converted.status() == JobStatus.FAILED, converted.message())
-    assert(converted.message() == message)
-    assert(Files.readString(output.resolve("sentinel")) == "keep")
-    val counted = execute(
-      engine,
-      "row-count",
-      options ++ Map("input" -> input.toString, "inputFormat" -> "csv", schema)
-    )
-    assert(counted.status() == JobStatus.FAILED, counted.metrics())
-    assert(counted.message() == message)
-  }
-
   test("a CSV without a single line of text fails instead of emptying the output") {
     requireNioSelectors()
     // An export that broke off at once leaves such a file, and the schema alone would accept it.
@@ -268,30 +168,6 @@ class SparkPipelineSpec extends AnyFunSuite {
       } finally deleteRecursively(workDir)
     }
   }
-
-  /** The columns `csv-to-parquet` would write for `content`, with their inferred types. */
-  private def inferred(
-      content: String,
-      parameters: Map[String, String] = Map.empty
-  ): DataFrameView = {
-    val workDir = Files.createTempDirectory("datacraft-spark-inference")
-    try {
-      val file = Files.writeString(workDir.resolve("input.csv"), content)
-      SparkSessions.withSession(
-        SparkRuntimeConfig.local("inference").copy(master = "local[1]")
-      ) { spark =>
-        val options = CsvReadOptions(parameters, inferSchema = true)
-        val frame   =
-          CsvInput.read(spark, file.toString, options, CsvReadOptions.schema(parameters)).frame
-        DataFrameView(
-          frame.schema.fields.map(field => field.name -> field.dataType.typeName).toMap,
-          frame.collect().map(row => row.toSeq.map(value => String.valueOf(value))).toSeq
-        )
-      }
-    } finally deleteRecursively(workDir)
-  }
-
-  private case class DataFrameView(types: Map[String, String], rows: Seq[Seq[String]])
 
   test("a comma in a DECIMAL column fails unless it can only separate thousands") {
     requireNioSelectors()
@@ -366,6 +242,16 @@ class SparkPipelineSpec extends AnyFunSuite {
       assert(!renamed.contains("\n"), renamed)
       val narrow = failure("id,total,note\n1,2,secret\n", "schema" -> "id INT, total INT")
       assert(narrow.contains("Header length: 3, schema size: 2"), narrow)
+      // Spark's own message about it holds the record and a stack trace.
+      for (infer <- Seq("true", "false"); multiLine <- Seq("true", "false")) {
+        val unescaped = failure(
+          "id,note\n1,\"se\"cret\"\n",
+          "inferSchema" -> infer,
+          "multiLine"   -> multiLine
+        )
+        assert(unescaped.contains("input has text behind a closing quote"), unescaped)
+        assert(!unescaped.contains("cret") && !unescaped.contains("\n"), unescaped)
+      }
       // Spark names a column without a name after its place, and then misses it in the file.
       val unnamed = failure("id,,note\n1,2,secret\n")
       assert(unnamed.contains("Expected: _c1 but found: a column without a name"), unnamed)
@@ -393,6 +279,95 @@ class SparkPipelineSpec extends AnyFunSuite {
       )
     )
     assert(view.rows.map(_.drop(4)) == Seq(Seq("08:30", "T1"), Seq("09:45:10", "T2")))
+  }
+
+  test("inference keeps long whole numbers and nanoseconds that its types cannot hold") {
+    requireNioSelectors()
+    // Beside a fraction Spark takes the whole column for doubles, which hold 15 to 17 digits:
+    // 9007199254740993 became 9007199254740992. A timestamp holds microseconds.
+    val view = inferred(
+      "id,ratio,at,late\n" +
+        "9007199254740993,1234567890.123,2026-01-05 10:20:30.123456789,2026-01-05T10:20:30.5000000Z\n" +
+        "1.5,2,2026-01-06 10:20:30,2026-01-06T10:20:30.123456000Z\n"
+    )
+    assert(
+      view.types == Map(
+        "id"    -> "string",
+        "ratio" -> "double",
+        "at"    -> "string",
+        // Zeros after the sixth digit say nothing that would be lost.
+        "late" -> "timestamp"
+      )
+    )
+    assert(view.rows.map(_.head) == Seq("9007199254740993", "1.5"))
+    assert(view.rows.head(2) == "2026-01-05 10:20:30.123456789")
+  }
+
+  test("inference keeps numbers that a double would change as text") {
+    requireNioSelectors()
+    // They became Infinity, 0.0, 1234567890123456.8 and 9007199254740992.
+    val changed = inferred(
+      "code,tiny,long,whole\n" +
+        "12e4567,1E-400,1234567890123456.78,9007199254740993.0\n" +
+        "7e1234,1.5,1.5,1.5\n"
+    )
+    assert(changed.types.values.toSet == Set("string"), changed.types)
+    assert(
+      changed.rows.head == Seq("12e4567", "1E-400", "1234567890123456.78", "9007199254740993.0")
+    )
+    // What programs write with all the digits of a double is that double.
+    val kept = inferred(
+      "full,short,power,none\n" +
+        "0.10000000000000001,0.30000000000000004,5.684341886080802E-14,NaN\n" +
+        "1e23,-0.0,1.7976931348623157E308,-Infinity\n,2.50,4.9E-324,0E-9\n"
+    )
+    assert(kept.types.values.toSet == Set("double"), kept.types)
+    assert(kept.rows.head == Seq("0.1", "0.30000000000000004", "5.684341886080802E-14", "NaN"))
+  }
+
+  test("a DATE column fails when a value has more than a date") {
+    requireNioSelectors()
+    // Spark keeps the day and drops the rest, whatever it is.
+    for (day <- Seq("2026-01-06 23:59", "2026-01-06T08:00:00Z", "2026-01-06 n/a")) {
+      val workDir = Files.createTempDirectory("datacraft-spark-date-rest")
+      try {
+        val input =
+          Files.writeString(workDir.resolve("input.csv"), s"id,day\n1,2026-01-05\n2,$day\n")
+        val result = execute(
+          newEngine(),
+          "row-count",
+          Map("input" -> input.toString, "inputFormat" -> "csv", "schema" -> "id INT, day DATE")
+        )
+        assert(result.status() == JobStatus.FAILED, result.metrics())
+        assert(
+          result.message() == "requirement failed: input has more than a date in the DATE column " +
+            "day; declare it as TIMESTAMP or STRING, or write dates alone"
+        )
+      } finally deleteRecursively(workDir)
+    }
+    val dates = inferred(
+      "day\n2026-01-05\n2026-1-6 \n2026-01-07 00:00:00\n2026-01-08T00:00:00.000+08:00\n",
+      Map("schema" -> "day DATE")
+    )
+    assert(dates.rows.map(_.head) == Seq("2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"))
+    // Inference does not cut them either.
+    val mixed = inferred("day,note\n2026-01-05,2026-01-05\n2026-01-06 23:59,2026-01-06 n/a\n")
+    assert(mixed.types == Map("day" -> "timestamp", "note" -> "string"))
+  }
+
+  test("a timestamp without a zone is the same instant on every host") {
+    requireNioSelectors()
+    val zone = TimeZone.getDefault
+    try
+      for (host <- Seq("Asia/Shanghai", "America/New_York")) {
+        TimeZone.setDefault(TimeZone.getTimeZone(host))
+        val view = inferred(
+          "at,zoned\n2026-01-05 10:20:30,2026-01-05T10:20:30+08:00\n",
+          instants = true
+        )
+        assert(view.rows == Seq(Seq("2026-01-05T10:20:30Z", "2026-01-05T02:20:30Z")), host)
+      }
+    finally TimeZone.setDefault(zone)
   }
 
   test("inference gives a column of dates and timestamps one type in every order of its rows") {
@@ -576,6 +551,71 @@ class SparkPipelineSpec extends AnyFunSuite {
         assertRefused(workDir, input, NoDataFiles)
       } finally deleteRecursively(workDir)
     }
+  }
+
+  test("files in plain subdirectories fail instead of being left out", PosixOnly) {
+    requireNioSelectors()
+    val record = "id,amount\n1,2.50\n"
+    for (beside <- Seq(Seq("top.csv"), Seq.empty)) {
+      val workDir = Files.createTempDirectory("datacraft-spark-nested")
+      try {
+        val input = Files.createDirectory(workDir.resolve("input"))
+        for (name <- beside ++ Seq("b/second.csv", "a/first.csv", "a/_hidden.csv")) {
+          Files.createDirectories(input.resolve(name).getParent)
+          Files.writeString(input.resolve(name), record)
+        }
+        assertRefused(
+          workDir,
+          input,
+          "requirement failed: input holds 2 data file(s) in subdirectories that Spark does not " +
+            s"read, the first is ${input.resolve("a/first.csv").toUri}; name the directory that " +
+            "holds the files"
+        )
+      } finally deleteRecursively(workDir)
+    }
+  }
+
+  test("files beside partition directories fail instead of being left out", PosixOnly) {
+    requireNioSelectors()
+    // The source that lists the files calls its own column "value".
+    for ((root, key) <- Seq("input" -> "day", "year=2026/plain" -> "day", "input" -> "value")) {
+      val workDir = Files.createTempDirectory("datacraft-spark-beside")
+      try {
+        val input = Files.createDirectories(workDir.resolve(root))
+        for (name <- Seq(s"$key=1/part.csv", s"$key=2/deeper/part.csv", "top.csv")) {
+          Files.createDirectories(input.resolve(name).getParent)
+          Files.writeString(input.resolve(name), "id,amount\n1,2.50\n")
+        }
+        assertRefused(
+          workDir,
+          input,
+          "requirement failed: input holds 1 data file(s) beside its partition directories that " +
+            s"Spark does not read, the first is ${input.resolve("top.csv").toUri}; name the " +
+            "directory that holds the files"
+        )
+      } finally deleteRecursively(workDir)
+    }
+  }
+
+  test("row-count refuses a directory whose Parquet files it would leave out", PosixOnly) {
+    requireNioSelectors()
+    requireLocalHadoopWrites()
+    val workDir = Files.createTempDirectory("datacraft-spark-nested-parquet")
+    try {
+      val input  = Files.writeString(workDir.resolve("input.csv"), "id\n1\n2\n")
+      val engine = newEngine()
+      for (output <- Seq("all", "all/more")) {
+        val written = execute(
+          engine,
+          "csv-to-parquet",
+          Map("input" -> input.toString, "output" -> workDir.resolve(output).toString)
+        )
+        assert(written.status() == JobStatus.SUCCEEDED, written.message())
+      }
+      val counted = execute(engine, "row-count", Map("input" -> workDir.resolve("all").toString))
+      assert(counted.status() == JobStatus.FAILED, counted.metrics())
+      assert(counted.message().contains("input holds 1 data file(s) in subdirectories"))
+    } finally deleteRecursively(workDir)
   }
 
   test("error and errorifexists refuse an existing output before reading the input") {
@@ -876,6 +916,12 @@ class SparkPipelineSpec extends AnyFunSuite {
     } finally deleteRecursively(workDir)
   }
 
+  private def checkText(session: SparkSession, file: Path, encoding: String): Unit = {
+    val options = CsvReadOptions(Map("encoding" -> encoding), inferSchema = false)
+    CsvText.check(session, file.toString, options, "input")
+    ()
+  }
+
   test("a line longer than the decoding buffer is checked to its last byte") {
     requireNioSelectors()
     val workDir = Files.createTempDirectory("datacraft-spark-encoding-long")
@@ -887,12 +933,7 @@ class SparkPipelineSpec extends AnyFunSuite {
         // 60,000 two-byte characters: many times the buffer the check decodes into.
         val field                                         = "中文" * 30000
         def check(name: String, bytes: Array[Byte]): Unit =
-          DataFrames.requireText(
-            session,
-            Files.write(workDir.resolve(name), bytes).toString,
-            Charset.forName("GBK"),
-            "input"
-          )
+          checkText(session, Files.write(workDir.resolve(name), bytes), "GBK")
         val valid = s"id,name\n1,$field\n".getBytes("GBK")
         check("valid.csv", valid)
 
@@ -986,15 +1027,10 @@ class SparkPipelineSpec extends AnyFunSuite {
         // Spark's own reader never fails on such a byte, which is why the jobs check first.
         assert(secondColumn(latin1) == "caf\uFFFD")
         val undecodable = intercept[IllegalArgumentException](
-          DataFrames.requireText(session, latin1.toString, StandardCharsets.UTF_8, "input")
+          checkText(session, latin1, "UTF-8")
         )
         assert(undecodable.getMessage.startsWith(notValid("UTF-8", 2)), undecodable.getMessage)
-        DataFrames.requireText(
-          session,
-          latin1.toString,
-          StandardCharsets.ISO_8859_1,
-          "input"
-        )
+        checkText(session, latin1, "ISO-8859-1")
         // A known limit of the conversion: with multiLine=true a quoted CRLF is stored as LF.
         assert(secondColumn(crlf) == "a\nb")
       } finally session.stop()
@@ -1042,6 +1078,37 @@ class SparkPipelineSpec extends AnyFunSuite {
       )
       assert(validResult.status() == JobStatus.SUCCEEDED, validResult.message())
       assert(validResult.metrics().get("rows") == "2")
+    } finally deleteRecursively(workDir)
+  }
+
+  test("row-count refuses JSON with more than one value on a line") {
+    requireNioSelectors()
+    val workDir = Files.createTempDirectory("datacraft-spark-joined-json")
+    try {
+      def count(content: String): JobExecutionResult = {
+        val input = Files.writeString(workDir.resolve("joined.json"), content)
+        execute(newEngine(), "row-count", Map("input" -> input.toString, "inputFormat" -> "json"))
+      }
+      // Spark counted one record for each of these lines.
+      for (line <- Seq("{\"a\":1}{\"a\":2}", "{\"a\":1} {\"a\":2}", "{\"a\":1} rest")) {
+        val result = count(s"{\"a\":0}\n$line\n")
+        assert(result.status() == JobStatus.FAILED, result.metrics())
+        assert(
+          result
+            .message()
+            .matches(
+              "requirement failed: input has text behind a JSON value: 1 line\\(s\\), the first in " +
+                "file:.*/joined\\.json; write one value per line"
+            ),
+          result.message()
+        )
+      }
+      val sound =
+        count("{\"a\":\"}{\\\"\",\"b\":[{}]} \r\n\n[{\"a\":\"x\"},{\"a\":\"y\"}]\n{'a':'}\"}'}")
+      assert(sound.status() == JobStatus.SUCCEEDED, sound.message())
+      assert(sound.metrics().get("rows") == "4")
+      // A file that means "no records" holds none; a JSON dataset has no header to tell it by.
+      assert(count("").metrics().get("rows") == "0")
     } finally deleteRecursively(workDir)
   }
 
@@ -1122,6 +1189,108 @@ class SparkPipelineSpec extends AnyFunSuite {
           .status() == JobStatus.SUCCEEDED
       )
     } finally deleteRecursively(workDir)
+  }
+
+  test("append refuses rows that do not fit the columns of the output", PosixOnly) {
+    requireNioSelectors()
+    requireLocalHadoopWrites()
+    val workDir = Files.createTempDirectory("datacraft-spark-append-schema")
+    try {
+      val output                                       = workDir.resolve("output.parquet")
+      val engine                                       = newEngine()
+      def convert(content: String): JobExecutionResult = execute(
+        engine,
+        "csv-to-parquet",
+        Map(
+          "input"  -> Files.writeString(workDir.resolve("input.csv"), content).toString,
+          "output" -> output.toString,
+          "mode"   -> "append"
+        )
+      )
+      def refused(content: String, difference: String): Unit = {
+        val result = convert(content)
+        assert(result.status() == JobStatus.FAILED, result.metrics())
+        assert(
+          result
+            .message() == s"requirement failed: Output $output has other columns than the rows " +
+            s"to append: $difference; set schema to the columns of the output"
+        )
+      }
+      assert(convert("id,amount\n1,10\n").status() == JobStatus.SUCCEEDED)
+      // Reading the dataset left the column out, or failed on the type.
+      refused("id,total\n2,20\n", "amount is INT there and missing here")
+      refused("id,amount,total\n2,20,1\n", "total is missing there and INT here")
+      refused("id,amount\n2,20.5\n", "amount is INT there and DOUBLE here")
+      // The order and the case of the names do not matter to a reader.
+      val reordered = convert("Amount,id\n20,2\n")
+      assert(reordered.status() == JobStatus.SUCCEEDED, reordered.message())
+      assert(
+        execute(engine, "row-count", Map("input" -> output.toString, "expectedRows" -> "2"))
+          .status() == JobStatus.SUCCEEDED
+      )
+    } finally deleteRecursively(workDir)
+  }
+
+  test("append refuses an output with the rest of an interrupted write", PosixOnly) {
+    requireNioSelectors()
+    requireLocalHadoopWrites()
+    val workDir = Files.createTempDirectory("datacraft-spark-append-rest")
+    try {
+      val output = workDir.resolve("output.parquet")
+      val engine = newEngine()
+      val params = Map(
+        "input"  -> Files.writeString(workDir.resolve("input.csv"), "id\n1\n").toString,
+        "output" -> output.toString,
+        "mode"   -> "append"
+      )
+      assert(execute(engine, "csv-to-parquet", params).status() == JobStatus.SUCCEEDED)
+      // A task that had finished when the job was killed. The next commit published its row too.
+      val task = Files.createDirectories(output.resolve("_temporary/0/task_1"))
+      val part = Files.list(output).filter(_.toString.endsWith(".parquet")).findFirst().get()
+      Files.copy(part, task.resolve("part-00000-left.parquet"))
+      val result = execute(engine, "csv-to-parquet", params)
+      assert(result.status() == JobStatus.FAILED, result.metrics())
+      assert(
+        result.message() == "requirement failed: Output holds what an interrupted write left: " +
+          s"$output/_temporary; remove it before you append"
+      )
+      deleteRecursively(output.resolve("_temporary"))
+      assert(execute(engine, "csv-to-parquet", params).status() == JobStatus.SUCCEEDED)
+      assert(
+        execute(engine, "row-count", Map("input" -> output.toString, "expectedRows" -> "2"))
+          .status() == JobStatus.SUCCEEDED
+      )
+    } finally deleteRecursively(workDir)
+  }
+
+  test("ignore refuses an output that holds no complete dataset", PosixOnly) {
+    requireNioSelectors()
+    // What a write leaves that was interrupted before, or while, its files were put in place.
+    for (left <- Seq(Seq.empty, Seq("_temporary/0/part-0.parquet"), Seq("_temporary/0/x", "p-0"))) {
+      val workDir = Files.createTempDirectory("datacraft-spark-incomplete")
+      try {
+        val output = Files.createDirectory(workDir.resolve("output"))
+        for (name <- left) {
+          Files.createDirectories(output.resolve(name).getParent)
+          Files.writeString(output.resolve(name), "kept")
+        }
+        val result = execute(
+          newEngine(),
+          "csv-to-parquet",
+          Map(
+            "input"  -> Files.writeString(workDir.resolve("input.csv"), "id\n1\n").toString,
+            "output" -> output.toString,
+            "mode"   -> "ignore"
+          )
+        )
+        assert(result.status() == JobStatus.FAILED, result.message())
+        assert(
+          result.message() == s"requirement failed: Output exists but is not complete: $output; " +
+            "remove it or use mode=overwrite"
+        )
+        for (name <- left) assert(Files.readString(output.resolve(name)) == "kept")
+      } finally deleteRecursively(workDir)
+    }
   }
 
   test("a configured data root rejects conversions that leave it before touching data") {

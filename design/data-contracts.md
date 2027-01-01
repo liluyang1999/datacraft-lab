@@ -75,7 +75,9 @@ separators to `/` before this check.
 
 Master precedence: `--param spark.master` > `--master` > `spark.master` in `--config` >
 `spark-submit --master` > `local[*]`. Shuffle partitions: `spark.shufflePartitions` (`--param`
-over `--config`) > `spark-submit --conf spark.sql.shuffle.partitions` > 8. `spark.master`,
+over `--config`) > `spark-submit --conf spark.sql.shuffle.partitions` > 8. Session time zone:
+`spark-submit --conf spark.sql.session.timeZone` > UTC; the zone of the host plays no part, so a
+timestamp without a zone is the same instant wherever the job runs. `spark.master`,
 `spark.appName` and `spark.warehouseDir` are trimmed, and a blank `spark.master` parameter falls
 back to the launcher or `local[*]`. Without an explicit master a job therefore runs on whatever
 master `spark-submit` names. The application name is never taken from `spark-submit --name`: it
@@ -97,7 +99,8 @@ A Spark job that succeeds reports these metrics, besides `durationMillis`, and t
 `multiLine`, `escape` and `encoding`. CSV defaults are header=true, delimiter=comma,
 inferSchema=true, multiLine=true, RFC double-quote escaping and encoding=UTF-8. The delimiter may
 have several characters (for
-example `||`) but must not contain a double quote, CR, LF or NUL. Invalid booleans and malformed
+example `||`) but must not contain a double quote, CR, LF or NUL. As in Spark, a backslash
+begins an escape: `\t` stands for a tab and `\\` for one backslash. Invalid booleans and malformed
 records fail visibly; headers must agree with an explicit schema. Use `multiLine=false` for known
 single-line CSV files when splitting large files across tasks matters. Backslash-escaped sources
 can set `escape=\`.
@@ -128,6 +131,24 @@ than UTF-8, one short read of each file), and a wrong encoding whose bytes happe
 the named charset is not detected otherwise (UTF-8 text without a mark is always valid
 ISO-8859-1, and often valid GBK).
 
+A quote that opens a value must be closed, and nothing but blanks may follow the closing one. The
+reader ends an open value by itself at the end of the file, or of the line with `multiLine=false`, so
+one missing quote would turn every later record into a part of that value and the job would succeed
+with a fraction of the rows; behind a delimiter of several characters it does the same with text that
+follows a closing quote. Both jobs follow the quotes first and fail with one of:
+
+- "requirement failed: input ends inside a quoted value: <n> file(s), the first is <file URI>; the
+  file is cut off, or a quote in it is not closed" (`multiLine=true`);
+- "requirement failed: input has a quoted value that does not end on its line: <n> line(s), the first
+  in <file URI>; set multiLine=true when values hold line breaks" (`multiLine=false`);
+- "requirement failed: input has text behind a closing quote: <n> file(s), the first is <file URI>; a
+  quote inside a value is not escaped, or one before it is not closed" (or `line(s), the first in`).
+
+A quote that is not the first character of its value is text: `5" pipe` needs no escaping. An open
+quote that a later one happens to close cannot be told from a value with line breaks; `expectedRows`
+is the check for that. With `multiLine=true` this reads files that hold a quote one more time. On
+188 MiB that read took about 1 s and all checks of the text 2.7 s, beside 8.2 s for the parse.
+
 The same pass requires some text. An export that broke off at once leaves a file of zero bytes or
 of line ends only; with a `schema` Spark would read it as zero rows, and the default overwrite would
 replace good output with an empty dataset. `csv-to-parquet` and `row-count` fail with "requirement
@@ -146,12 +167,22 @@ value". The last column is the last one of the files, not a partition column tak
 Most other types already fail as a malformed record. `DOUBLE` does not, because its parser ignores
 the character, so an inferred last column of that type is looked at as text.
 
+The line ending of a file is the first one outside quotes. Spark takes the first of all, also one
+inside a quoted header such as spreadsheets write, and would then keep a carriage return in every
+record or join several of them. Where the two differ the jobs name the right one to Spark, in which
+case a CRLF inside a quoted value stays as it is and a NUL character inside one is dropped. Spark can
+be told only one ending for all files: when they differ, such an input fails with "requirement failed:
+input mixes line endings between its files, and a quoted value hides the one of <file URI>; write all
+files with one kind of line ending".
+
 Since 4.0 Spark's readers accept only UTF-8, ISO-8859-1, US-ASCII and the UTF-16/32 family by
 themselves. For any other charset the job sets `spark.sql.legacy.javaCharsets=true` on its own
 session, which makes Spark use the JDK's charsets; no other session sees the setting.
 
 With the default `multiLine=true`, a CRLF inside a quoted field is stored as LF, whereas
-[`CsvFiles`](#csvfiles) keeps it.
+[`CsvFiles`](#csvfiles) keeps it. Spark reads an empty value as NULL, quoted (`""`) or not. With
+`multiLine=false` it skips lines of blanks only, and with a tab as the delimiter a record without any
+value is one: it is not converted and not counted.
 
 Schema inference is convenient, but it cannot know whether `001` is an identifier or whether a
 number requires decimal precision. For identifiers, money, and contractual schemas, pass explicit
@@ -171,11 +202,23 @@ with another type. With inference it is the number 1, like a column of the file.
 
 Inference recognises dates and timestamps in the spellings Spark reads by default, such as
 `2026-01-05`, `2026-01-05 10:20` and `2026-01-05T10:20:30.5+08:00`; a column that holds both is a
-timestamp in whatever order its rows come. Three kinds of values that Spark would change stay text,
-with their whole column: a time without a date, `08:30` or `T08:30`, to which Spark adds the day of
-the run, so the same file would give another value tomorrow; a month or a part number, `2026-01` or
-`1234-5`, which it reads as the first day of a month; and a number with a type suffix, `12D` or
-`12F`, which it reads as 12. A column declared `TIMESTAMP` or `DOUBLE` in `schema` is read as Spark's
+timestamp in whatever order its rows come. Values that Spark would change stay text, with their
+whole column:
+
+- a time without a date, `08:30` or `T08:30`, to which Spark adds the day of the run, so the same file
+  would give another value tomorrow;
+- a month or a part number, `2026-01` or `1234-5`, which it reads as the first day of a month;
+- a number with a type suffix, `12D` or `12F`, which it reads as 12;
+- a whole number of 16 digits or more in a column of fractions, `9007199254740993` beside `1.5`, which
+  becomes the `DOUBLE` 9007199254740992 (a column of whole numbers only is `BIGINT` or `DECIMAL` and
+  keeps them);
+- a number that a `DOUBLE` does not give back: `1234567890123456.78`, which has more digits than it
+  holds, and codes or values beyond its range, `12e4567` and `1E-400`, which became `Infinity` and 0.
+  `0.10000000000000001`, a double written with all its digits, is that double and stays a number;
+- a timestamp with a digit other than zero after the sixth of its fraction, since `TIMESTAMP` holds
+  microseconds.
+
+A column declared `TIMESTAMP` or `DOUBLE` in `schema` is read as Spark's
 cast reads it. The checks of inferred types cost one more pass over the input, and only when it has
 a `TIMESTAMP` or a `DOUBLE` column.
 
@@ -195,8 +238,17 @@ that is not surely a thousands separator; write the numbers with a point before 
 includes `1,234`, which is one amount in Boston and another in Berlin. The check costs one more pass,
 only for a schema with a `DECIMAL` column. Inferred types keep such a column as text.
 
+A declared `DATE` takes a date alone. Spark by itself drops whatever follows the day, so
+`2026-01-05 23:59` and `2026-01-05 n/a` would both be stored as the date and the job would succeed.
+Such a value fails before anything is written, with "requirement failed: input has more than a date in
+the DATE column <name>; declare it as TIMESTAMP or STRING, or write dates alone". Midnight, as exports
+of a date column often write it (`2026-01-05 00:00:00`), says nothing that would be lost and passes.
+The check shares its pass with the one of the `DECIMAL` columns.
+
 A file that does not fit its columns fails with "Cannot read <file>: a record does not fit the
 columns or their types"; the record itself is not quoted, because messages are stored and displayed.
+For the same reason the message of any other Spark failure ends before the stack trace that Spark
+writes into it; the log of the process has both.
 When the header does not match, the message names the first difference, for example "Cannot read
 <file>: the header does not match the columns. Expected: amount but found: total". Without a schema
 every column needs a name of its own in the header: Spark names a column without one `_c1`, after its
@@ -214,6 +266,13 @@ before writing; counting and writing reuse the snapshot, and the cache is releas
 well as success. Malformed input cannot erase a previously valid destination. Source files must
 remain immutable while a job is running.
 
+Spark does not read every file below a directory. It goes into subdirectories only when they name
+partitions, `day=2026-01-05`, and once one of them does it leaves out the files beside them; either way
+without a word. `csv-to-parquet` and `row-count`, in every format, fail instead: "requirement failed:
+input holds <n> data file(s) in subdirectories that Spark does not read, the first is <file URI>; name
+the directory that holds the files", or "... beside its partition directories that Spark does not
+read, ...".
+
 An input without data files fails with "requirement failed: input contains no data files (Spark
 skips names starting with _ or .)", in `csv-to-parquet` before anything is written and in
 `row-count` instead of counting 0. Spark's file listing ignores names that start with `_` or `.`,
@@ -230,8 +289,19 @@ any text is not (see [CSV and numeric precision](#csv-and-numeric-precision)).
 | `error` / `errorifexists` | Fails with `requirement failed: Output already exists: <output>` before scanning input | Failed result |
 
 An overwrite retry is appropriate for an immutable batch. Append retries can duplicate records;
-callers must supply deduplication or transaction semantics if they choose append. Spark output is
+callers must supply deduplication or transaction semantics if they choose append. Rows are appended
+only to a dataset with the same columns, by name and type, in any order: Spark by itself adds the
+files, and a reader then misses columns or fails on a type. The job fails instead, with "requirement
+failed: Output <output> has other columns than the rows to append: <name> is <type> there and <type>
+here; set schema to the columns of the output". Inferred types follow the values of each file, `10` is
+`INT` and `10.5` is `DOUBLE`, so a dataset that grows needs a declared `schema`. Spark output is
 not a general atomic transaction: disk/network failure during the write can leave partial output.
+What an interrupted write leaves is no dataset to keep: with `mode=ignore` a destination that holds no
+data file, or still Spark's `_temporary` directory, fails with "requirement failed: Output exists but
+is not complete: <output>; remove it or use mode=overwrite" instead of being reported as skipped. With
+`mode=append`, `_temporary` fails with "requirement failed: Output holds what an interrupted write
+left: <output>/_temporary; remove it before you append", because the next write would publish the rows
+in it as well.
 Keep the source and retry to recover; storage-specific atomic publication needs a separate design.
 
 `row-count` accepts `input`, `inputFormat` (default parquet), optional `schema`, and optional
@@ -242,7 +312,11 @@ Spark starts with "expectedRows must be a 64-bit integer >= 0", and a count mism
 with "requirement failed: Expected <n> rows but found <m>". `csv` and `json`, in any case, are read
 in FAILFAST mode and counted over complete records, so column pruning cannot bypass parser or type
 validation; CSV counts share the CSV options above, `encoding` and its strict decoding check
-included, and do not infer types by default. Other formats (parquet, orc, ...) use Spark's reader
+included, and do not infer types by default. JSON holds one object, or one array of objects, per
+line. Spark drops what follows on the same line, so two files joined without a line break would count
+one record too few; such a line fails with "requirement failed: input has text behind a JSON value:
+<n> line(s), the first in <file>; write one value per line". A JSON file without any text holds no
+records and counts 0. Other formats (parquet, orc, ...) use Spark's reader
 defaults. Airflow passes the conversion count into `expectedRows` automatically. `row-count` is not
 confined by `DATACRAFT_DATA_ROOT`.
 
@@ -506,7 +580,10 @@ SFTP:
   verifies the server key: a `host_key` extra, or `"no_host_key_check": false` with a known_hosts
   file for the Airflow user, and `allow_host_key_change` not enabled. Its rendered local destination
   must also pass the worker-side [data-root guard](#data-root-datacraft_data_root) before connection
-  or file creation; the SFTP account separately bounds the remote path.
+  or file creation; the SFTP account separately bounds the remote path. The file is written as
+  `.<name>.part` beside its destination and takes its name only when the size and the time of the
+  remote file are the same after the download as before and every byte has arrived. Otherwise the task
+  fails with "<remote path> changed while it was downloaded" and is retried; the earlier file stays.
 
 ## HTTP status contract
 

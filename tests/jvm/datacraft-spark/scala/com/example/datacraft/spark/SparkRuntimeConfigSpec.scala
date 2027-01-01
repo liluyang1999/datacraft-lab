@@ -26,6 +26,7 @@ class SparkRuntimeConfigSpec extends AnyFunSuite {
     assert(
       config.sparkSettings == Map(
         "spark.sql.shuffle.partitions" -> "4",
+        "spark.sql.session.timeZone"   -> "UTC",
         "spark.sql.warehouse.dir"      -> "target/spark-warehouse"
       )
     )
@@ -53,6 +54,15 @@ class SparkRuntimeConfigSpec extends AnyFunSuite {
     assert(config.master == "spark://c:7077")
     assert(config.shufflePartitions == 400)
     assert(config.appName == "datacraft-lab-demo")
+  }
+
+  test("the session time zone is the launcher's, or UTC on every host") {
+    def zone(launcherConf: Map[String, String]): String =
+      SparkRuntimeConfig.fromParameters("demo", Map.empty, launcherConf).sessionTimeZone
+
+    assert(zone(launcher) == "UTC")
+    assert(zone(Map("spark.sql.session.timeZone" -> " ")) == "UTC")
+    assert(zone(Map("spark.sql.session.timeZone" -> " Asia/Shanghai ")) == "Asia/Shanghai")
   }
 
   test("explicit job parameters win over the launcher") {

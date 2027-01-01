@@ -17,7 +17,8 @@ class CsvReadOptionsSpec extends AnyFunSuite {
   test("invalid CSV options and hive flags fail explicitly") {
     for (key <- Seq("header", "inferSchema", "multiLine"))
       intercept[IllegalArgumentException](CsvReadOptions(Map(key -> "typo"), inferSchema = true))
-    for (delimiter <- Seq("", "\n", "\r", "\"", "\u0000"))
+    // Spark reads the last four as a backslash and a letter, and takes them for the character.
+    for (delimiter <- Seq("", "\n", "\r", "\"", "\u0000", "\\n", "\\r", "\\\"", "\\u0000"))
       intercept[IllegalArgumentException](
         CsvReadOptions(Map("delimiter" -> delimiter), inferSchema = true)
       )
@@ -65,6 +66,20 @@ class CsvReadOptionsSpec extends AnyFunSuite {
 
   test("multi-character delimiters are accepted unchanged") {
     assert(CsvReadOptions(Map("delimiter" -> "||"), inferSchema = true)("delimiter") == "||")
+  }
+
+  test("a delimiter means what Spark takes it for, and a stray backslash is refused") {
+    for ((written, meant) <- Seq("\\t" -> "\t", "\\\\" -> "\\", "||" -> "||", "\t" -> "\t"))
+      assert(CsvReadOptions.separator(written) == meant)
+    for (delimiter <- Seq("\\", "\\|", "a\\")) {
+      val error = intercept[IllegalArgumentException](
+        CsvReadOptions(Map("delimiter" -> delimiter), inferSchema = true)
+      )
+      assert(
+        error.getMessage == "delimiter has a backslash that stands for no character; write " +
+          "\\t for a tab and \\\\ for a backslash"
+      )
+    }
   }
 
   test("named integer parsers reject blank or malformed values without echoing them") {
