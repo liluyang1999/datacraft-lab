@@ -23,7 +23,8 @@ from airflow.providers.sftp.operators.sftp import SFTPOperator
 from airflow.sdk import DAG, Param, chain
 
 from datacraft_common import (
-    DEFAULT_ARGS, data_path_param, encoding_param, require_safe_sftp_download, spark_task)
+    DEFAULT_ARGS, data_path_param, encoding_param, in_order, refuse_unknown_conf, require_safe_sftp_download,
+    schema_param, spark_task)
 
 with DAG(
     dag_id="datacraft_sftp_ingest",
@@ -39,7 +40,7 @@ with DAG(
         "output": data_path_param("ingest/output.parquet", "Parquet dataset to overwrite"),
         "header": Param("true", enum=["true", "false"]),
         "delimiter": Param(",", type="string", minLength=1),
-        "schema": Param("", type="string"),
+        "schema": schema_param(),
         "inferSchema": Param("true", enum=["true", "false"]),
         "multiLine": Param("true", enum=["true", "false"]),
         "encoding": encoding_param(),
@@ -53,7 +54,7 @@ with DAG(
         local_filepath="{{ params.local_path }}",
         operation="get",
         create_intermediate_dirs=True,
-        pre_execute=require_safe_sftp_download("datacraft_sftp"),
+        pre_execute=in_order(refuse_unknown_conf, require_safe_sftp_download("datacraft_sftp")),
     )
 
     convert = spark_task(
@@ -62,7 +63,7 @@ with DAG(
         params={
             "input": "{{ params.local_path }}", "output": "{{ params.output }}",
             "header": "{{ params.header }}", "delimiter": "{{ params.delimiter }}",
-            "schema": "{{ params.schema }}", "inferSchema": "{{ params.inferSchema }}",
+            "schema": "{{ params.schema or '' }}", "inferSchema": "{{ params.inferSchema }}",
             "multiLine": "{{ params.multiLine }}", "encoding": "{{ params.encoding }}",
         },
     )

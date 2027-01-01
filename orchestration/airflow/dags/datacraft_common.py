@@ -106,6 +106,36 @@ def data_path_param(default_name: str, description: str) -> Param:
     )
 
 
+def schema_param() -> Param:
+    """Trigger-conf Spark DDL of a CSV source; empty means that types are inferred."""
+    # Airflow's trigger form sends null for an empty field, and would demand a value without "null".
+    return Param("", description="Spark DDL, e.g. id STRING, amount DECIMAL(10,2)", type=["null", "string"])
+
+
+def refuse_unknown_conf(context) -> None:
+    """A ``pre_execute`` hook for the first task: fails on trigger-conf keys the DAG does not know.
+
+    Airflow passes them on and keeps the default of the parameter that was meant, so a misspelt
+    ``output`` would overwrite the default dataset and the run would succeed.
+    """
+    conf = getattr(context.get("dag_run"), "conf", None) or {}
+    known = set(context["dag"].params) if conf else set()
+    unknown = sorted(set(conf) - known)
+    if unknown:
+        raise AirflowFailException(
+            f"Unknown trigger parameters: {', '.join(unknown)}; this DAG takes {', '.join(sorted(known))}")
+
+
+def in_order(*hooks):
+    """One ``pre_execute`` hook that runs these one after the other."""
+
+    def run(context):
+        for hook in hooks:
+            hook(context)
+
+    return run
+
+
 def require_verified_sftp_host(conn_id: str):
     """Return a ``pre_execute`` hook that fails the task unless ``conn_id`` verifies the host key.
 

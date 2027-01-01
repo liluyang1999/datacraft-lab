@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -333,6 +334,48 @@ class DagTests(unittest.TestCase):
             # The count reads the Parquet output, which has no encoding.
             count = dag.get_task("row_count")
             self.assertFalse([value for value in count.env.values() if value.startswith("encoding=")])
+
+    def test_a_schema_may_be_left_empty_in_the_trigger_form(self):
+        # Airflow's form sends null for an empty field and demands a value for a plain string.
+        bag = DagBag(dag_folder=str(DAGS))
+        for name in ("datacraft_spark_etl", "datacraft_sftp_ingest"):
+            dag = bag.dags[name]
+            param = dag.params.get_param("schema")
+            self.assertIn("null", param.schema["type"])
+            for value, expected in ((None, "schema="), ("", "schema="), ("id INT", "schema=id INT")):
+                with self.subTest(dag=name, value=value):
+                    self.assertEqual(value, param.resolve(value))
+                    task = DagBag(dag_folder=str(DAGS)).dags[name].get_task("csv_to_parquet")
+                    task.render_template_fields({"params": {**dict(dag.params), "schema": value}})
+                    self.assertIn(expected, task.env.values())
+
+    def test_an_unknown_key_of_the_trigger_conf_fails_before_anything_is_written(self):
+        # Airflow passes on a misspelt key and keeps the default of the right one, so the run would
+        # overwrite the default output.
+        bag = DagBag(dag_folder=str(DAGS))
+        for name, first in (("datacraft_spark_etl", "csv_to_parquet"), ("datacraft_sftp_ingest", "download")):
+            dag = bag.dags[name]
+            task = dag.get_task(first)
+            self.assertEqual(set(), task.upstream_task_ids)
+            guard = task._pre_execute_hook
+            self.assertIsNotNone(guard)
+
+            def check(conf):
+                guard({"task": task, "dag": dag, "dag_run": SimpleNamespace(conf=conf)})
+
+            with self.subTest(dag=name):
+                with self.assertRaisesRegex(AirflowFailException, "outptu.*output"):
+                    check({"outptu": "/opt/datacraft/data/a.parquet", "header": "true"})
+            with self.subTest(dag=name), patch.object(common, "require_verified_sftp_host"):
+                with tempfile.TemporaryDirectory() as root, patch.object(common, "DATA_ROOT", root):
+                    if first == "download":
+                        task.local_filepath = str(Path(root) / "input.csv")
+                        # Only the connection is missing here: the conf has passed.
+                        with self.assertRaisesRegex(Exception, "datacraft_sftp"):
+                            check({"header": "false"})
+                    else:
+                        for conf in (None, {}, {"header": "false", "schema": None}):
+                            check(conf)
 
     def test_validation_step_compares_conversion_metrics(self):
         bag = DagBag(dag_folder=str(DAGS))
