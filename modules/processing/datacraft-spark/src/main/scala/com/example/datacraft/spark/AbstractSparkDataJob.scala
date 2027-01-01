@@ -6,6 +6,7 @@ import com.example.datacraft.engine.{
   JobExecutionResult,
   ParameterKeys
 }
+import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.SparkSession
 
 import java.time.Instant
@@ -23,8 +24,9 @@ import scala.jdk.CollectionConverters._
  *
  * When the Spark runtime itself cannot be loaded (a plain `java -jar` launch), a missing Spark or
  * Hadoop class makes the job return a FAILED result that names the class and points to
- * spark-submit. Every other failure propagates unchanged to the engine. That includes a missing
- * class when Spark itself can be loaded, such as a file-system connector built for another Hadoop.
+ * spark-submit. When a file cannot be read because of its header or a record, the message says so;
+ * every other failure propagates unchanged to the engine. That includes a missing class when Spark
+ * itself can be loaded, such as a file-system connector built for another Hadoop.
  */
 abstract class AbstractSparkDataJob extends DataJob {
 
@@ -55,7 +57,12 @@ abstract class AbstractSparkDataJob extends DataJob {
       val config = SparkRuntimeConfig.fromParameters(name(), parameters)
       validate(parameters)
       SparkSessions.withSession(config) { spark =>
-        val metrics = runSpark(spark, parameters)
+        val metrics =
+          try runSpark(spark, parameters)
+          catch {
+            case failure: Exception =>
+              throw AbstractSparkDataJob.unreadable(failure).getOrElse(failure)
+          }
         JobExecutionResult.succeeded(
           name(),
           summary(metrics),
@@ -122,6 +129,39 @@ private object AbstractSparkDataJob {
         throw new IllegalArgumentException(s"Unknown parameter $key; did you mean $known?")
       }
     }
+
+  /**
+   * The failure to report when Spark could not read a file: Spark itself names only the file. The
+   * reason is in a cause, and for a record that one quotes the data, which belongs in no message.
+   * Only for failures inside a session: this needs Spark's classes, which a plain JVM lacks.
+   */
+  private def unreadable(failure: Exception): Option[Exception] = failure match {
+    case spark: SparkThrowable if condition(spark).startsWith("FAILED_READ_FILE") =>
+      val causes = Iterator.iterate(failure.getCause)(_.getCause).takeWhile(_ != null).toSeq
+      val reason =
+        if (causes.exists(condition(_).startsWith("MALFORMED_RECORD")))
+          Some("a record does not fit the columns or their types")
+        else
+          causes.flatMap(cause => Option(cause.getMessage)).collectFirst {
+            case message if message.contains("CSV header") =>
+              // The lists of all names and the file, which the message names already, are left out.
+              message.linesIterator
+                .map(_.trim)
+                .filterNot(line => Seq("Header: ", "Schema: ", "CSV ").exists(line.startsWith))
+                .map(_.replaceFirst("found:$", "found: a column without a name"))
+                .mkString("the header does not match the columns. ", " ", "")
+          }
+      reason.map { text =>
+        val file = Option(spark.getMessageParameters.get("path")).getOrElse("the input")
+        new IllegalArgumentException(s"Cannot read $file: $text", failure)
+      }
+    case _ => None
+  }
+
+  private def condition(failure: Any): String = failure match {
+    case spark: SparkThrowable => Option(spark.getCondition).getOrElse("")
+    case _                     => ""
+  }
 
   /** Spark and its Hadoop client are provided by spark-submit and absent from a plain JVM. */
   private def isSparkRuntimeClass(missing: NoClassDefFoundError): Boolean =

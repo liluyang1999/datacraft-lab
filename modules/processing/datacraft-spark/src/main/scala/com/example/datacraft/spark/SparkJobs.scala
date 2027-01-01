@@ -60,20 +60,12 @@ final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment(
       !(outputExists && Set("error", "errorifexists").contains(mode)),
       s"Output already exists: $output"
     )
-    val source = DataFrames.requireDataFiles(
-      DataFrames.read(spark, "csv", input, readOptions, CsvReadOptions.schema(parameters)),
-      ParameterKeys.INPUT
-    )
-    DataFrames.requireDecodable(
-      spark,
-      input,
-      CsvReadOptions.charset(parameters),
-      ParameterKeys.INPUT
-    )
+    val csv = CsvInput.read(spark, input, readOptions, CsvReadOptions.schema(parameters))
     // Materialize and validate every column before overwrite; count and write share this snapshot.
-    val dataFrame = source.persist(StorageLevel.MEMORY_AND_DISK)
+    val dataFrame = csv.frame.persist(StorageLevel.MEMORY_AND_DISK)
     try {
       val rows = dataFrame.count()
+      csv.requireOneLineEnding()
       DataFrames.write(dataFrame, "parquet", output, mode)
       Map("rows" -> rows.toString, "input" -> input, "output" -> output, "skipped" -> "false")
     } finally dataFrame.unpersist(blocking = true)
@@ -135,17 +127,14 @@ final class RowCountJob extends AbstractSparkDataJob {
       parameters: Map[String, String]
   ): Map[String, String] = {
     val (input, format, expected, options) = settings(parameters)
-    val data                               = DataFrames.requireDataFiles(
-      DataFrames.read(spark, format, input, options, CsvReadOptions.schema(parameters)),
-      ParameterKeys.INPUT
-    )
-    if (format.equalsIgnoreCase("csv"))
-      DataFrames.requireDecodable(
-        spark,
-        input,
-        CsvReadOptions.charset(parameters),
-        ParameterKeys.INPUT
-      )
+    val schema                             = CsvReadOptions.schema(parameters)
+    val data                               =
+      if (format.equalsIgnoreCase("csv")) CsvInput.read(spark, input, options, schema).frame
+      else
+        DataFrames.requireDataFiles(
+          DataFrames.read(spark, format, input, options, schema),
+          ParameterKeys.INPUT
+        )
     // count() can prune every column and bypass FAILFAST validation. Read complete rows here.
     val rows =
       if (RowCountJob.CompleteRecordFormats.contains(format.toLowerCase(java.util.Locale.ROOT)))

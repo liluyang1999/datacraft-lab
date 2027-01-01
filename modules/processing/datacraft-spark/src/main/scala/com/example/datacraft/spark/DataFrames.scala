@@ -56,19 +56,26 @@ object DataFrames {
   }
 
   /**
-   * Fails when a text input holds bytes that are not valid in `charset`. Spark's CSV reader does
-   * not fail on them: it puts U+FFFD in their place and succeeds, so a file written in another
-   * encoding would be converted into damaged text. This reads the input once more, as raw lines
-   * (decompressed the way the CSV reader would), and decodes every line strictly. A wrong encoding
-   * whose bytes happen to be valid in `charset` cannot be told apart and still passes, with one
-   * exception: a file that begins with the UTF-8 byte order mark is UTF-8.
+   * Fails when a CSV input holds no text at all, or bytes that are not valid in `charset`.
+   *
+   * An export that broke off at once leaves a file without a header or a record, one on a full disk
+   * a file of NULs. With a schema given Spark reads it as zero rows, and an overwrite would replace
+   * good output with an empty dataset; a file that means "no records" has its header line.
+   *
+   * Spark's CSV reader does not fail on them: it puts U+FFFD in their place and succeeds, so a file
+   * written in another encoding would be converted into damaged text. This reads the input once
+   * more, as raw lines (decompressed the way the CSV reader would), and decodes every line
+   * strictly. A wrong encoding whose bytes happen to be valid in `charset` cannot be told apart and
+   * still passes, with one exception: a file that begins with the UTF-8 byte order mark is UTF-8.
+   *
+   * Returns the lower-case names of the partition columns, which come from the directories.
    */
-  def requireDecodable(
+  def requireText(
       spark: SparkSession,
       path: String,
       charset: Charset,
       parameter: String
-  ): Unit = {
+  ): Set[String] = {
     // A Charset is not serializable; its name is, and resolves again in every task.
     val name = charset.name()
     // Listed once, for the files a read of this path covers and for its partition columns.
@@ -78,12 +85,13 @@ object DataFrames {
     // The text source calls its one column "value", and a partition directory of that name
     // (value=...) takes its place, so the check would read the partition's value instead of the
     // lines. The column gets a name that no partition of this input has.
-    val taken              = listed.schema.fieldNames.map(_.toLowerCase(Locale.ROOT)).toSet
-    val line               = Iterator.from(0).map(number => s"line$number").filterNot(taken).next()
-    val (lines, firstFile) = spark.read
+    val taken = listed.schema.fieldNames.map(_.toLowerCase(Locale.ROOT)).toSet
+    val line  = Iterator.from(0).map(number => s"line$number").filterNot(taken).next()
+    val raw   = spark.read
       .format("text")
       .schema(StructType(Seq(StructField(line, StringType))))
       .load(path)
+    val (lines, firstFile, text) = raw
       // The text source keeps the bytes of each line as they are; the cast hands them over.
       .select(input_file_name(), col(line).cast("binary"))
       .rdd
@@ -94,19 +102,28 @@ object DataFrames {
           .onMalformedInput(CodingErrorAction.REPORT)
           .onUnmappableCharacter(CodingErrorAction.REPORT)
         val scratch = CharBuffer.allocate(DecodingBuffer)
-        rows.collect {
-          case row if !decodes(decoder, scratch, row.getAs[Array[Byte]](1)) => row.getString(0)
+        // Each line that says something: the file of an undecodable one, or "" for text.
+        rows.flatMap { row =>
+          val line = row.getAs[Array[Byte]](1)
+          if (!decodes(decoder, scratch, line)) Some(row.getString(0))
+          else if (line.exists(byte => (byte & 0xff) > ' ')) Some("")
+          else None
         }
       }
-      .aggregate((0L, ""))(
-        { case ((count, first), file) => (count + 1, earlier(first, file)) },
-        { case ((left, a), (right, b)) => (left + right, earlier(a, b)) }
+      .aggregate((0L, "", false))(
+        {
+          case ((count, first, _), "")      => (count, first, true)
+          case ((count, first, text), file) => (count + 1, earlier(first, file), text)
+        },
+        { case ((left, a, x), (right, b, y)) => (left + right, earlier(a, b), x || y) }
       )
     require(
       lines == 0,
       s"$parameter is not valid $name: $lines line(s) cannot be decoded, the first in " +
         s"$firstFile; set encoding to the charset the data was written in"
     )
+    require(text, s"$parameter is empty: it holds no line of text")
+    raw.schema.fieldNames.filterNot(_ == line).map(_.toLowerCase(Locale.ROOT)).toSet
   }
 
   /** Characters decoded at a time; the text is only checked, so it is never kept. */
