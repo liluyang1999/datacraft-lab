@@ -43,6 +43,19 @@ ensure_env_file() {
 # to it, or COMPOSE_FILE). The configuration that is checked is then the one that starts and stops.
 compose() { (cd "${REPO_ROOT}/deploy/compose" && docker compose "$@"); }
 
+# The ID of the one running container of a service on this host. The containers of a Swarm carry their
+# service's name; Compose knows its own.
+service_container() {
+  local found
+  found="$(docker ps --quiet --filter "label=com.docker.swarm.service.name=datacraft_$1")"
+  if [[ -z "${found}" && -f "${REPO_ROOT}/deploy/compose/.env" ]]; then
+    found="$(compose ps --quiet "$1")"
+  fi
+  [[ -n "${found}" ]] || die "No running $1 container of this deployment on this host (Swarm: use the data node)."
+  [[ "${found}" != *$'\n'* ]] || die "Two $1 containers are running; wait until the update is over."
+  printf '%s\n' "${found}"
+}
+
 validate_compose_env() {
   require_cmd python3 || die "Python 3 is required to validate deployment secrets."
   compose config --format json | python3 -B "${DEPLOY_SCRIPTS_DIR}/deployment_env.py" check

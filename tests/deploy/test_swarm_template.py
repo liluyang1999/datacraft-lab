@@ -87,6 +87,10 @@ class SwarmTemplateTests(unittest.TestCase):
     def test_template_runs_one_task_at_a_time_on_the_data_node(self):
         env = env_example()
         self.assertEqual(1, int(env["AIRFLOW_WORKER_REPLICAS"]) * int(env["AIRFLOW_WORKER_CONCURRENCY"]))
+        # Without the limit the scheduler hands over up to 32 tasks; one that waits for a worker longer
+        # than [scheduler] task_queued_timeout (ten minutes) is failed. Waiting in Airflow is free.
+        self.assertIn("AIRFLOW__CORE__PARALLELISM: ${AIRFLOW_PARALLELISM:-1}", self.common)
+        self.assertEqual(1, int(env["AIRFLOW_PARALLELISM"]))
         self.assertNotIn("spread across", (DEPLOY / "compose" / ".env.example").read_text(encoding="utf-8"))
         self.assertEqual("", env["DATACRAFT_TAG"])  # swarm-deploy.sh requires an exact pushed version
 

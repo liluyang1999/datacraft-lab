@@ -10,6 +10,7 @@
 # Deploy (from repo root, on a swarm manager):
 #   bash deploy/scripts/swarm-deploy.sh
 #   bash deploy/scripts/airflow-init.sh   # waits for the one-shot airflow-init service
+#   bash deploy/scripts/swarm-check.sh    # waits until every other service runs and keeps running
 
 x-logging: &bounded-logging
   driver: json-file
@@ -34,6 +35,9 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CELERY__WORKER_CONCURRENCY: ${AIRFLOW_WORKER_CONCURRENCY:-1}
+    # No more tasks at once than the workers have places for. A task beyond that would wait in Redis
+    # as "queued", and the scheduler fails one that stays so for ten minutes, three times over.
+    AIRFLOW__CORE__PARALLELISM: ${AIRFLOW_PARALLELISM:-1}
     DATACRAFT_HOME: /opt/datacraft
     DATACRAFT_CLI_JAR: /opt/datacraft/datacraft-cli.jar
     DATACRAFT_SPARK_MASTER: ${DATACRAFT_SPARK_MASTER:-local[2]}

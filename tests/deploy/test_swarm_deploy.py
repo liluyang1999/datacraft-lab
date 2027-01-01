@@ -91,6 +91,20 @@ class SwarmScriptTests(unittest.TestCase):
                            "datacraft"]], self.deployments(calls))
         self.assertIn("airflow-init.sh", result.stdout)
 
+    def test_a_parallelism_that_does_not_fit_the_workers_is_pointed_out(self):
+        for values, warned in (({}, False), ({"AIRFLOW_WORKER_REPLICAS": "2"}, True),
+                               ({"AIRFLOW_WORKER_REPLICAS": "2", "AIRFLOW_WORKER_CONCURRENCY": "2",
+                                 "AIRFLOW_PARALLELISM": "4"}, False), ({"AIRFLOW_PARALLELISM": "3"}, True)):
+            with self.subTest(values=values):
+                self.write_env(DATACRAFT_REGISTRY="registry.example.com:5000", DATACRAFT_TAG="1.2.3", **values)
+                try:
+                    result, calls = self.run_script("swarm-deploy.sh")
+                finally:
+                    (self.root / "deploy" / "compose" / ".env").unlink()
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(1, len(self.deployments(calls)))
+                self.assertEqual(warned, "AIRFLOW_PARALLELISM is" in result.stderr, result.stderr)
+
     def test_an_environment_file_the_shell_would_interpret_is_never_sourced(self):
         # The script reads .env with `source`. A value with shell syntax in it would run as a
         # command there, and reach the containers, through Docker's env_file, as different text.

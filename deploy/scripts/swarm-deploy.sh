@@ -37,6 +37,10 @@ for other in POSTGRES_PASSWORD AIRFLOW_ADMIN_PASSWORD AIRFLOW_API_SECRET_KEY AIR
   [[ "${REDIS_PASSWORD}" != "${!other:-}" ]] || die "REDIS_PASSWORD must be independent of ${other}."
 done
 
+places=$((${AIRFLOW_WORKER_REPLICAS:-1} * ${AIRFLOW_WORKER_CONCURRENCY:-1}))
+[[ "${AIRFLOW_PARALLELISM:-1}" == "${places}" ]] ||
+  warn "AIRFLOW_PARALLELISM is ${AIRFLOW_PARALLELISM:-1}, but the workers have places for ${places} tasks (AIRFLOW_WORKER_REPLICAS x AIRFLOW_WORKER_CONCURRENCY). With more, a task may wait for a worker until Airflow fails it; with fewer, workers stay idle."
+
 if ! docker node ls >/dev/null 2>&1; then
   die "This host is not a swarm manager. Initialise one with:  docker swarm init"
 fi
@@ -45,4 +49,6 @@ log "Deploying datacraft stack to swarm..."
 # Forwards this manager's registry login (docker login) so every node can pull private images.
 docker stack deploy --with-registry-auth -c deploy/swarm/docker-stack.yml datacraft
 
-log "Stack deployed. Wait for the one-shot DB migration + admin user:  bash deploy/scripts/airflow-init.sh"
+log "The manager has accepted the stack; its services are only starting now. Next, in this order:"
+log "  bash deploy/scripts/airflow-init.sh   # DB migration and admin user"
+log "  bash deploy/scripts/swarm-check.sh    # every service runs and keeps running"

@@ -105,6 +105,9 @@ elif args[:2] == ['stack', 'deploy']:
     # The script removes .env when it ends; the tests look up what it held.
     with open(os.path.join(os.environ['STUB_ROOT'], 'env-at-deploy'), 'w') as copy:
         copy.write(open(env_file).read())
+elif args[:2] == ['service', 'inspect'] and args[2] != '--format':
+    print(json.dumps([{'ID': name, 'Spec': {'Name': name, 'Mode': {'Replicated': {'Replicas': 1}}, 'TaskTemplate': {
+        'ContainerSpec': {'Image': image(service_of(name))}}}} for name in args[2:]]))
 elif args[:2] == ['service', 'inspect']:
     if 'ContainerSpec.Image' in args[3]:
         print(image(service_of(args[4])))
@@ -115,6 +118,12 @@ elif args[:2] == ['service', 'inspect']:
         print(os.environ['AIRFLOW_PORT'])
     else:
         print(os.environ.get('PUBLISHED_API_PORTS', '0'))
+elif args[:3] == ['inspect', '--type', 'task'] and args[3] != '--format':
+    print(json.dumps([{
+        'ID': task, 'ServiceID': 'datacraft_' + task.split('@', 1)[0], 'CreatedAt': '2026-12-31T08:00:00Z',
+        'DesiredState': 'running', 'Spec': {'ContainerSpec': {'Image': image(task.split('@', 1)[0])}},
+        'Status': {'State': 'starting' if task.split('@', 1)[0] == os.environ.get('NEVER_SETTLES') else 'running'}}
+        for task in args[3:]]))
 elif args[:3] == ['inspect', '--type', 'task']:
     print(json.dumps({'Image': image(args[-1].split('@', 1)[0])}))
 elif args[:2] == ['service', 'ps']:
@@ -124,8 +133,10 @@ elif args[:2] == ['service', 'ps']:
         print(f'{service}@task|Complete 1 second ago' if '{{.ID}}' in ' '.join(args)
               else image(service) + '|Complete 1 second ago')
     else:
-        current = 'Starting' if service == os.environ.get('NEVER_SETTLES') else 'Running'
-        print(f'{image(service)}|{current} 5 seconds ago')
+        for name in (name for name in args if name.startswith('datacraft_')):
+            print(f'{service_of(name)}@task')
+elif args[:2] == ['stack', 'services'] and args[3] == '{{.Name}}':
+    print('\n'.join('datacraft_' + name for name in os.environ['SERVICES'].split()))
 elif args[:2] in (['service', 'logs'], ['stack', 'ps'], ['stack', 'services']):
     print('state from ' + ' '.join(args[:2]))
 elif args[:2] == ['ps', '--quiet']:
@@ -218,7 +229,7 @@ class SwarmRehearsalTests(unittest.TestCase):
         # The upgrade check skips the first two, which are the services that do not use our images.
         self.assertEqual(["postgres", "redis"], listed(script, "services")[:2])
         self.assertIn("\nstack=datacraft\n", script)
-        for name in ("swarm-deploy.sh", "airflow-init.sh"):
+        for name in ("swarm-deploy.sh", "airflow-init.sh", "swarm-check.sh"):
             self.assertIn("datacraft", (REPOSITORY / "deploy" / "scripts" / name).read_text(encoding="utf-8"))
             self.assertIn(f"\nbash deploy/scripts/{name}\n", script)
         dag_directory = REPOSITORY / "orchestration" / "airflow" / "dags"
@@ -262,7 +273,9 @@ class SwarmRehearsalRunTests(unittest.TestCase):
         self.build = subprocess.check_output(
             [sys.executable, "-B", str(self.root / "cicd/release/version.py")], text=True).strip()
         self.env.update(EXPECTED_BUILD=self.build, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}", CALLS=str(self.calls),
-                        STUB_ROOT=str(self.root), GITHUB_RUN_ID="77", DATACRAFT_INIT_POLL_SECONDS="0")
+                        STUB_ROOT=str(self.root), GITHUB_RUN_ID="77", DATACRAFT_INIT_POLL_SECONDS="0",
+                        DATACRAFT_SETTLE_POLL_SECONDS="0", DATACRAFT_SETTLE_HOLD_SECONDS="0",
+                        SERVICES=" ".join(["airflow-init", *listed(SCRIPT.read_text(encoding="utf-8"), "services")]))
 
     def rehearse(self, lenient_sign_in=False, **env):
         with airflow(lenient_sign_in) as port:
@@ -390,7 +403,7 @@ class SwarmRehearsalRunTests(unittest.TestCase):
     def assert_failed(self, message, lenient_sign_in=False, **env):
         result, calls, _ = self.rehearse(lenient_sign_in, CI="true", **env)
         self.assertEqual(1, result.returncode, result.stdout)
-        self.assertIn(f"error: {message}\n", result.stderr)
+        self.assertIn(message, result.stderr)
         # The state of the stack is reported before the stack is removed.
         self.assertIn("--- Swarm: services\nstate from stack services\n", result.stdout)
         self.assertLess(calls.index(["service", "logs", "--raw", "--tail", "30", "datacraft_airflow-init"]),
@@ -401,8 +414,8 @@ class SwarmRehearsalRunTests(unittest.TestCase):
 
     def test_a_service_that_does_not_settle_fails_the_rehearsal(self):
         calls = self.assert_failed(
-            "First deployment: after 0 s these services do not run the tasks of their current specification: "
-            "airflow-worker ", NEVER_SETTLES="airflow-worker", DATACRAFT_REHEARSAL_TIMEOUT="0")
+            "datacraft_airflow-worker (starting)\n",
+            NEVER_SETTLES="airflow-worker", DATACRAFT_REHEARSAL_TIMEOUT="0")
         self.assertFalse(any(call[3:5] == ["dags", "trigger"] for call in calls))
 
     def test_wrong_running_image_stops_before_trigger(self):

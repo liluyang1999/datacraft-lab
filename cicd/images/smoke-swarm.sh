@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Rehearses the Swarm deployment of docs/guides/deployment.md (section 6) on a swarm of one node,
 # with the images smoke-images.sh built: a registry on this host, both images pushed under an exact
-# tag, then swarm-deploy.sh and airflow-init.sh exactly as an operator runs them. It requires every
-# long-running service to run (a service with a health check counts once it is healthy), the engine
+# tag, then swarm-deploy.sh, airflow-init.sh and swarm-check.sh as an operator runs them. It requires
+# every long-running service to run (one with a health check counts once it is healthy), the engine
 # API to answer on the overlay network only and its token only, the Airflow UI to sign the generated
 # admin in through the routing mesh, Redis to refuse a client without its password, the overlay
 # network to be an encrypted one, and one DAG run to pass through the scheduler, Redis and a
@@ -10,7 +10,7 @@
 # The one-shot initializer has to run again, the idle worker has to stop for its replacement, and
 # the run from before the upgrade has to be there afterwards.
 #
-# One node proves that the stack file, the two scripts and the images work together. It says
+# One node proves that the stack file, the three scripts and the images work together. It says
 # nothing about placement, about failover or about traffic between nodes, encrypted or not.
 #
 # Needs Docker. Disposable CI runners only: it refuses to run unless CI=true, when
@@ -40,7 +40,7 @@ for image in airflow jvm; do
     fail "datacraft/$image:latest is not built; run cicd/images/smoke-images.sh first."
 done
 
-# swarm-deploy.sh and airflow-init.sh name the stack themselves.
+# The three scripts of the deployment name the stack themselves.
 stack=datacraft
 registry=127.0.0.1:5000
 registry_container="datacraft-rehearsal-registry-${GITHUB_RUN_ID:-$$}"
@@ -48,8 +48,8 @@ first="rehearsal-${GITHUB_RUN_ID:-$$}"
 second="$first-upgrade"
 timeout="${DATACRAFT_REHEARSAL_TIMEOUT:-420}"
 [[ "$timeout" =~ ^[0-9]+$ ]] || fail "DATACRAFT_REHEARSAL_TIMEOUT must be whole seconds."
-# airflow-init.sh waits this long for the one-shot service.
-export DATACRAFT_INIT_TIMEOUT="$timeout"
+# airflow-init.sh waits this long for the one-shot service, swarm-check.sh for the others.
+export DATACRAFT_INIT_TIMEOUT="$timeout" DATACRAFT_SETTLE_TIMEOUT="$timeout"
 # The services that keep running; airflow-init completes instead.
 services=(postgres redis airflow-apiserver airflow-scheduler airflow-dag-processor airflow-triggerer
   airflow-worker datacraft-api)
@@ -129,31 +129,6 @@ specified_image() { # <service>: the image of its current specification
   docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "${stack}_$1"
 }
 
-unsettled() { # prints the long-running services that do not run only tasks of their current specification
-  local service image tasks task settled
-  for service in "${services[@]}"; do
-    image=$(specified_image "$service" 2>/dev/null) || image=""
-    tasks=$(docker service ps --no-trunc --filter desired-state=running \
-      --format '{{.Image}}|{{.CurrentState}}' "${stack}_$service" 2>/dev/null) || tasks=""
-    settled=true
-    [[ -n "$image" && -n "$tasks" ]] || settled=false
-    # A task with a health check is Running only once it is healthy.
-    while IFS= read -r task; do
-      [[ "$task" == "$image|Running "* ]] || settled=false
-    done <<< "$tasks"
-    [[ "$settled" == true ]] || printf '%s ' "$service"
-  done
-}
-
-settle() { # <seconds> <what happened>: wait until every long-running service runs its current tasks
-  local deadline=$((SECONDS + $1)) pending
-  while pending=$(unsettled) && [[ -n "$pending" ]]; do
-    ((SECONDS < deadline)) ||
-      fail "$2: after $1 s these services do not run the tasks of their current specification: $pending"
-    sleep 5
-  done
-}
-
 container() { # <service>: the container of one running task
   local found
   mapfile -t found < <(docker ps --quiet --filter "label=com.docker.swarm.service.name=${stack}_$1" \
@@ -218,7 +193,7 @@ configure "DATACRAFT_REGISTRY=$registry" "DATACRAFT_TAG=$first" "DATACRAFT_DATA_
 
 bash deploy/scripts/swarm-deploy.sh
 bash deploy/scripts/airflow-init.sh
-settle "$timeout" "First deployment"
+bash deploy/scripts/swarm-check.sh
 
 # The engine API has no published port: it answers on the overlay network, and its token only.
 [[ "$(docker service inspect --format '{{len .Endpoint.Ports}}' "${stack}_datacraft-api")" == 0 ]] ||
@@ -284,7 +259,7 @@ configure "DATACRAFT_TAG=$second"
 started=$SECONDS
 bash deploy/scripts/swarm-deploy.sh
 bash deploy/scripts/airflow-init.sh
-settle "$timeout" "Upgrade"
+bash deploy/scripts/swarm-check.sh
 upgrade_seconds=$((SECONDS - started))
 for service in airflow-init "${services[@]:2}"; do
   [[ "$(specified_image "$service")" == "$registry/datacraft-"*":$second"* ]] ||
@@ -295,7 +270,7 @@ grep -qx success <<< "$(airflow_cli dags state datacraft_engine_jobs swarm-rehea
   fail "The run from before the upgrade is not in the metadata database any more."
 run_dag swarm-rehearsal-upgraded
 
-notice "Swarm stack rehearsed on one node" "swarm-deploy.sh and airflow-init.sh deployed the stack from" \
+notice "Swarm stack rehearsed on one node" "the deployment scripts brought the stack up from" \
   "a registry: ${#services[@]} services run, the Airflow ones healthy; datacraft-api answers on the" \
   "overlay network only and its token only; the routing mesh signs the generated admin in; Redis" \
   "refuses a client without its password; the overlay network was created encrypted;" \

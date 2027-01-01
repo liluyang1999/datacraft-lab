@@ -24,26 +24,12 @@ if ! wanted="$(docker service inspect --format '{{json .Spec.TaskTemplate.Contai
   die "Cannot inspect ${service}. Run this on a swarm manager after: bash deploy/scripts/swarm-deploy.sh"
 fi
 
-# Whether a task was created from the service's current container spec. The service carries the
-# stop grace period the CLI fills in and empty fields (an empty DNSConfig after `docker stack
-# deploy`), which the task's copy leaves out; both are ignored on both sides. Both specs hold the
-# values of .env, so they reach Python on stdin, never as arguments.
+# Whether a task was created from the service's current container spec. Both specs hold the values
+# of .env, so they reach Python on stdin, never as arguments.
 current() { # <task id>
   local spec
   spec="$(docker inspect --type task --format '{{json .Spec.ContainerSpec}}' "$1")" || return 1
-  printf '%s\n%s\n' "${wanted}" "${spec}" | python3 -c '
-import json, sys
-
-def bare(value):
-    if isinstance(value, dict):
-        value = {key: bare(item) for key, item in value.items() if key != "StopGracePeriod"}
-        return {key: item for key, item in value.items() if item not in (None, {}, [], "", False, 0)}
-    if isinstance(value, list):
-        return [bare(item) for item in value]
-    return value
-
-service, task = (bare(json.loads(line)) for line in sys.stdin.read().splitlines()[:2])
-sys.exit(service != task)'
+  printf '%s\n%s\n' "${wanted}" "${spec}" | python3 -B "${DEPLOY_SCRIPTS_DIR}/swarm_tasks.py" same
 }
 
 log "Waiting up to ${timeout}s for ${service} (db migrate + admin user)..."

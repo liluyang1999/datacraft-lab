@@ -18,7 +18,7 @@ export COMPOSE_PROJECT_NAME="datacraft-smoke-${GITHUB_RUN_ID:-$$}"
 compose=(docker compose -f deploy/compose/docker-compose.yml)
 dags=(datacraft_engine_jobs datacraft_spark_etl datacraft_sftp_ingest)
 created_env=false
-backup_file=""
+backup_dir=""
 cleanup() {
   local status=$?
   trap - EXIT
@@ -43,7 +43,7 @@ cleanup() {
     }
     rm -f -- "$env_file"
   fi
-  [[ -z "$backup_file" ]] || rm -f -- "$backup_file"
+  [[ -z "$backup_dir" ]] || rm -rf -- "$backup_dir"
   exit "$status"
 }
 trap cleanup EXIT
@@ -129,22 +129,27 @@ for ((attempt=0; attempt<60; attempt++)); do
 done
 [[ "$success" == true ]] || fail "Scheduled engine DAG timed out."
 
-# Prove the documented metadata backup format is restorable into a separate database.
-backup_file=$(mktemp)
-# shellcheck disable=SC2016
-"${compose[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup_file"
+# Prove that what the documented backup script writes is restorable, into a separate database.
+backup_dir=$(mktemp -d)
+bash deploy/scripts/backup.sh "$backup_dir"
+(cd "$backup_dir" && sha256sum --check backup-*.sha256)
 # shellcheck disable=SC2016
 "${compose[@]}" exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" datacraft_restore_check'
 # shellcheck disable=SC2016
-"${compose[@]}" exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d datacraft_restore_check --exit-on-error' < "$backup_file"
+"${compose[@]}" exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d datacraft_restore_check --exit-on-error' < "$backup_dir"/metadata-*.dump
 # shellcheck disable=SC2016
 restored=$("${compose[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d datacraft_restore_check -Atc "SELECT count(*) FROM dag_run WHERE dag_id = '\''datacraft_engine_jobs'\'' AND state = '\''success'\''"')
 [[ "$restored" == 1 ]] || fail "Restored metadata does not contain the successful run."
 # shellcheck disable=SC2016
 "${compose[@]}" exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" datacraft_restore_check'
+# The clean-up of old history has to work with this Airflow, and must not take what is new.
+bash deploy/scripts/clean-history.sh 30
+state=$("${compose[@]}" exec -T airflow-scheduler airflow dags state datacraft_engine_jobs cloud-smoke)
+grep -qx success <<< "$state" || fail "The clean-up of old history deleted a new run."
 notice "Compose stack verified" "Generated secrets, the admin login and the API token work;" \
   "${#dags[@]} DAGs are registered from the image; datacraft_engine_jobs ran through the scheduler," \
-  "the Execution API and LocalExecutor; the metadata backup restores into a separate database."
+  "the Execution API and LocalExecutor; the metadata backup restores into a separate database;" \
+  "the clean-up of old history keeps the new run."
 
 # Keep the optional aggregate database separate from Airflow metadata, even on this disposable server.
 # shellcheck disable=SC2016
