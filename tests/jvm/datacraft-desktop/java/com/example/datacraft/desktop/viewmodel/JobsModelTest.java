@@ -155,11 +155,11 @@ class JobsModelTest {
   void aFailedHistoryReadIsVisibleAndCanBeRetriedWithoutSwitchingJobs() throws Exception {
     select("echo");
     ui.until("echo history loaded", () -> !model.recentLoading().get());
-    renameRuns("recent_runs", "unavailable_runs");
+    renameTable("recent_runs", "unavailable_runs");
     model.refresh();
     ui.until("history failure is shown", () -> !model.recentProblem().get().isEmpty());
     assertFalse(model.recentLoading().get());
-    renameRuns("unavailable_runs", "recent_runs");
+    renameTable("unavailable_runs", "recent_runs");
     Instant now = Instant.now();
     context
         .recentRuns()
@@ -185,10 +185,10 @@ class JobsModelTest {
   void aHistoryFailureQueuedBeforeASelectionChangeCannotMarkTheNewJob() throws Exception {
     select("echo");
     ui.until("echo history loaded", () -> !model.recentLoading().get());
-    renameRuns("recent_runs", "unavailable_runs");
+    renameTable("recent_runs", "unavailable_runs");
     model.refresh();
     context.store().submit(connection -> null).join();
-    renameRuns("unavailable_runs", "recent_runs");
+    renameTable("unavailable_runs", "recent_runs");
     select("noop");
     context.store().submit(connection -> null).join();
     ui.drain();
@@ -197,7 +197,7 @@ class JobsModelTest {
     assertTrue(model.recent().isEmpty());
   }
 
-  private void renameRuns(String from, String to) {
+  private void renameTable(String from, String to) {
     context
         .store()
         .transaction(
@@ -348,20 +348,15 @@ class JobsModelTest {
   @Test
   void aPresetFailureForAnEarlierSelectionDoesNotMarkTheCurrentJob() {
     select("echo");
-    context
-        .store()
-        .transaction(
-            connection -> {
-              try (var statement = connection.createStatement()) {
-                statement.execute("DROP TABLE job_presets");
-              }
-              return null;
-            })
-        .join();
+    renameTable("job_presets", "set_aside");
     model.savePreset("greeting");
-    context.store().submit(connection -> null).join();
+    // The store works in order: once the table is back, the save has failed and its report waits
+    // for the UI. Reading the presets of the next job succeeds, so only echo's failure could show.
+    renameTable("set_aside", "job_presets");
     context.store().submit(connection -> null).join();
     select("noop");
+    context.store().submit(connection -> null).join();
+    context.store().submit(connection -> null).join();
     ui.drain();
     assertEquals("", model.presetProblem().get());
   }
