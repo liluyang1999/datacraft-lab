@@ -678,3 +678,95 @@ it and interrupts it when the server stops. `--max-concurrent-runs` already boun
 **Consequences.** Health checks and `/status` answer while every place is taken, which
 `RunThreadsTest` shows with a scheduler of one carrier. The cost is one thread per run in progress,
 at most the configured limit.
+
+## 21. The text of a CSV is checked before Spark parses it
+
+**Status:** Accepted (2027-01-01).
+
+**Context.** Spark's CSV reader repairs what it does not understand. An open quote ends with the file,
+text behind a closing quote is read on, a line break inside a quoted header becomes the line ending of
+the file, and files in subdirectories are left out. The job succeeds each time, and the dataset is
+wrong. `expectedRows` finds some of it, but only for someone who knows the number.
+
+**Decision.** `CsvText` reads the bytes of every file once before Spark does: strict decoding, text at
+all, no byte order mark of another encoding, closed quotes, and the line ending outside quotes, which it
+names to Spark. `CsvQuotes` is a small state machine that follows quotes as Spark's parser (univocity)
+does; `CsvQuotesSpec` compares the two on every text of a small alphabet, so an update of Spark that
+changes the rules fails a test. `DataFrames.requireDataFiles` refuses files that Spark would leave out.
+
+**Consequences.** A damaged file fails with its name instead of an output with fewer rows. The check
+reads a file that holds quotes twice; for 188 MiB it took 2.7 s, beside the 8.2 s of the parse. Left
+to Spark were the modes `PERMISSIVE` with `_corrupt_record` and `DROPMALFORMED`: the first does not
+see any of these cases, and the second hides them. A session in the zone of the host was the same kind
+of silent difference; the jobs take UTC unless the launcher names another zone.
+
+## 22. A deployment is watched by one script that cron runs
+
+**Status:** Accepted (2027-01-01).
+
+**Context.** A single host with Compose, or a few with Swarm, had health checks that restart nothing
+and tell nobody, a backup that could stop unnoticed, and a disk that could fill up. Prometheus,
+Grafana and an alert manager would be more services than the platform itself and need memory the
+smallest host does not have.
+
+**Decision.** `deploy/scripts/health-check.sh` asks Docker, the file system, the backup directory and
+the metadata database, writes one line for each reason and answers with its exit status. It changes
+nothing and sends nothing: where a message goes belongs to the operator's cron line. `backup.sh`
+refuses to begin when it would leave less than a reserve on the disk, which PostgreSQL usually shares.
+
+**Consequences.** There is no history and no curve; the console's monitor shows the present, and the
+cloud's own alarm has to watch the host, since a script on it is silent when it is down. More hosts or
+a team on call are the point to reconsider this.
+
+## 23. An image names its commit, and a tag is used once
+
+**Status:** Accepted (2027-01-01). Extends decision 15.
+
+**Context.** The version stays the same between releases, so an image tagged with it alone could be
+pushed twice, and setting `DATACRAFT_TAG` back would not bring the old program back. Nothing in an
+image said which commit it came from; the label of the official base named a commit of its own project.
+
+**Decision.** `build-images.sh` labels every image with the commit, and with `-modified` when the
+checkout differs from it. The guide tags registry images with the version and the commit.
+
+**Consequences.** A running container can be traced to its source, and a rollback is a tag. The label
+is part of the image's configuration only; no layer is built again for it.
+
+## 24. The image of the engine API installs no packages
+
+**Status:** Accepted (2027-01-01).
+
+**Context.** The image took `curl` from the package mirror for its health check alone, with nineteen
+packages that came along. On 2027-01-01 a mirror that kept answering 502 failed the build of every
+image, and each package is one more to patch on a host that faces a network.
+
+**Decision.** The health check is a line of `bash`, which the base image has: it opens `/health` through
+`/dev/tcp` and reads the status line. A probe in Java would start a JVM every 30 seconds.
+
+**Consequences.** Only the Temurin archives and the jar enter this image. Who wants `curl` inside it has
+to join its network from another container, as `smoke-images.sh` does.
+
+## 25. A build leaves the images that run, and its caches have a bound
+
+**Status:** Accepted (2027-01-01).
+
+**Context.** Docker held tens of gigabytes on the developer's disk. This project added to it with every
+build: the images of the build before stayed without a name; the builder, Maven and JRE images kept
+their layers under names, where Docker's own limit for the cache does not reach; a layer of 900 MB held
+the Maven dependencies and was built anew with every change of a POM; archives of Java were copied into
+a layer and deleted in the next one; and the full Airflow image brought some eighty providers for the
+five in use.
+
+**Decision.** `build-images.sh` labels what it builds with `com.example.datacraft.project`, removes the
+three images that only feed the others, and prunes the unnamed images that carry its label and nothing
+else: other projects use the same engine. The dependencies are in a cache mount, the archives are
+mounted, the JRE image is one layer, and Airflow starts from the slim official image. The script never
+prunes the build cache or touches Docker's settings; both belong to the machine, and the guide says how
+to bound them.
+
+**Consequences.** A rebuild costs the disk what has changed. Docker may drop the cache mount when its
+cache is at the limit, as it may drop a layer; the next build then downloads the dependencies again. A
+DAG that needs another provider names it in `requirements.txt`, which it had to do before as well to
+have its version fixed. The layers of the JRE are no longer shared with the official image, which no
+deployment runs. A virtual disk of Docker Desktop does not shrink when Docker frees space; that step
+stays with the owner of the machine.

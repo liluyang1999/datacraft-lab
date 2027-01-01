@@ -28,11 +28,19 @@ FAB 为 3.12.0。安装完 pyspark 再核对 certifi 2026.11.20 和 urllib3 2.8.
 和库存需单独确认，当前自动化容器运行证据是 Linux amd64。完整价格和适用条件只维护在评估报告与
 价格依据，不将旧促销、不同地区、不同内存档混作同一比较。
 
-需要 Docker Engine、Docker Compose v2（支持 `up --wait`）、Bash 和 Python 3。镜像内包含 Java 25 运行时、
+需要 Docker Engine、Docker Compose v2（支持 `up --wait`）、Docker Buildx、Bash 和 Python 3。按 Docker 官方文档安装时
+Compose 与 Buildx 都已包含；Ubuntu 软件源的 `docker.io` 不带它们，要另装 `docker-compose-v2` 与 `docker-buildx`。
+Docker 还要随系统启动，主机重启后服务才会自己回来；有的发行版（例如 RHEL 一系）默认不启用：
+
+```bash
+sudo systemctl enable --now docker
+```
+
+镜像内包含 Java 25 运行时、
 Spark 和 Airflow；不要求在云主机上额外安装 Maven、JDK 或 Airflow。构建时要能访问 Docker Hub：
-`build-images.sh` 每次先拉取基础镜像（`maven:3.10.0-eclipse-temurin-25`、`eclipse-temurin:25-jre`、
-`apache/airflow:3.4.1`，构建 Spark 镜像时还有 `apache/spark`），使重建的镜像带上这些标签当前的系统补丁；
-registry 偶尔会断开一次请求，所以每个基础镜像最多尝试拉取三次，间隔 10 秒和 20 秒，三次都失败才退出。
+`build-images.sh` 每次都取基础镜像的当前版本（`maven:3.10.0-eclipse-temurin-25`、`eclipse-temurin:25-jre`、
+`apache/airflow:slim-3.4.1`，构建 Spark 镜像时还有 `apache/spark`），使重建的镜像带上这些标签当前的系统补丁；
+registry 偶尔会断开一次请求，所以每次下载最多尝试三次，间隔 10 秒和 20 秒，三次都失败才退出。
 `MAVEN_IMAGE`、`JRE_IMAGE`、`AIRFLOW_IMAGE`、`SPARK_IMAGE` 可改用其他基础镜像。
 
 所有镜像的 Java 不取自官方镜像，而是 `deploy/docker/Dockerfile.temurin` 固定的 Temurin 版本（目前 25.0.5.1+2，
@@ -40,7 +48,7 @@ registry 偶尔会断开一次请求，所以每个基础镜像最多尝试拉�
 `datacraft/jre`，其余镜像都在这两个之上构建。官方镜像跟进安全更新可能要晚几天（25.0.5 发布五天后官方镜像
 仍是 25.0.4.1），固定版本不必等它。压缩包从 Adoptium 的发布页下载，BuildKit 校验 SHA-256，与固定值不符
 就拒绝构建；每周的公告工作流会在 Adoptium 出现更新的版本、或者固定的校验和与官方公布的不一致时失败。
-CI 的 `cicd/images/smoke-images.sh` 检查构建镜像与三个运行镜像的 Java 都是这个固定版本，且不低于 25.0.5。
+构建时会核对换入的就是这个版本；CI 的 `cicd/images/smoke-images.sh` 再检查三个运行镜像，并要求不低于 25.0.5。
 
 只用 `bash deploy/scripts/build-images.sh` 构建镜像。`Dockerfile.jvm`、`Dockerfile.airflow`、
 `Dockerfile.spark` 的 `JAR_IMAGE` 没有默认值，由脚本传入本机构建的 `datacraft/jar-builder:latest`；
@@ -53,40 +61,94 @@ CI 的 `cicd/images/smoke-images.sh` 检查构建镜像与三个运行镜像的 
 它的 Java 也换成与其他镜像相同的固定 Temurin 版本（2026-10-11 官方 Spark 镜像自带的还是 25.0.3）。CI 的 `smoke-images.sh` 会构建它，并以它的非 root 用户在数据目录内完成一次转换和
 计数、拒绝一次目录外的输出。
 
-构建或演练之后，`docker images` 里会出现下面这些名字。真正被部署使用的只有 Airflow 一类（官方镜像、
-在它之上构建的 `datacraft/airflow`，以及配套的 PostgreSQL 与 Redis）和 JVM API；其余是构建或演练的中间产物：
-
-| 镜像 | 来源 | 用途 | 用完之后 |
-| --- | --- | --- | --- |
-| `apache/airflow:3.4.1` | 官方 | `datacraft/airflow` 的基础镜像，自带 Python 3.13 | 保留，下次构建复用 |
-| `postgres:18` | 官方 | 两种部署的 Airflow 元数据库 | 保留 |
-| `redis:8` | 官方 | 只有 Swarm 部署使用（Celery broker） | 只用 Compose 时可删除 |
-| `apache/spark:4.2.0-scala2.13-java25-python3-ubuntu` | 官方 | 可选的 `datacraft/spark` 的基础镜像，自带 Python 3 | 不构建 Spark 镜像时可删除 |
-| `maven:3.10.0-eclipse-temurin-25`、`eclipse-temurin:25-jre` | 官方 | 只在构建时使用：`datacraft/maven` 与 `datacraft/jre` 的基础镜像 | 构建完成即可删除 |
-| `datacraft/maven`、`datacraft/jre` | 本机构建 | 只在构建时使用：官方镜像换入固定的 Temurin 版本，前者编译 jar，后者提供各镜像的 Java | 构建完成即可删除 |
-| `datacraft/jar-builder` | 本机构建 | 只在构建时使用：其余镜像从它复制 jar | 构建完成即可删除 |
-| `datacraft/airflow`、`datacraft/jvm` | 本机构建 | 两种部署实际运行的镜像：Airflow 各服务，JVM API | 部署期间保留 |
-| `datacraft/spark` | 本机构建，可选 | 独立的 spark-submit 镜像，没有部署使用它 | 不用即可删除 |
-| `registry:3` | 官方 | 只有 Swarm 演练脚本使用 | 演练完成即可删除 |
-
-对照官方 Airflow Helm chart 的镜像清单：本项目用到的是 Airflow 本体、PostgreSQL 与 Redis；chart 里的
-statsd、pgbouncer 与 git-sync 没有使用，仓库也没有 Helm 或 Kubernetes 部署。不运行部署的机器（例如只做
-本机验证的开发机）只需保留四个官方镜像，其余连同构建缓存一并清掉，需要时再用 `build-images.sh` 重建：
-
-```bash
-docker image rm datacraft/airflow:latest datacraft/jvm:latest datacraft/spark:latest \
-  datacraft/jar-builder:latest datacraft/maven:latest datacraft/jre:latest \
-  maven:3.10.0-eclipse-temurin-25 eclipse-temurin:25-jre registry:3
-docker builder prune --all --force
-```
-
-列表里不存在的镜像会让第一条命令报错，其余镜像照常删除。正在运行部署的主机不要删除 `datacraft/airflow`
-与 `datacraft/jvm`。
-
 8 GB 小主机构建时也会占用较多内存和磁盘，可在相同架构的构建机完成镜像。Compose 只使用本机名为
 `datacraft/airflow:latest` 与 `datacraft/jvm:latest` 的镜像，因此要以这两个名称导入目标主机
-（例如 `docker save` / `docker load`）。本地构建后检查剩余磁盘，只清理明确不再需要的构建缓存，
-不清理生产数据卷。
+（例如 `docker save` / `docker load`）。
+
+### 镜像与磁盘占用
+
+构建结束后只留下会被部署使用的镜像和它们的公共基础镜像：
+
+| 镜像 | 来源 | 用途 | 大小 | 何时可以删除 |
+| --- | --- | --- | --- | --- |
+| `datacraft/airflow` | 本机构建 | Airflow 各服务，两种部署都用 | 随依赖变化，以 `docker images` 为准 | 部署期间保留 |
+| `datacraft/jvm` | 本机构建 | JVM API，两种部署都用 | 490 MB | 部署期间保留 |
+| `datacraft/spark` | 本机构建，可选 | 独立的 spark-submit 镜像，没有部署使用它 | 2.36 GB | 不用即可删除 |
+| `apache/airflow:slim-3.4.1` | 官方 | `datacraft/airflow` 的基础镜像，自带 Python 3.13 | 1.34 GB | 与上面共用各层，留着不多占 |
+| `postgres:18` | 官方 | 两种部署的 Airflow 元数据库 | 650 MB | 部署期间保留 |
+| `redis:8` | 官方 | 只有 Swarm 部署使用（Celery broker） | 218 MB | 只用 Compose 时可删除 |
+| `apache/spark:4.2.0-scala2.13-java25-python3-ubuntu` | 官方 | `datacraft/spark` 的基础镜像 | 2.06 GB | 不构建 Spark 镜像时可删除 |
+| `registry:3` | 官方 | 只有 Swarm 演练脚本使用 | — | 演练完成即可删除 |
+
+大小是 `docker images` 在 containerd 镜像库下的显示值，含压缩包与解开后的文件，并把共用的层重复计入；实际总量看
+`docker system df`。
+
+`build-images.sh` 自己做到的：
+
+- 只用于构建的三个镜像（编译 jar 的、换入固定 JDK 与 JRE 的）构建完就删除；上一次构建留下的无名镜像也一并删除。它只认带
+  `com.example.datacraft.project=datacraft-lab` 标签的镜像，有名字的、被容器使用的和其他项目的都不动，所以升级前
+  保留的旧标签仍可用于回退。
+- Airflow 从官方的精简镜像开始，只装用到的五个 provider。需要完整镜像时用 `AIRFLOW_IMAGE=apache/airflow:3.4.1` 构建；
+  只是多用一个 provider 时，把它写进 `orchestration/airflow/requirements.txt` 即可。
+- Maven 依赖放在 BuildKit 的缓存挂载里，只有一份；改一个 `pom.xml` 不再重下约 900 MB，也不再多占一层。
+  它也算在构建缓存里：两天没有使用，或者缓存已经到了上限，Docker 都可能清掉它，下次构建就重新下载。
+
+构建缓存由同一台机器上的所有项目共用，脚本不清理它。Docker 会自己把它限制在设定的大小之内，Docker Desktop 默认
+20 GB；要更小，就在 Docker Desktop 的 Settings → Docker Engine 里（Linux 上是 `/etc/docker/daemon.json`）改这一项，再重启 Docker
+（[官方说明](https://docs.docker.com/build/cache/garbage-collection/)）：
+
+```json
+{ "builder": { "gc": { "enabled": true, "defaultKeepStorage": "10GB" } } }
+```
+
+占用偏高时按这个顺序处理，前一步够用就不必做下一步：
+
+```bash
+docker system df                       # 先看清是镜像、缓存还是数据卷
+docker builder prune --filter until=168h   # 一周没有用过的构建缓存；其他项目的也算在内
+```
+
+不要用 `docker system prune --all --volumes`：它会删除其他项目没有在运行的镜像，连同没有容器使用的匿名数据卷。业务数据在
+数据卷里，只按[第 5 节](#清理历史)的方法清理。
+
+不运行部署的机器（例如只做本机验证的开发机）可以把三个 `datacraft/*` 镜像也删掉，需要时再用 `build-images.sh` 重建：
+
+```bash
+docker image rm datacraft/airflow:latest datacraft/jvm:latest datacraft/spark:latest
+```
+
+用旧版脚本构建过的机器上可能还留着 `maven:3.10.0-eclipse-temurin-25`、`eclipse-temurin:25-jre` 与 `apache/airflow:3.4.1`，
+现在的构建不再需要它们，可以用同样的命令删除。
+
+#### Windows 上清理之后 C 盘没有变空
+
+Docker Desktop 把全部数据放在一个虚拟磁盘文件里，默认是 `%LOCALAPPDATA%\Docker\wsl\disk\docker_data.vhdx`。它随使用变大，
+在 Docker 里删掉镜像和缓存之后却不会自己变小。文件明显大于 `docker system df` 的总和时，差额就是可以还给 Windows 的空间。
+
+先看两边的大小（PowerShell）：
+
+```powershell
+(Get-Item "$env:LOCALAPPDATA\Docker\wsl\disk\docker_data.vhdx").Length / 1GB; docker system df
+```
+
+压缩它需要管理员权限，并且要先停掉 Docker 与 WSL：这会中断本机所有项目的容器和打开的 WSL 终端，先保存手头的工作。
+
+1. 从托盘菜单退出 Docker Desktop，然后运行 `wsl --shutdown`。
+2. 以管理员身份打开终端，运行 `diskpart`，依次输入（把路径换成自己的用户名）：
+
+   ```text
+   select vdisk file="C:\Users\<用户名>\AppData\Local\Docker\wsl\disk\docker_data.vhdx"
+   attach vdisk readonly
+   compact vdisk
+   detach vdisk
+   exit
+   ```
+
+3. 重新打开 Docker Desktop，用 `docker images` 与 `docker volume ls` 确认内容都在。
+
+`compact vdisk` 是 Windows 自带的命令（[微软说明](https://learn.microsoft.com/windows-server/administration/windows-commands/compact-vdisk)），
+只收回空块，不改动内容；即使如此，卷里有重要数据时先按[第 5 节](#备份)备份。C 盘本身偏小时，更长久的办法是在
+Docker Desktop 的 Settings → Resources → Advanced 里把 Disk image location 改到另一个盘。
 
 ## 2. 初始化并启动单机部署
 
@@ -180,10 +242,23 @@ PostgreSQL 18 数据卷挂在 `/var/lib/postgresql`，数据写入 `/var/lib/pos
      sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "backups/metadata-$(date -u +%Y%m%dT%H%M%SZ).dump"
    ```
 
-2. 需要回退能力时先保留当前镜像，例如 `docker tag datacraft/airflow:latest datacraft/airflow:pre-upgrade`，
-   `datacraft/jvm` 同理；重建会覆盖 `latest`。回退需要旧版代码、旧镜像与升级前的数据库备份三者一致：
-   按[第 5 节的恢复步骤](#恢复)执行第 1 至第 3 步，检出升级前的提交并放回当时的 `.env`，用 `docker tag` 把两个
-   `pre-upgrade` 镜像改回 `latest`，再执行第 5 步。
+2. 需要回退能力时先保留当前镜像，重建会覆盖 `latest`。标签用当前提交，不用固定的名字：升级失败后再试一次时，
+   固定的名字会被有问题的镜像覆盖。
+
+   ```bash
+   current=$(git rev-parse --short=12 HEAD)
+   docker tag datacraft/airflow:latest "datacraft/airflow:$current"
+   docker tag datacraft/jvm:latest "datacraft/jvm:$current"
+   ```
+
+   回退需要旧版代码、旧镜像与升级前的数据库备份三者一致：
+   按[第 5 节的恢复步骤](#恢复)执行第 1 至第 3 步，检出升级前的提交并放回当时的 `.env`，用 `docker tag` 把这两个
+   镜像改回 `latest`，再执行第 5 步。新版本验收之后可以删除旧标签。镜像记着自己来自哪个提交：
+
+   ```bash
+   docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' datacraft/airflow:latest
+   ```
+
 3. `git pull` 后运行 `bash deploy/scripts/build-images.sh`，并更新数据库镜像；Compose 不会自己去取 `postgres:18`
    的安全更新：
 
@@ -314,6 +389,58 @@ JWT 密钥，以及 JVM API 令牌），DAG 任务进程也继承这些环境变
 在 Airflow 容器内运行，等同管理员权限，只能部署可信代码。有权触发 DAG 的用户可以替换或删除数据根目录
 中的数据。
 
+### 放在 TLS 网关后面
+
+网关（nginx、Caddy、云负载均衡等）终止 HTTPS，再以 HTTP 转给 Airflow。Airflow 因此以为请求是明文的，登录后的两个
+Cookie（`_token` 与 `session`）都不带 `Secure`，浏览器以后遇到同名的 HTTP 地址也会把它们发出去。网关要传递原来的主机名
+与协议：
+
+```nginx
+proxy_set_header Host $http_host;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+再让 Airflow 采信这个网关。Compose 部署新建 `deploy/compose/docker-compose.override.yml`，然后运行 `compose-up.sh`：
+
+```yaml
+services:
+  airflow-apiserver:
+    command: api-server --proxy-headers
+    environment:
+      FORWARDED_ALLOW_IPS: 172.18.0.1   # 容器看到的网关地址，见下文
+      AIRFLOW__API__BASE_URL: https://airflow.example.com
+      AIRFLOW__FAB__COOKIE_SECURE: "true"
+```
+
+`FORWARDED_ALLOW_IPS` 只写网关的地址，不要写 `*`：被采信的客户端可以自称任何来源与协议。网关与 Airflow 在同一台主机上时，
+容器看到的是 Docker 网络的网关地址：
+
+```bash
+docker network inspect compose_default --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+2027-01-01 在本机用 nginx 与自签名证书核对过：不加设置时两个 Cookie 都没有 `Secure`，加上之后都有，登录正常。
+云厂商的负载均衡与 Swarm 部署没有验证过；Swarm 的请求经路由网格进入，容器看到的来源是 `ingress` 网络的地址。
+
+### 文件进出数据卷
+
+数据卷不是主机上的普通目录，文件经调度器容器进出，写入的文件属于 Airflow 用户。先写成临时名字再改名，DAG 就不会读到半个文件：
+
+```bash
+compose="docker compose -f deploy/compose/docker-compose.yml"
+# 放入一个文件：
+$compose exec -T airflow-scheduler sh -c \
+  'mkdir -p /opt/datacraft/data/in && cd /opt/datacraft/data/in && cat > orders.csv.part && mv orders.csv.part orders.csv' < orders.csv
+# 取回一个结果目录：
+$compose exec -T airflow-scheduler tar -C /opt/datacraft/data/out -cf - orders | tar -xf -
+```
+
+Swarm 部署在数据节点上执行，把 `$compose exec -T airflow-scheduler` 换成
+`docker exec -i "$(docker ps --quiet --filter label=com.docker.swarm.service.name=datacraft_airflow-scheduler)"`。
+
+### 验收的范围
+
 `compose-up` 的服务检查不代替 DAG 执行验收。CI 另运行真实 Compose 下的调度器、Execution API 和
 LocalExecutor 流程，并验证 PostgreSQL 备份恢复；正式云主机还需用实际网络、SFTP、数据量复测。
 
@@ -331,13 +458,16 @@ Swarm 的重启策略拉起新实例，而不是留下一个不再响应请求�
 
 两个栈都没有给容器设置内存或 CPU 上限，JVM API 也没有固定的堆上限（JVM 默认取可用内存的四分之一）；
 需要限制时按实测值在 `docker-compose.override.yml`（Compose）或栈文件的 `deploy.resources`（Swarm）里添加。
+Spark 作业不同：local 模式下全部计算都在一个 JVM 里，它的堆默认只有 1 GB，与主机内存无关，换更大的主机并不会让作业
+用上更多内存。作业因内存不足失败时，在 `.env` 里设置 `SPARK_DRIVER_MEMORY`（例如 `2g`），再重新运行启动或部署脚本；
+各任务并发时每个作业各占一份。
 记录代表性数据的耗时、峰值内存、磁盘余量、CPU 积分（如适用）和出站量，再决定提高并发或升配。
 本轮不承诺固定空闲/峰值内存，也不承诺 4 GB 一定够用。Airflow 调度器关闭时不会按时调度任务；
 按需停机方案适合手动/批次运行，不适合要求全天准点执行的流程。
 
 Compose 与 Swarm 的每个服务都使用 json-file 日志，每个容器最多 3 份、每份 10 MB。
 **这不清理 Airflow 任务日志、数据库历史或数据输出。**
-前两者按[第 5 节](#清理历史)定期清理；数据输出要单独制定保留期。磁盘要有容量告警。
+前两者按[第 5 节](#清理历史)定期清理；数据输出要单独制定保留期。磁盘余量由[第 5 节的巡检](#巡检与告警)检查。
 不要把失败任务记录全部删掉来表示系统健康，也不要无限累积备份版本。R2 是备份候选；当前 Spark
 没有配置 S3A，不能直接把本地路径换成 `s3://` 就视为已经支持。
 
@@ -359,6 +489,8 @@ bash deploy/scripts/backup.sh              # 写入 backups/；也可以在后�
 `backup-<UTC 时间>.sha256`（两者的校验和）。两个备份都先读回检查，再改成这个名字；任何一步失败都以非零状态退出，
 不留下半个文件，也不删除旧备份。所以有正式名称的文件就是完整的备份。
 
+- 动笔之前先比较磁盘余量：写完后若剩不下 2048 MB（`DATACRAFT_BACKUP_RESERVE_MB`），脚本就不开始。备份目录通常与数据库
+  在同一块磁盘上，写满会让 PostgreSQL 也停下来。估算用的是压缩前的大小，偏保守。
 - 脚本不停止任何服务。有 DAG 正在运行时它会提醒：数据库与文件可能不是同一时刻的。需要同一恢复点时，先暂停相关
   DAG，等运行中的任务结束再备份。打包期间有文件被改写时，脚本会失败。
 - 任务日志在 `airflow-logs` 卷里，不在备份中。
@@ -369,11 +501,39 @@ bash deploy/scripts/backup.sh              # 写入 backups/；也可以在后�
 之后删除同一目录里更早的备份，不设置则全部保留：
 
 ```cron
-15 2 * * * cd /srv/datacraft-lab && DATACRAFT_BACKUP_KEEP_DAYS=14 bash deploy/scripts/backup.sh >> backups/backup.log 2>&1
+15 2 * * * cd /srv/datacraft-lab && DATACRAFT_BACKUP_KEEP_DAYS=3 bash deploy/scripts/backup.sh >> backups/backup.log 2>&1
 ```
+
+每份都是全量备份，本机最多会同时有“保留天数 + 2”份，按这个数预留磁盘；更长的保留期放到主机之外。
 
 同一台主机上的备份挡不住主机丢失：按既定保留期把文件加密复制到另一处，并定期做一次恢复测试。示例外部备份费用
 不是已经配置了自动上传。
+
+### 巡检与告警
+
+服务不健康、磁盘快满或备份停了，Compose 与 Swarm 都不会通知任何人。下面的脚本只读地检查一遍，没有问题时退出码为 0；
+有问题时为 1，并逐行写出原因：
+
+```bash
+bash deploy/scripts/health-check.sh              # 在存放数据卷的主机上运行；备份在别处时在后面给出目录
+```
+
+| 检查 | 何时算问题 | 调整 |
+| --- | --- | --- |
+| 常驻服务 | 没有运行，或健康检查没有通过（启动中也算，升级时可先停用巡检） | — |
+| 磁盘 | Docker 数据目录或备份目录所在的文件系统，可用空间低于 15% | `DATACRAFT_HEALTH_MIN_FREE_PERCENT` |
+| 备份 | 26 小时内没有完整的备份 | `DATACRAFT_HEALTH_BACKUP_HOURS` |
+| DAG 运行 | 某个 DAG 最近一次运行失败，而且是在 24 小时之内 | `DATACRAFT_HEALTH_FAILED_HOURS` |
+| DAG 文件 | Airflow 无法加载 | — |
+| Docker 与数据库 | 一次询问 20 秒内没有回答（引擎卡死时也会报告，而不是跟着卡住） | `DATACRAFT_HEALTH_ANSWER_SECONDS` |
+
+放进 cron，并把有问题的结果发到自己的告警地址（企业微信、钉钉、Slack 等，正文格式按对方的要求调整）：
+
+```cron
+*/15 * * * * cd /srv/datacraft-lab && { found=$(bash deploy/scripts/health-check.sh 2>&1) || echo "$found" | curl -fsS -m 10 --data-binary @- https://alerts.example.com/datacraft; }
+```
+
+主机整个不可用时这条命令也不会运行，所以还要在云平台上为主机本身设置存活告警。
 
 ### 清理历史
 
@@ -391,6 +551,39 @@ bash deploy/scripts/clean-history.sh 90
 ```cron
 45 3 * * 0 cd /srv/datacraft-lab && bash deploy/scripts/clean-history.sh 90 >> backups/clean.log 2>&1
 ```
+
+### 轮换密钥
+
+怀疑密钥泄露、或有权限的人离开时轮换。先暂停 DAG，等运行中的任务结束；改完 `.env` 后 Compose 运行 `compose-up.sh`，
+Swarm 运行[第 6 节](#6-多机-swarm-与真实-spark-集群)的三条命令。新值都由 `deployment_env.py` 生成：
+
+```bash
+mkdir -p backups
+python3 deploy/scripts/deployment_env.py init backups/new.env    # 用完删除
+```
+
+| 密钥 | 做法 |
+| --- | --- |
+| `DATACRAFT_API_TOKEN`、`AIRFLOW_API_SECRET_KEY`、`AIRFLOW_JWT_SECRET`、`REDIS_PASSWORD` | 直接替换 `.env` 中的值；已登录的人要重新登录，控制台里的令牌要换成新的 |
+| 管理员密码 | `.env` 中的值只在创建账号时使用；用 `airflow users reset-password` 修改，见[升级步骤](#升级已有部署)第 7 步 |
+| `POSTGRES_PASSWORD` | 先在数据库里用 `\password` 修改，见[升级步骤](#升级已有部署)第 4 步，再替换 `.env` 中的值。两步之间 Airflow 连不上数据库 |
+| `AIRFLOW_FERNET_KEY` | 不能直接替换，否则已保存的连接和变量解不开；按下面的步骤重新加密 |
+
+Fernet 密钥先用新旧两个值把数据库里的内容重新加密，再换掉 `.env` 中的值。密钥经环境变量传入，不出现在命令行里：
+
+```bash
+old=$(sed -n 's/^AIRFLOW_FERNET_KEY=//p' deploy/compose/.env)
+new=$(sed -n 's/^AIRFLOW_FERNET_KEY=//p' backups/new.env)
+AIRFLOW__CORE__FERNET_KEY="$new,$old" docker compose -f deploy/compose/docker-compose.yml exec \
+  -e AIRFLOW__CORE__FERNET_KEY airflow-scheduler airflow rotate-fernet-key
+```
+
+Swarm 在数据节点上执行，把 `docker compose … exec` 换成 `docker exec`，容器用
+`docker ps --quiet --filter label=com.docker.swarm.service.name=datacraft_airflow-scheduler` 找到；数据库的 `\password`
+同样在 `datacraft_postgres` 的容器里执行。
+
+换完立刻备份一次：更早的备份仍是用旧密钥加密的，恢复它们时要用旧密钥，所以旧密钥要和那些备份保留同样久。
+Fernet 的步骤 2027-01-01 在 Compose 部署上演练过，轮换前保存的连接在轮换后仍能读出；Swarm 的写法没有演练。
 
 ### 恢复
 
@@ -447,8 +640,8 @@ bash deploy/scripts/clean-history.sh 90
 `deploy/compose/.env`（不要重新运行 `deployment_env.py init`，新的 Fernet 密钥解不开备份里的连接），使用同一版本的
 镜像启动一次，确认服务正常，再从第 1 步开始。Swarm 还要把 `.env` 里的 `DATACRAFT_DATA_NODE` 改成新的数据节点。
 
-2026-12-31 在本机用 `postgres:18` 容器按第 1、3、4 步执行过一遍：表结构、行与文件的属主都回到备份时的样子，备份之后
-新增的文件不再存在。没有在真实 Airflow 部署上演练过整个恢复。
+2027-01-01 在本机的 Compose 部署上按主机丢失的情形演练过一遍：备份之后删除全部容器与数据卷，只留下 `.env` 和备份，启动空的部署，
+再执行第 1 至第 5 步。原来的运行记录、加密保存的连接、业务文件与属主都回来了，恢复后新触发的 DAG 也成功。Swarm 的写法没有演练。
 
 ### 停机
 
@@ -474,6 +667,15 @@ CI 构建阶段的 `images` 作业在一个单节点 Swarm 上按本节的步骤
 （内核的安全关联计数从 0 增加），一次 DAG 运行经过 Redis 与 Celery worker。没有验证的是：真实主机之间的
 防火墙是否放行 ESP 与 Swarm 端口、节点故障之后的行为，以及把服务分散到多个节点所需的共享存储。
 
+先组成 Swarm。在 manager 上明确写出内网地址：网卡上就是公网地址的主机会默认通告公网地址，节点之间的流量便从公网走；有多个
+地址时命令则会直接拒绝。在其他节点上执行 `docker swarm init` 打印出的 `join` 命令，再用 `docker node ls` 核对：
+`DATACRAFT_DATA_NODE` 要与 `HOSTNAME` 一列完全一致。
+
+```bash
+docker swarm init --advertise-addr <manager 的内网地址>
+docker node ls
+```
+
 在可信 `.env` 中填写实际 registry、精确版本标签和数据节点主机名；Swarm 脚本使用 shell 加载此受信配置，
 不要将外部不可信文本当作 `.env`。这份文件在 Swarm 部署里有三个读取者：`swarm-deploy.sh` 的 shell、
 做配置检查的 Compose，以及把它交给各服务的 Docker `env_file` 解析器，三者对引号、空格、`$`、`#`、反斜杠
@@ -485,7 +687,7 @@ CI 构建阶段的 `images` 作业在一个单节点 Swarm 上按本节的步骤
 ```bash
 bash deploy/scripts/build-images.sh
 registry=registry.example.com:5000
-tag=YOUR_VERIFIED_VERSION   # 精确版本，不能是 latest
+tag="$(python3 -B cicd/release/version.py)-$(git rev-parse --short=12 HEAD)"
 docker login "$registry"    # 需要认证的 registry
 docker tag datacraft/airflow:latest "$registry/datacraft-airflow:$tag"
 docker tag datacraft/jvm:latest "$registry/datacraft-jvm:$tag"
@@ -496,6 +698,9 @@ bash deploy/scripts/swarm-deploy.sh
 bash deploy/scripts/airflow-init.sh
 bash deploy/scripts/swarm-check.sh
 ```
+
+标签里带提交号，是因为版本号在两次发布之间不变：只用版本号时，再推送一次就覆盖了旧镜像，把 `DATACRAFT_TAG` 改回原值
+也回不到原来的程序。已推送的标签不要重复使用。
 
 三条命令都成功才算部署完成。`docker stack deploy` 在 manager 记下服务定义后就返回，服务起不来也算成功；
 `swarm-check.sh` 等到每个常驻服务都以当前配置、按应有的副本数运行（有健康检查的要先变为健康），并且同一批任务
@@ -532,10 +737,42 @@ bash deploy/scripts/swarm-check.sh
 docker run --rm --entrypoint python "$registry/datacraft-airflow:$tag" -m pip list | grep -E '^apache-airflow(-providers-fab)? '
 ```
 
+新版本验收之后，在每个节点上用 `docker image rm` 删除不再需要的旧标签，只留当前与上一个版本：Swarm 不会自己删除镜像，
+基础镜像或依赖有更新时，一次升级可能多占一到两 GB。
+
 不要用 `docker service rollback` 逐个回退：它只还原单个服务，各组件会停在不同版本，`.env` 也与实际不符。
+
+### 连接引擎 API
+
+JVM API 在 Swarm 里没有发布端口，只在 overlay 网络上。要用控制台或采集脚本连接它，在数据节点上放一个只监听回环地址的
+中继，再像 Compose 部署那样用 SSH 转发 8088。先在仓库之外的目录里写 `relay.conf`，并在那里启动中继：
+
+```nginx
+events {}
+stream {
+  server {
+    listen 8088;
+    proxy_pass datacraft-api:8080;
+    proxy_connect_timeout 5s;
+    proxy_timeout 1h;   # 作业在同一个请求里运行，运行期间没有数据往来
+  }
+}
+```
+
+```bash
+docker run -d --name datacraft-relay --restart unless-stopped --network datacraft_datacraft-net \
+  -p 127.0.0.1:8088:8088 -v "$PWD/relay.conf:/etc/nginx/nginx.conf:ro" nginx:alpine
+```
+
+中继不解析内容，令牌仍由引擎核对。它连接在这个网络上，`docker stack rm datacraft` 之前要先删除它
+（`docker rm -f datacraft-relay`），否则网络删不掉。2027-01-01 在普通的 Docker 网络上核对过转发与令牌；overlay 网络上没有
+单独验证，但 CI 的演练每次都从同样附加到该网络的容器访问引擎 API。
+
+### 并发、端口与密钥
 
 worker 默认 `AIRFLOW_WORKER_REPLICAS=1`、`AIRFLOW_WORKER_CONCURRENCY=1`。所有副本都在数据节点上，
 该节点同时最多运行“副本数 × 并发数”个任务，每个都可能是一个 Spark JVM；提高任一值前先测量该节点内存。
+巡检脚本只要看到一个 worker 在运行就算正常；副本是否齐全，在 manager 上用 `docker service ls` 看。
 `AIRFLOW_PARALLELISM` 必须等于这个乘积，否则 `swarm-deploy.sh` 会提醒：更大时，多出的任务在队列里等 worker，
 等待超过 10 分钟会被 Airflow 收回重排，三次之后判为失败；更小时 worker 空闲。位置不够时，任务留在调度器里等待，
 没有时限。`AIRFLOW_PARSING_PROCESSES` 只对 Compose 生效。worker 设置
@@ -544,8 +781,8 @@ worker 默认 `AIRFLOW_WORKER_REPLICAS=1`、`AIRFLOW_WORKER_CONCURRENCY=1`。所
 期间等待。Airflow API 服务器、调度器、DAG 处理器和触发器使用与 Compose 相同的健康检查，Celery worker
 没有健康检查。
 
-Swarm 模板的 Airflow UI 端口经路由网格在各节点发布，不是 Compose 的回环绑定，必须在云防火墙/认证网关处
-限制访问。网关要直接指向数据节点：经其他节点进入的请求由 Docker 的 `ingress` 网络转发到数据节点，这个网络默认不加密，
+Swarm 模板的 Airflow UI 端口经路由网格在各节点发布，不是 Compose 的回环绑定（`AIRFLOW_WEB_BIND` 在这里不起作用），
+必须在云防火墙/认证网关处限制访问；`ufw`、`firewalld` 这类主机防火墙通常管不到 Docker 发布的端口。网关要直接指向数据节点：经其他节点进入的请求由 Docker 的 `ingress` 网络转发到数据节点，这个网络默认不加密，
 登录口令与会话会以明文经过节点之间。一定要经其他节点进入时，先按 Docker 文档用 `--opt encrypted` 重建 `ingress`。JVM API 不发布端口，只在 overlay 网络内，同样只读挂载数据卷、设置 `DATACRAFT_DATA_ROOT`，
 并要求 `.env` 中的 `DATACRAFT_API_TOKEN`。Redis 与数据库不对公网发布。节点间的 2377/tcp、
 7946/tcp+udp 与 4789/udp 只允许 swarm 节点互访。overlay 网络 `datacraft-net` 以 `encrypted` 选项创建，
@@ -583,9 +820,9 @@ Airflow 3.4.1 流程、ShellCheck、Compose/Swarm 解析与缺失密钥拒绝、
 `cicd/stacks/check-stack-files.sh` 需要 Docker，并且在 `deploy/compose/.env` 已存在时拒绝运行，以免覆盖真实密钥。
 镜像检查（`cicd/images/smoke-images.sh`）还包括各镜像的 Java 为固定的 Temurin 版本且 ≥ 25.0.5、Airflow ≥ 3.4.1、FAB ≥ 3.12.0、
 `security-overrides.txt` 里的 certifi 与 urllib3 版本，以及
-API 镜像没有令牌时拒绝启动、不带令牌的请求得到 401、以非 root 运行、数据挂载只读。
+API 镜像没有令牌时拒绝启动、自带的健康检查通过、不带令牌的请求得到 401、以非 root 运行、数据挂载只读。
 `cicd/images/smoke-compose.sh` 仅限隔离 CI，会销毁其专用测试项目的数据卷，拒绝覆盖已有 `.env`；它还确认
-生成的令牌能打开 `datacraft-api`、镜像内的三个 DAG 都已注册。通过 `check_access.py --monitor` 验证
+生成的令牌能打开 `datacraft-api`、镜像内的三个 DAG 都已注册，巡检脚本在备份之前只报告缺少备份、备份之后没有问题。通过 `check_access.py --monitor` 验证
 未认证请求被引擎 `/status` 拒绝，认证后运行列表与计数一致，并用真实登录返回的令牌读取 Airflow 的
 任务实例（含状态与排序参数）、资源池和 DAG 导入错误。探针仅输出检查结果，不打印响应正文。
 元数据恢复核验成功后，脚本在拆除栈前启动真实 JavaFX 窗口，验证作业、任务图和监控联动。
@@ -625,7 +862,7 @@ Windows 的 Docker Desktop 没有为 WSL 发行版启用集成时，可以在一
 `/var/run/docker.sock` 并使用主机网络的 Linux 容器里执行同样的命令；仓库必须挂载在 Docker 引擎自己看到的
 那个路径上（Docker Desktop 下是 `/run/desktop/mnt/host/<盘符>/...`），容器内外路径相同，因为脚本用
 `$PWD` 做绑定挂载。2026-10-11 就是这样在本机的 Docker Desktop 上跑通了全部四个脚本。首次构建要下载
-Maven 依赖、pyspark（450 MB）和 Spark 基础镜像（740 MB），慢速网络上以小时计；之后的构建复用镜像层。
+Maven 依赖、pyspark（450 MB）和 Spark 基础镜像（740 MB），慢速网络上以小时计；之后的构建复用已有的缓存。
 
 本地构建需要 JDK 25.0.5 及以上（含 2026 年 10 月的安全修复），更低的版本会被 Enforcer 直接拒绝。
 开发环境、构建命令与 `cicd/` 脚本的本地用法见[开发指南](development.md)。
@@ -637,7 +874,7 @@ Selector 的主机上 Spark 套件取消，而 CI 中 Spark 套件出现取消�
 平台相关测试按标签排除，而不是在运行时跳过：按操作系统自动激活的 `windows-host` profile 排除
 `posix-only` 测试（符号链接、文件名含 `?`、需要 winutils 的 Hadoop 本地写入），`posix-host` 排除
 `windows-only` 测试（NTFS junction），因此在 Windows 上运行测试不再需要开发者模式或 winutils。
-后端各模块合计要求 Linux 至少执行 362 项，Windows 至少执行 348 项。
+后端各模块合计要求 Linux 至少执行 392 项，Windows 至少执行 372 项。
 各模块的数量由[测试下限检查](../../cicd/build/check_test_counts.py)核对。
 
 当前尚未执行真实云部署、ARM 主机测试或多机 Swarm 故障切换；这些边界与“部署资料已准备”分开记录，

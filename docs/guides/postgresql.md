@@ -85,7 +85,8 @@ GRANT SELECT, INSERT, UPDATE ON core.engine_snapshot TO datacraft_writer;
 ## 采集一次
 
 切换到写入角色，确保运行环境已提供 `DATACRAFT_API_TOKEN`。采集脚本也支持
-`--env-file deploy/compose/.env`。只连接受信的引擎，远程访问走经过验证的 HTTPS 或安全隧道。
+`--env-file deploy/compose/.env`。只连接受信的引擎，远程访问走经过验证的 HTTPS 或安全隧道；
+Swarm 部署的引擎先要有[中继](deployment.md#连接引擎-api)。
 下例使用 Bash。两端任一失败均返回非零状态，空输入不会写入快照。
 
 ```bash

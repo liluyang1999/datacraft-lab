@@ -80,7 +80,7 @@ WORKSTATION_JDK = re.compile(r"D:[\\/]+Java", re.I)
 SERVE_API_HOST = re.compile(r"--host[\s=]+['\"`]?([^\s'\"`<>]+)")
 AIRFLOW_PINS = (
     ("apache-airflow==", re.compile(r"apache-airflow==(\d+(?:\.\d+)+)")),
-    ("apache/airflow:", re.compile(r"apache/airflow:(\d+(?:\.\d+)+)")),
+    ("apache/airflow:", re.compile(r"apache/airflow:(?:slim-)?(\d+(?:\.\d+)+)")),
     # The constraints branch is constraints-<airflow>/; the file inside it names the Python.
     ("constraints-", re.compile(r"\bconstraints-(\d+(?:\.\d+)+)/")),
 )

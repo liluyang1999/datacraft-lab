@@ -99,7 +99,7 @@ with a message that names the allow-list and points to this section.
 | `datacraft-io` | `modules/io/datacraft-io` | `StorageService`, `LocalStorageService`, `LocalFiles`, `CsvFiles`, `RemoteFileTransfer`, `SftpClient`, `SftpConfig` | `common` | Enforcer rule; Spark banned |
 | `datacraft-engine` | `modules/core/datacraft-engine` | `DataJob`, `JobCatalog`, `JobRegistry`, `JobExecutionEngine`, `JobExecutionRequest`, `JobExecutionResult`, `JobStatus`, `ParameterKeys`, `BuiltInJobs` | `common` | Enforcer rule; Spark banned |
 | `datacraft-jobs` | `modules/processing/datacraft-jobs` | `JvmJobs`, `CsvProfileJob`, `CsvQualityJob`, `FileChecksumJob`, `InputFiles` | `common`, `engine`, `io` | Enforcer rule; Spark banned |
-| `datacraft-spark` | `modules/processing/datacraft-spark` | `AbstractSparkDataJob`, `SparkJobs`, `SparkRuntimeConfig`, `SparkSessions`, `DataFrames`, path guards | `common`, `engine`; Spark (`provided`) | Enforcer rule |
+| `datacraft-spark` | `modules/processing/datacraft-spark` | `AbstractSparkDataJob`, `SparkJobs`, `SparkRuntimeConfig`, `SparkSessions`, `DataFrames`, `CsvInput` and its text checks, path guards | `common`, `engine`; Spark (`provided`) | Enforcer rule |
 | `datacraft-api` | `modules/interfaces/datacraft-api` | `EngineHttpServer`, `EngineHttpServerConfig`, `EngineJson`, `HttpJsonResponse` | `common`, `engine` | Enforcer rule; Spark banned |
 | `datacraft-cli` | `modules/interfaces/datacraft-cli` | `Runner`, `CliParser`, `CommandLineArgs`; the shaded jar | every module | none: the composition root |
 
@@ -203,11 +203,13 @@ configuration merges manifests, notices, licenses and service files is described
 The jar is built once in a builder image (`deploy/docker/Dockerfile.build`) and copied into the
 runtime images. Every image runs the Temurin release pinned in `deploy/docker/Dockerfile.temurin`
 (version and SHA-256), put on top of the official Maven and JRE images as `datacraft/maven` and
-`datacraft/jre`, so a security release does not wait for the official images:
+`datacraft/jre`, so a security release does not wait for the official images. Those two and the
+builder image exist only while `build-images.sh` runs ([decision 25](decisions.md)); what stays is:
 
 - `datacraft/jvm`: a Java 25 JRE and the jar; serves the API as uid 10001, with the jar
   root-owned.
-- `datacraft/airflow`: Airflow 3.4.1 with a Java 25 JRE, pyspark 4.2.0 (which provides
+- `datacraft/airflow`: the slim official Airflow 3.4.1 image with the five providers the project
+  uses, a Java 25 JRE, pyspark 4.2.0 (which provides
   `spark-submit`), the jar and the DAGs; its Python packages follow the Airflow constraints except
   for the fixed releases in `orchestration/airflow/security-overrides.txt`.
 - `datacraft/spark` (optional, built only with `BUILD_SPARK_IMAGE=true`): the official Spark 4.2.0

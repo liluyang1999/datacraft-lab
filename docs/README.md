@@ -34,7 +34,7 @@ below are relative to `docs/`.
 
 ## Repository layout
 
-最新工程复核见 [2027-01-01 数据正确性、长期运行与界面细节](reports/review-2027-01-01.md)。
+最新工程复核见 [2027-01-01 磁盘占用与各模块复查：镜像瘦身、数值不变、半个文件不入库](reports/review-2027-01-01-docker.md)。
 
 ```text
 datacraft-lab/
@@ -151,6 +151,7 @@ Swarm, is in Chinese: [guides/deployment.md](guides/deployment.md).
 | [reports/evaluation-report.html](reports/evaluation-report.html) | Chinese | Consolidated evaluation report: architecture, quality evidence, security, the cloud platform decision with its cost model and calculator, scores and risks |
 | [reports/review-2026-10-29.md](reports/review-2026-10-29.md) | Chinese | Cross-module review: API authentication boundary, transaction atomicity, asynchronous UI ownership, current validation and cleanup evidence |
 | [reports/review-2026-11-06.md](reports/review-2026-11-06.md) | Chinese | Naming gates, shared parameter editing, cache synchronization, resource cancellation, SFTP and redirect boundaries, current validation and delivery evidence |
+| [reports/review-2027-01-01-cloud.md](reports/review-2027-01-01-cloud.md) | Chinese | Checks before the move to a cloud host: CSV files that Spark reads wrongly without a word, the health check, a lost host restored, key rotation and a TLS gateway in real containers, one set of columns in the console |
 | [reports/review-2027-01-01.md](reports/review-2027-01-01.md) | Chinese | Decimal commas and other silent changes of data, misspelt trigger parameters, Swarm queueing, the clean-up of old history, dialogs and notifications, and a start-up comparison. |
 | [reports/review-2026-12-31-interface.md](reports/review-2026-12-31-interface.md) | Chinese | The console's new layout and component style, logic and boundary review of every module, engine run threads, Spark input checks, the Swarm check, Docker disk use |
 | [reports/review-2026-12-31.md](reports/review-2026-12-31.md) | Chinese | API request limits, form and keyboard behaviour, uncertain outcomes, PostgreSQL shutdown, start-up samples |

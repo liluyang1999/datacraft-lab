@@ -137,6 +137,8 @@ Without `--json`, a job prints one line, `<job> <STATUS> <message>`, for example
   Spark job therefore runs on the master that `spark-submit` names.
 - Shuffle partitions: the `spark.shufflePartitions` job parameter (from `--param` or `--config`),
   then `spark-submit --conf spark.sql.shuffle.partitions=<n>`, then `8`.
+- Time zone of timestamps without one: `spark-submit --conf spark.sql.session.timeZone=<zone>`, then
+  `UTC`. The zone of the host is not used, so a file gives the same result on every machine.
 - The application name is `datacraft-lab-<job>` unless `--param spark.appName=<name>` sets it;
   `spark-submit --name` is not used.
 

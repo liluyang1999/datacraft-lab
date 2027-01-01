@@ -26,7 +26,7 @@ is covered in [the usage guide](usage.md); the reasoning behind the build rules 
 - **Docker Engine with Compose v2**, only for building images, deploying, and the container smoke
   tests.
 - **Python 3.12 or newer.** CI runs the Python suites and Airflow on 3.13, the Python of the
-  `apache/airflow:3.4.1` image; its test stage's `backend` job runs the two Python checks in
+  `apache/airflow:slim-3.4.1` image; its test stage's `backend` job runs the two Python checks in
   `cicd/build` on the runner's own Python 3.12. Both desktop matrix legs and the Windows installer
   job explicitly select Python 3.13 before the first wrapped command; the Windows output-pipe
   implementation needs at least Python 3.12. The deployment, CI, design and documentation suites
@@ -229,9 +229,9 @@ steps of the build stage's `images` job and live with the pipeline scripts in `c
 
 | Script | Needs | What it proves | CI job |
 | --- | --- | --- | --- |
-| `tests/smoke/airflow_runtime_smoke.py --jar <jar>` | The Airflow environment plus `pyspark==4.2.0`, Java 25, Bash | Runs the three DAGs with the packaged CLI, local Spark and a temporary SFTP server. Checks GBK conversion, rejection of disabled host verification and a mismatched key, then fresh output with the correct pin | test stage `airflow`, and inside the Airflow image in `smoke-images.sh` |
-| `cicd/images/smoke-images.sh` | Docker | Builds the images, the optional `datacraft/spark` among them; checks that the builder and the three runtime images run the Temurin release pinned in `deploy/docker/Dockerfile.temurin`, at least 25.0.5, the API image (no start without a token, health, 401 without the token, non-root user, read-only jar, a Spark job answering 500 FAILED), the Airflow image's dependency and security floors (`cicd/airflow/check_security_floor.py`, run inside the image), the shared data volume's permissions, a conversion and a count inside the Spark image's data directory and the refusal of an output outside it, and the stacks' one-shot initializer under UID 1000; then runs the Airflow smoke test inside the Airflow image | build stage `images` |
-| `cicd/images/smoke-compose.sh` | Docker, the images, `CI=true`, JDK 25, D-Bus, Xvfb, xauth, desktop fonts and accessibility services | Starts the stack with fresh credentials, checks authentication and monitor queries, waits for all three image-baked DAGs, runs the engine DAG through the scheduler, restores its metadata into a separate database and runs the clean-up of old history. The desktop then runs against both services. On failure the script reports service logs, task logs and container states before removing the stack and volumes | build stage `images` |
+| `tests/smoke/airflow_runtime_smoke.py --jar <jar>` | The Airflow environment plus `pyspark==4.2.0`, Java 25, Bash | Runs the three DAGs with the packaged CLI, local Spark and a temporary SFTP server. Checks GBK conversion, a source that grows during the download (refused, and the earlier file kept), rejection of disabled host verification and a mismatched key, then fresh output with the correct pin | test stage `airflow`, and inside the Airflow image in `smoke-images.sh` |
+| `cicd/images/smoke-images.sh` | Docker | Builds the images, the optional `datacraft/spark` among them; checks that nothing else of this project stays behind, that the three runtime images run the Temurin release pinned in `deploy/docker/Dockerfile.temurin`, at least 25.0.5, the API image (no start without a token, its own health check, 401 without the token, non-root user, read-only jar, a Spark job answering 500 FAILED), the Airflow image's dependency and security floors (`cicd/airflow/check_security_floor.py`, run inside the image), the shared data volume's permissions, a conversion and a count inside the Spark image's data directory and the refusal of an output outside it, and the stacks' one-shot initializer under UID 1000; then runs the Airflow smoke test inside the Airflow image | build stage `images` |
+| `cicd/images/smoke-compose.sh` | Docker, the images, `CI=true`, JDK 25, D-Bus, Xvfb, xauth, desktop fonts and accessibility services | Starts the stack with fresh credentials, checks authentication and monitor queries, waits for all three image-baked DAGs, runs the engine DAG through the scheduler, runs the health check before and after a backup, restores the metadata into a separate database and runs the clean-up of old history. The desktop then runs against both services. On failure the script reports service logs, task logs and container states before removing the stack and volumes | build stage `images` |
 | `cicd/images/smoke-swarm.sh` | Docker outside any swarm, the images, `CI=true` | Rehearses the documented Swarm deployment on a swarm of one node: a loopback registry, both images under an exact tag, `swarm-deploy.sh`, `airflow-init.sh` and `swarm-check.sh`; requires every service to run (healthy where it has a health check), the engine API to answer its token only and only on the overlay network, the generated admin to sign in through the routing mesh, and the engine DAG to run through Redis and a Celery worker; then deploys a second tag and requires the initializer to run again, the idle worker to stop, the earlier run to survive and the DAG to run again. Leaves the swarm and removes the stack, its volumes, the registry and the names it gave the images, and fails when a volume stays. One node says nothing about placement or failover | build stage `images` |
 
 The `cicd/images` scripts are meant for disposable CI runners: the first creates and removes the
@@ -486,12 +486,12 @@ pom's `<modules>`.
 | `datacraft-io` | 64 | 66 |
 | `datacraft-engine` | 34 | 34 |
 | `datacraft-jobs` | 91 | 89 |
-| `datacraft-spark` | 75 | 61 |
+| `datacraft-spark` | 105 | 85 |
 | `datacraft-api` | 41 | 41 |
 | `datacraft-cli` | 33 | 33 |
 
 `--project desktop` checks the desktop console instead (`desktop/target/surefire-reports`): the
-floor is 371 on Linux and 375 on Windows, which also runs three real native accessibility tests
+floor is 380 on Linux and 384 on Windows, which also runs three real native accessibility tests
 and the one of the title bar.
 Each runs its own `VaultPlatformTest` case; `verify` excludes `e2e`. The desktop matrix checks the
 floor after `verify`. The Compose rehearsal runs `-Pe2e clean test` after the single-run database

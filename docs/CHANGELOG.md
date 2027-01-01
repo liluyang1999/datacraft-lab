@@ -63,6 +63,14 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   to restore one and to go back after an upgrade.
 - `deploy/scripts/clean-history.sh DAYS` deletes the run records and task logs of a deployment that
   are older than DAYS; neither was ever removed before, so both grew without end.
+- `deploy/scripts/health-check.sh` says whether a running Compose or Swarm deployment needs attention,
+  and why: a service that is down, little free space, no recent backup, a DAG whose latest run failed
+  or one that cannot be loaded. The deployment guide shows how cron sends the answer to an alert
+  address; nothing did so before.
+- Every image names the commit it was built from in `org.opencontainers.image.revision`.
+- The deployment guide shows how to put Airflow behind a TLS gateway, rotate every secret, move files
+  into and out of the data volume and reach the engine API of a Swarm. The recovery of a lost host was
+  rehearsed on a whole Compose deployment.
 
 ### Changed
 
@@ -100,9 +108,55 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   places of the workers, and `swarm-deploy.sh` says when it does not.
 - Dialogs are as high as their text, and an action that cannot be undone is coloured as one. A
   parameter still to be filled in is a neutral hint instead of a red error.
+- The pages of 数艺工坊 share one set of columns: icons, names, figures and states start on the same
+  lines from block to block, and the overview and the pipelines page draw a pipeline with the same row.
+  Counts below a million are written in full, sizes in KiB, MiB and GiB, and 结果详情 is the one name
+  for everything a run returned.
+- A Spark job reads a timestamp without a zone in UTC instead of the zone of the machine, so a file
+  gives the same result on a workstation and on a server. `spark-submit --conf
+  spark.sql.session.timeZone=<zone>` names another.
+- `csv-to-parquet` and `row-count` fail on an input with files in subdirectories, or beside partition
+  directories, that Spark leaves out without a word.
+- With inferred types, a column of fractions keeps its text when it holds a whole number of 16 digits
+  or more, which a `DOUBLE` may round, and a column of timestamps when one is finer than microseconds.
+- `mode=ignore` fails on a destination that an interrupted run left incomplete, instead of skipping it
+  as if it were a dataset.
+- `backup.sh` does not begin when the disk would be left with less than 2 GB
+  (`DATACRAFT_BACKUP_RESERVE_MB`): a full disk stops PostgreSQL too.
+- Images take less room. `datacraft/airflow` starts from the slim official image and brings the five
+  providers in use; an `AIRFLOW_IMAGE=apache/airflow:3.4.1` brings the full one back. The images that only
+  the build needs, and the unnamed ones of earlier builds, are removed at the end of
+  `build-images.sh`; Maven's dependencies stay in a cache instead of a layer that every POM change
+  built again. The guide says how to bound Docker's disk use and get freed space back on Windows.
+- `csv-to-parquet` with `mode=append` refuses rows whose columns or types differ from the output's, and
+  an output that holds the rest of an interrupted write.
+- The image of the engine API installs no package any more; its health check needs only `bash`. A build
+  no longer depends on a package mirror there, and the image has twenty packages less to patch.
+- `swarm-deploy.sh` says that the Airflow port opens on every node, whatever `AIRFLOW_WEB_BIND` holds.
 
 ### Fixed
 
+- An SFTP download that fails no longer leaves half a file under the name the next step reads, and a
+  file that is still being uploaded is no longer taken for a whole one.
+- A column declared `DATE` no longer drops a time or a remark behind the date; such a file fails now.
+- Inferred numbers keep their value: `12e4567` became infinity, `1E-400` zero, and a number with more
+  digits than a double holds was rounded. Such a column stays text.
+- `row-count` no longer misses JSON records that share a line.
+- `health-check.sh` ends and says so when Docker or the database does not answer, instead of waiting
+  for ever and piling up under cron.
+- Triggering a paused pipeline says that the run waits for the schedule and offers to resume it; the
+  console only said that the run was confirmed. Two quick clicks on a schedule switch reach Airflow in
+  their order. Runs started by another pipeline or by an asset have a name of their own, a field that
+  is still wrong gets the focus at every press of the button, and a screen reader hears which
+  pipeline a row's switch and run button belong to.
+- A CSV with a quote that is never closed, or text behind a closing one, fails with the file named.
+  Spark read the rest of such a file as one value, and the job reported success with a fraction of the
+  rows.
+- A line break inside a quoted header no longer decides the line ending of the whole file, which left a
+  carriage return at the end of every record or joined records.
+- A `delimiter` such as `\r` or `\"` is refused like the character Spark takes it for.
+- A record that Spark cannot parse is reported without the data it holds or a stack trace; the log of
+  the process has both.
 - A comma in a column declared `DECIMAL` no longer changes the amount: `19,99` was stored as 1999 and
   the job succeeded. Such a file fails now, unless the comma can only separate thousands.
 - A file that Spark cannot read is reported with the reason (the header's first difference, or a
