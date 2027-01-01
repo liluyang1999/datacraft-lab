@@ -111,7 +111,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # apache/airflow:3.4.1 runs Python 3.13, so the DAGs are tested on the same version;
+      # apache/airflow:slim-3.4.1 runs Python 3.13, so the DAGs are tested on the same version;
       # cicd/airflow/install-airflow.sh picks the official constraints file for it.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
