@@ -24,8 +24,10 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -79,6 +81,18 @@ public final class EngineHttpServer implements AutoCloseable {
 
   private final HttpServer server;
   private final ExecutorService executorService;
+
+  /**
+   * A platform thread for each run, at most {@link #maxConcurrentRuns} of them. Requests are
+   * answered on virtual threads, which share a few carriers and give one up only when they wait. A
+   * run may compute for minutes without waiting; on a virtual thread, as many of them as there are
+   * processors would keep every other request, the health check included, from being answered. A
+   * fresh thread each time, because Spark leaves its session in thread-locals.
+   */
+  private final ExecutorService runThreads =
+      Executors.newThreadPerTaskExecutor(
+          Thread.ofPlatform().daemon().name("datacraft-run-", 1).factory());
+
   private final Predicate<HttpExchange> authorized;
   private final Semaphore runPermits;
   private final int maxConcurrentRuns;
@@ -176,6 +190,7 @@ public final class EngineHttpServer implements AutoCloseable {
       executorService.shutdownNow();
       Thread.currentThread().interrupt();
     }
+    runThreads.shutdownNow();
   }
 
   /**
@@ -347,7 +362,7 @@ public final class EngineHttpServer implements AutoCloseable {
     JobExecutionResult result;
     long run = activity.begin(request.jobName());
     try {
-      result = engine.execute(request);
+      result = execute(engine, request);
       succeeded = result.status() == JobStatus.SUCCEEDED;
     } finally {
       // The place is given back last: a run that took it earlier would be listed beside this one,
@@ -356,6 +371,24 @@ public final class EngineHttpServer implements AutoCloseable {
       runPermits.release();
     }
     HttpJsonResponse.write(exchange, succeeded ? 200 : 500, EngineJson.result(result));
+  }
+
+  /** Runs the job on a thread of its own and waits for it; interrupting the wait interrupts it. */
+  private JobExecutionResult execute(JobExecutionEngine engine, JobExecutionRequest request) {
+    Future<JobExecutionResult> run = runThreads.submit(() -> engine.execute(request));
+    try {
+      return run.get();
+    } catch (InterruptedException interrupted) {
+      run.cancel(true);
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("The server closed before the run ended.", interrupted);
+    } catch (ExecutionException failure) {
+      // The engine turns every failure into a result except a VirtualMachineError.
+      if (failure.getCause() instanceof Error error) {
+        throw error;
+      }
+      throw new IllegalStateException("The run broke off.", failure.getCause());
+    }
   }
 
   /**
