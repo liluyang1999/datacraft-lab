@@ -321,9 +321,9 @@ floors and a separate set of 12 end-to-end cases that require running backends.
 not count) and fails when a module is below its floor. Floors are minimums: adding tests needs no
 change, removing tests needs a lower floor in the same commit. A test in `tests/ci` checks that
 the script's module map matches the POM's `<modules>`. The desktop console, outside the default reactor,
-is checked with `--project desktop` against floors of 380 on Linux and 384 on Windows; Windows
-additionally exercises three real native accessibility lifecycle and property contracts and the
-colour of the title bar.
+is checked with `--project desktop` against floors of 380 on Linux and 386 on Windows; Windows
+additionally exercises three real native accessibility lifecycle and property contracts, the
+colour of the title bar and the clean-up of test folders whose files another process has open.
 The Compose rehearsal restores the single scheduled run first. It then runs a clean desktop
 `e2e` suite under D-Bus and Xvfb against the deployed services. `--project desktop-compose` requires
 at least twelve executed tests and rejects skips. The scheduler stages the test resources on the

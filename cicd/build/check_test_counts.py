@@ -68,7 +68,7 @@ MODULE_DIRS = {
 # common floor is shared; Windows additionally exercises its retained native text range.
 DESKTOP_DIRS = {"datacraft-desktop": "desktop"}
 DESKTOP_FLOORS = {"datacraft-desktop": 380}
-DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 384}
+DESKTOP_WINDOWS_FLOORS = {"datacraft-desktop": 386}
 # Seven engine cases (including both CSV jobs), four Airflow cases and the real window.
 COMPOSE_FLOORS = {"datacraft-desktop": 12}
 

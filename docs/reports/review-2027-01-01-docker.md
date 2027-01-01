@@ -63,7 +63,7 @@
 | 检查 | 结果 |
 | --- | --- |
 | 后端 `mvnw verify` | Windows 372 项，Linux（WSL，Temurin 25.0.5.1+2）392 项，全部通过、零跳过 |
-| 桌面 `-Pdesktop … verify`（Windows，隐藏桌面） | 384 项全部通过、零跳过 |
+| 桌面 `-Pdesktop … verify`（Windows，隐藏桌面） | 386 项全部通过、零跳过 |
 | `tests/ci`、`tests/deploy`、`tests/docs`、`tests/design`（Linux） | 全部通过 |
 | `tests/orchestration`（官方精简镜像加本项目的 provider） | 35 项全部通过 |
 | `datacraft/jvm` 镜像 | 没有令牌时拒绝启动；健康检查通过；非 root、jar 只读；错误令牌得到 401 |

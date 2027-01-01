@@ -163,7 +163,7 @@ Tests that depend on the operating system carry a tag instead of skipping themse
 | Tag | Declared as | Covers |
 | --- | --- | --- |
 | `posix-only` | JUnit `@Tag("posix-only")`, ScalaTest `PosixOnly` | Symbolic links (Windows needs Developer Mode or elevation), `?` and `*` in file names (NTFS rejects them), Spark tests whose Hadoop local writes need winutils on Windows |
-| `windows-only` | JUnit `@Tag("windows-only")` | NTFS directory junctions |
+| `windows-only` | JUnit `@Tag("windows-only")` | NTFS directory junctions, files that cannot be deleted while they are open |
 
 The `windows-host` and `posix-host` profiles, activated by the OS family, set `test.excluded.tags`
 to the other platform's tag, which Surefire (`excludedGroups`) and scalatest-maven-plugin
@@ -491,8 +491,8 @@ pom's `<modules>`.
 | `datacraft-cli` | 33 | 33 |
 
 `--project desktop` checks the desktop console instead (`desktop/target/surefire-reports`): the
-floor is 380 on Linux and 384 on Windows, which also runs three real native accessibility tests
-and the one of the title bar.
+floor is 380 on Linux and 386 on Windows, which also runs three real native accessibility tests,
+the one of the title bar and two of the clean-up of test folders.
 Each runs its own `VaultPlatformTest` case; `verify` excludes `e2e`. The desktop matrix checks the
 floor after `verify`. The Compose rehearsal runs `-Pe2e clean test` after the single-run database
 restore check. The separate `--project desktop-compose` gate requires twelve executions and zero
