@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 from airflow.dag_processing.dagbag import DagBag
 from airflow.exceptions import AirflowException
+from airflow.providers.sftp.hooks.sftp import SFTPHook
+from airflow.providers.sftp.operators.sftp import SFTPOperator
 from airflow.sdk import DAG
 from airflow.sdk.exceptions import AirflowFailException, ParamValidationError
 
@@ -53,7 +55,7 @@ class DagTests(unittest.TestCase):
                 self.assertEqual(2.0, task.retry_exponential_backoff)
                 self.assertEqual(timedelta(minutes=10), task.max_retry_delay)
         ingest = bag.dags["datacraft_sftp_ingest"]
-        self.assertEqual("SFTPOperator", type(ingest.get_task("download")).__name__)
+        self.assertIsInstance(ingest.get_task("download"), SFTPOperator)
         self.assertTrue(ingest.get_task("download").create_intermediate_dirs)
         self.assertEqual({"csv_to_parquet"}, ingest.get_task("row_count").upstream_task_ids)
 
@@ -193,6 +195,70 @@ class DagTests(unittest.TestCase):
                 hook.assert_called_once_with(ssh_conn_id="datacraft_sftp")
                 self.assertEqual(str(destination), download.local_filepath)
                 self.assertFalse(destination.parent.exists())
+
+    def test_a_download_replaces_the_file_only_when_it_is_whole(self):
+        download = DagBag(dag_folder=str(DAGS)).dags["datacraft_sftp_ingest"].get_task("download")
+        before = SimpleNamespace(st_mode=0o100644, st_size=5, st_mtime=100)
+        longer = SimpleNamespace(st_mode=0o100644, st_size=9, st_mtime=100)
+        rewritten = SimpleNamespace(st_mode=0o100644, st_size=5, st_mtime=101)
+        lost = OSError("connection lost")
+
+        def run(target, after, content=b"whole", failure=None):
+            """Downloads with a hook that answers as a server would; returns where the bytes went."""
+            stats, written = [before, after], []
+
+            class Hook(SFTPHook):
+                def __init__(self, **kwargs):
+                    pass
+
+                @contextmanager
+                def get_managed_conn(self):
+                    yield SimpleNamespace(stat=lambda path: stats.pop(0))
+
+                def isdir(self, path):
+                    return False
+
+                def retrieve_file(self, remote, local, *args, **kwargs):
+                    written.append(Path(local).name)
+                    Path(local).write_bytes(content)
+                    if failure:
+                        raise failure
+
+            download.remote_filepath, download.local_filepath = "/upload/input.csv", str(target)
+            with patch.object(sys.modules[type(download).__module__], "SFTPHook", Hook):
+                try:
+                    download.execute({})
+                finally:
+                    self.assertEqual(str(target), download.local_filepath, "a retry starts from the same path")
+            return written
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "new" / "input.csv"
+            # A name that Spark skips, should a worker be killed before it is removed.
+            self.assertEqual([".input.csv.part"], run(target, before))
+            self.assertEqual(b"whole", target.read_bytes())
+            target.write_bytes(b"the run before")
+            # An upload that goes on, a file written anew, one that was cut short, a lost connection.
+            for after, content, failure, message in (
+                    (longer, b"whole", None, "changed while it was downloaded"),
+                    (rewritten, b"whole", None, "changed while it was downloaded"),
+                    (before, b"who", None, "changed while it was downloaded"),
+                    (before, b"who", lost, "connection lost")):
+                with self.subTest(message=message, after=after, content=content):
+                    with self.assertRaisesRegex(Exception, message) as raised:
+                        run(target, after, content, failure)
+                    # The next try may find the file complete.
+                    self.assertNotIsInstance(raised.exception, AirflowFailException)
+                    self.assertEqual(b"the run before", target.read_bytes())
+                    self.assertEqual([target], list(target.parent.iterdir()))
+            # What a killed worker left is no obstacle, and a link in its place is not followed.
+            outside = Path(directory) / "outside"
+            outside.write_bytes(b"outside content")
+            (target.parent / ".input.csv.part").symlink_to(outside)
+            run(target, before)
+            self.assertEqual(b"whole", target.read_bytes())
+            self.assertEqual(b"outside content", outside.read_bytes())
+            self.assertEqual([target], list(target.parent.iterdir()))
 
     def test_rendered_values_remain_single_literal_arguments(self):
         with tempfile.TemporaryDirectory() as work:

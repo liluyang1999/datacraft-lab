@@ -6,6 +6,7 @@ All metadata, credentials, logs, downloads and Parquet outputs live in a tempora
 
 import argparse
 from contextlib import contextmanager
+import copy
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @contextmanager
-def sftp_source(source):
+def sftp_source(source, uploads):
+    """Serves ``source``; each entry of ``uploads`` is written to its end while it is being read."""
     import paramiko
     from paramiko.common import (
         AUTH_FAILED, AUTH_SUCCESSFUL, OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED, OPEN_SUCCEEDED)
@@ -59,7 +61,11 @@ def sftp_source(source):
         def open(self, path, flags, attr):
             if path != "/input.csv" or flags & (os.O_WRONLY | os.O_RDWR):
                 return SFTP_PERMISSION_DENIED
-            return ReadHandle(flags, source.open("rb"))
+            handle = ReadHandle(flags, source.open("rb"))
+            if uploads:
+                with source.open("ab") as growing:
+                    growing.write(uploads.pop())
+            return handle
 
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -137,6 +143,26 @@ def expect_refusal(dag, data, contact, auth, *, mismatch):
     print(f"Verified host-key guard: {name} refused before authentication and download", flush=True)
 
 
+def expect_unfinished_upload(dag, local, uploads):
+    """A file that grows while it is read fails the task and leaves the download before it alone."""
+    from airflow.sdk.exceptions import AirflowException
+
+    previous = local.read_bytes()
+    task = copy.copy(dag.get_task("download"))
+    task.remote_filepath, task.local_filepath = "/input.csv", str(local)
+    uploads.append(b"003,late\n")
+    try:
+        task.execute({})
+    except AirflowException as error:
+        if "changed while it was downloaded" not in str(error):
+            raise
+    else:
+        raise AssertionError("SFTP took an unfinished upload for a whole file")
+    if uploads or local.read_bytes() != previous or list(local.parent.glob(".*.part")):
+        raise AssertionError("SFTP did not keep the file of the run before")
+    print("Verified unfinished upload: refused, and the earlier download kept", flush=True)
+
+
 def run_dags(data):
     from airflow.dag_processing.dagbag import DagBag
     import paramiko
@@ -166,7 +192,8 @@ def run_dags(data):
     run("datacraft_spark_etl", {"input": str(legacy), "output": str(data / "converted-gbk.parquet"),
                                 "encoding": "GBK"})
     verify_output(data / "converted-gbk.parquet")
-    with sftp_source(source) as (connection, contact, auth):
+    uploads = []
+    with sftp_source(source, uploads) as (connection, contact, auth):
         dag = bag.dags["datacraft_sftp_ingest"]
 
         def download(name):
@@ -183,6 +210,9 @@ def run_dags(data):
 
         try:
             download("ingested")
+            whole = source.read_bytes()
+            expect_unfinished_upload(dag, data / "nested" / "ingested.csv", uploads)
+            source.write_bytes(whole)
             # The same server through a connection that would accept any host key. The guard is a
             # hook the task runner calls, so only a real run shows that it still gets called.
             os.environ["AIRFLOW_CONN_DATACRAFT_SFTP"] = json.dumps(

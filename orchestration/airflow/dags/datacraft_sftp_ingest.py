@@ -11,6 +11,14 @@ Prerequisites:
 also resolve within the data root; that directory must be controlled by trusted local users.
 The SFTP account bounds ``remote_path``.
 
+The download appears under ``local_path`` only once it is whole, so a failed one leaves the file of
+the run before in place. A file that changes while it is read fails the task, and the retry reads it
+again; a sender that pauses for longer than the download takes is not noticed. Senders should
+therefore upload under another name and rename the file when it is complete.
+
+Runs share ``local_path`` unless the trigger names another one. To repeat an older run, clear it
+from ``download`` on: ``csv_to_parquet`` alone converts what the latest run downloaded.
+
 The download step uses Airflow's native SFTP provider (connection + secret management handled by
 Airflow). The JVM ``SftpClient`` is a library for future JVM jobs; no shipped job uses it.
 """
@@ -18,13 +26,50 @@ Airflow). The JVM ``SftpClient`` is a library for future JVM jobs; no shipped jo
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
+from stat import S_ISDIR
 
+from airflow.providers.sftp.hooks.sftp import SFTPHook
 from airflow.providers.sftp.operators.sftp import SFTPOperator
 from airflow.sdk import DAG, Param, chain
+from airflow.sdk.exceptions import AirflowException
 
 from datacraft_common import (
     DEFAULT_ARGS, data_path_param, encoding_param, in_order, refuse_unknown_conf, require_safe_sftp_download,
     schema_param, spark_task)
+
+
+class WholeFileDownload(SFTPOperator):
+    """Downloads one file to a temporary name and renames it once it is known to be whole.
+
+    The provider writes straight to the destination, and it cannot tell a finished file from one
+    that is still being uploaded: it reads what is there and reports success.
+    """
+
+    def execute(self, context):
+        target = Path(self.local_filepath)
+        # Spark skips names that start with a dot, so the temporary file is never read as input.
+        partial = target.with_name(f".{target.name}.part")
+        self.sftp_hook = SFTPHook(ssh_conn_id=self.ssh_conn_id)
+        with self.sftp_hook.get_managed_conn() as connection:
+            before = connection.stat(self.remote_filepath)
+            if S_ISDIR(before.st_mode or 0):
+                return super().execute(context)
+            # Left behind by a worker that was killed; a link here must not be followed either.
+            partial.unlink(missing_ok=True)
+            self.local_filepath = str(partial)
+            try:
+                super().execute(context)
+                after = connection.stat(self.remote_filepath)
+                if ((before.st_size, before.st_mtime) != (after.st_size, after.st_mtime)
+                        or partial.stat().st_size != after.st_size):
+                    raise AirflowException(f"{self.remote_filepath} changed while it was downloaded")
+                partial.replace(target)
+            finally:
+                partial.unlink(missing_ok=True)
+                self.local_filepath = str(target)
+        return str(target)
+
 
 with DAG(
     dag_id="datacraft_sftp_ingest",
@@ -47,7 +92,7 @@ with DAG(
     },
     tags=["datacraft", "sftp", "ingest"],
 ) as dag:
-    download = SFTPOperator(
+    download = WholeFileDownload(
         task_id="download",
         ssh_conn_id="datacraft_sftp",
         remote_filepath="{{ params.remote_path }}",

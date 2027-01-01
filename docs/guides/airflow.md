@@ -104,6 +104,12 @@ See section 6 of the [deployment guide](deployment.md) (in Chinese).
 type). The SFTP provider is required: a missing provider is a visible DAG import error. Downloads
 create parent directories after the [data-path guard](#data-paths), and a failed download blocks conversion.
 
+A download replaces `local_path` only once it is whole: until then it is called `.<name>.part`, which
+Spark does not read, and a failed one leaves the earlier file as it was. When the remote file grows or
+is written anew during the download, the task fails and its retry reads the file again. SFTP has no
+sign for a finished upload, though, so a sender that stops for longer than the download takes is not
+noticed. Let senders upload under another name and rename the file when it is complete.
+
 The download requires an explicit trust choice even when the SSH provider defaults to checking
 known hosts. Pin the server key in the connection
 extra, for example `{"host_key": "ssh-ed25519 AAAA..."}`, or set `"no_host_key_check": false` and
@@ -116,6 +122,10 @@ All DAGs use UTC start dates, one active run per DAG, bounded task execution, an
 backoff. The default output paths belong to each DAG. When overriding paths, do not have different
 DAGs write the same output concurrently. `overwrite` retries replace the dataset; `append` is not
 retry-idempotent and is not used by these DAGs.
+
+Runs of `datacraft_sftp_ingest` share one `local_path` unless the trigger names another. To repeat an
+older run, clear it from `download` on: clearing only `csv_to_parquet` converts whatever the latest run
+downloaded. Give a run whose file must be kept a `local_path` and an `output` of its own.
 
 `cli_task` and `spark_task` render argument values in `env`, then reference each value as one quoted
 shell argument. Shell syntax inside a parameter is data. `extra_args` / `extra_conf` accept argument
@@ -161,7 +171,7 @@ and matching runtime together in isolation. Do not start the old runtime on a mi
 Run these commands from the repository root. Install Airflow with the constraints file for your
 environment's own Python minor version; the install script derives it the same way
 `deploy/docker/Dockerfile.airflow` does. CI does the same with `cicd/airflow/install-airflow.sh`
-on Python 3.13, the Python of the `apache/airflow:3.4.1` base image; inside an activated virtual
+on Python 3.13, the Python of the `apache/airflow:slim-3.4.1` base image; inside an activated virtual
 environment the script installs the providers, pyspark and the security overrides in one step.
 
 ```bash
