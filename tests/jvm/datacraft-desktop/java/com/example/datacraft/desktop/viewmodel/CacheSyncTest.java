@@ -58,7 +58,7 @@ class CacheSyncTest {
           Files.createDirectory(home.resolve("other")).resolve("datacraft.db"), new byte[1024]);
       model.refreshLocalData();
       ui.until("usage calculated", () -> !"—".equals(model.dataSize().get()));
-      assertTrue(model.dataSize().get().endsWith(" KB"), model.dataSize().get());
+      assertTrue(model.dataSize().get().endsWith(" KiB"), model.dataSize().get());
     }
   }
 

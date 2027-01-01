@@ -86,7 +86,9 @@ public final class LogPager extends VBox implements AutoCloseable {
     for (Button step : List.of(first, previous, next, last)) {
       step.managedProperty().bind(step.visibleProperty());
     }
-    getChildren().addAll(lines, Controls.row(6, first, previous, position, next, last, copyAll));
+    getChildren()
+        .addAll(
+            lines, Controls.row(6, first, previous, position, next, last, Controls.flush(copyAll)));
     VBox.setVgrow(lines, Priority.ALWAYS);
     source.addListener(changed);
     refresh();

@@ -593,6 +593,55 @@ class PipelinesModelTest {
     ui.until("a fresh poll confirms it", () -> etlPaused());
   }
 
+  @Test
+  void twoQuickChangesReachAirflowInTheOrderOfTheClicks() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    java.util.List<Boolean> received = new java.util.concurrent.CopyOnWriteArrayList<>();
+    backends.airflow.on(
+        "PATCH /api/v2/dags/" + ETL,
+        request -> {
+          boolean pause = request.body().contains("true");
+          if (pause) { // the first one is slow on its way
+            try {
+              release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+          }
+          received.add(pause);
+          return StubServer.Answer.json(200, "{}");
+        });
+    var first = model.setPaused(ETL, true);
+    var second = model.setPaused(ETL, false);
+    assertFalse(etlPaused(), "the switch shows the last click at once");
+    Thread.sleep(200);
+    ui.drain();
+    assertEquals(List.of(), received, "the second change waits for the first");
+    release.countDown();
+    first.join();
+    ui.until("the second change is answered", second::isDone);
+    second.join();
+    assertEquals(List.of(true, false), received);
+    assertFalse(etlPaused());
+  }
+
+  @Test
+  void aRefusedChangeDoesNotUndoTheOneThatFollowedIt() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger calls =
+        new java.util.concurrent.atomic.AtomicInteger();
+    backends.airflow.on(
+        "PATCH /api/v2/dags/" + ETL,
+        request -> StubServer.Answer.json(calls.getAndIncrement() == 0 ? 403 : 200, "{}"));
+    model.setPaused(ETL, true);
+    model.setPaused(ETL, false);
+    var last = model.setPaused(ETL, true);
+    ui.until("the last change is answered", last::isDone);
+    last.join();
+    ui.drain();
+    assertEquals(3, calls.get());
+    assertTrue(etlPaused());
+  }
+
   private long dagPolls() {
     return backends.airflow.requests().stream()
         .filter(r -> r.path().equals("/api/v2/dags"))

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -15,6 +16,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Control;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -30,6 +32,8 @@ public final class ParamEditor extends VBox {
 
   static final double KEY_WIDTH = 168;
 
+  private static final PseudoClass UNSET = PseudoClass.getPseudoClass("unset");
+
   private final GridPane grid = new GridPane();
   private final ObservableList<ParamRow> rows;
   private final Consumer<ParamRow> remove;
@@ -39,10 +43,14 @@ public final class ParamEditor extends VBox {
     this.remove = remove;
     setSpacing(8);
     grid.setHgap(12);
+    // On the column itself: a field that spans two columns has no say in how wide they become.
+    ColumnConstraints values = new ColumnConstraints();
+    values.setHgrow(Priority.ALWAYS);
+    grid.getColumnConstraints().addAll(new ColumnConstraints(), values);
     grid.setVgap(8);
     Button addButton = Controls.button("添加参数", add, "quiet");
     addButton.setGraphic(Icons.plus());
-    getChildren().addAll(grid, addButton);
+    getChildren().addAll(grid, Controls.flushLeft(addButton));
     rows.addListener(
         (ListChangeListener<ParamRow>)
             change -> {
@@ -62,11 +70,16 @@ public final class ParamEditor extends VBox {
     for (ParamRow row : rows) {
       Node value = valueField(row);
       Node key = row.known() ? knownKey(row, value) : customKey(row);
-      GridPane.setHgrow(value, Priority.ALWAYS);
       grid.add(key, 0, line);
       grid.add(value, 1, line);
-      if (!row.known()) {
-        grid.add(Controls.iconButton(Icons.close(), "移除参数", () -> remove.accept(row)), 2, line);
+      if (row.known()) {
+        // Up to the edge of the form, also while added rows have a button there.
+        GridPane.setColumnSpan(value, 2);
+      } else {
+        grid.add(
+            Controls.flush(Controls.iconButton(Icons.close(), "移除参数", () -> remove.accept(row))),
+            2,
+            line);
       }
       line++;
     }
@@ -139,7 +152,7 @@ public final class ParamEditor extends VBox {
           @Override
           public String toString(String value) {
             if (value == null || value.isEmpty()) {
-              return spec.defaultValue().isEmpty() ? "默认" : "默认（" + spec.defaultValue() + "）";
+              return spec.defaultValue().isEmpty() ? "默认" : "默认 " + spec.defaultValue();
             }
             return value;
           }
@@ -154,6 +167,13 @@ public final class ParamEditor extends VBox {
     }
     // Bidirectional bindings hold both sides weakly: a rebuilt form leaves no listener behind.
     choice.valueProperty().bindBidirectional(row.value());
+    // Left at its default it reads like the prompt of an empty field: nothing was chosen here.
+    Runnable showUnset =
+        () ->
+            choice.pseudoClassStateChanged(
+                UNSET, choice.getValue() == null || choice.getValue().isEmpty());
+    choice.valueProperty().subscribe(showUnset);
+    showUnset.run();
     choice.setMaxWidth(Double.MAX_VALUE);
     if (!spec.hint().isEmpty()) {
       explain(choice, spec);

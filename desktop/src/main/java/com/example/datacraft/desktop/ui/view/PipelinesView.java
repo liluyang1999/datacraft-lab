@@ -30,6 +30,7 @@ import com.example.datacraft.desktop.viewmodel.ParamRow;
 import com.example.datacraft.desktop.viewmodel.PipelinesModel;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Map;
 import java.util.Optional;
@@ -106,7 +107,7 @@ public final class PipelinesView implements View {
     this.json = json;
     this.dialogs = dialogs;
 
-    Rows.bind(lanes, model.dags(), this::lane, this::updateLane);
+    Rows.bind(lanes, model.dags(), SwitchLane::new, this::updateLane);
     model
         .selectedDag()
         .addListener(
@@ -264,9 +265,19 @@ public final class PipelinesView implements View {
       return;
     }
     switch (result) {
-      case TriggerService.Confirmed ignored -> toasts.success("已确认触发 " + name);
+      case TriggerService.Confirmed ignored -> confirmed(dagId);
       case TriggerService.Pending pending -> toasts.warning(name + "：触发待确认。" + pending.reason());
       case TriggerService.Rejected rejection -> toasts.failure(name + "：未触发。" + rejection.reason());
+    }
+  }
+
+  /** Airflow accepts a run of a paused DAG and then lets it wait until the schedule is resumed. */
+  private void confirmed(String dagId) {
+    String name = displayName(dagId);
+    if (paused(dagId)) {
+      toasts.warning(name + "：已排队，恢复调度后才会运行。");
+    } else {
+      toasts.success("已确认触发 " + name);
     }
   }
 
@@ -372,90 +383,65 @@ public final class PipelinesView implements View {
 
   // ---------- lanes ----------
 
-  private HBox lane() {
-    StackPane schedule = new StackPane();
-    Tooltip scheduleTip = new Tooltip();
-    Tooltip.install(schedule, scheduleTip);
-    schedule.setUserData(scheduleTip);
-    Label name = Controls.compactLabel("", "name", "latin");
-    name.setPrefWidth(220);
-    name.setMaxWidth(220);
-    RunBars bars = RunBars.compact(PipelinesModel.RIBBON);
-    StatusRing last = StatusRing.dot();
-    Label ago = Controls.label("", "secondary");
-    ago.setMinWidth(88);
-    Tooltip switchTip = new Tooltip();
-    ToggleButton toggle = Controls.toggleSwitch("调度开关", on -> {});
-    toggle.setTooltip(switchTip);
-    Button play = Controls.iconButton(Icons.of(Glyph.PLAY), "触发运行", () -> {});
-    HBox row = Controls.row(14, schedule, name, bars, last, ago, Controls.grow(), toggle, play);
-    row.getStyleClass().add("lane");
-    toggle.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
-    play.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
-    toggle.setOnAction(
-        event -> {
-          if (row.getUserData() instanceof DagRow dag) {
-            boolean on = toggle.isSelected();
-            model
-                .setPaused(dag.dagId(), !on)
-                .whenComplete(
-                    (ignored, failure) ->
-                        javafx.application.Platform.runLater(
-                            () -> {
-                              if (failure == null) {
-                                toasts.success(
-                                    (on ? "已恢复调度 " : "已暂停调度 ") + dag.dag().displayName());
-                              } else {
-                                toasts.failure(PipelineService.describe(failure));
-                              }
-                            }));
-          }
-        });
-    play.setOnAction(
-        event -> {
-          if (row.getUserData() instanceof DagRow dag) {
-            trigger(dag.dagId());
-          }
-        });
-    Controls.activatable(
-        row,
-        () -> {
-          if (row.getUserData() instanceof DagRow dag) {
-            select(dag.dagId());
-          }
-        });
-    return row;
+  /** A lane with the switch for its schedule. */
+  private final class SwitchLane extends Lane {
+    private final ToggleButton toggle = Controls.toggleSwitch("调度开关", this::schedule);
+
+    SwitchLane() {
+      super(PipelinesModel.RIBBON, dag -> select(dag.dagId()), dag -> trigger(dag.dagId()));
+      toggle.setTooltip(new Tooltip());
+      toggle.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
+      addBeforeTrigger(toggle);
+    }
+
+    private void schedule(boolean on) {
+      DagRow dag = dag();
+      if (dag == null) {
+        return;
+      }
+      setSchedule(dag.dagId(), on);
+    }
+
+    @Override
+    void show(DagRow dag, Instant now) {
+      super.show(dag, now);
+      boolean paused = dag.dag().paused();
+      toggle.setSelected(!paused);
+      toggle.getTooltip().setText(paused ? "调度已暂停：点按恢复" : "调度中：点按暂停");
+      toggle.setAccessibleText("调度开关 " + dag.dag().displayName());
+    }
   }
 
-  private void updateLane(HBox row, DagRow dag) {
-    var children = row.getChildren();
-    StackPane schedule = (StackPane) children.get(0);
-    boolean manual = dag.dag().schedule() == null || dag.dag().schedule().isBlank();
-    schedule.getChildren().setAll(Icons.of(manual ? Glyph.MANUAL : Glyph.CLOCK, 18));
-    ((Tooltip) schedule.getUserData()).setText(Labels.schedule(dag.dag().schedule()));
-    ((Label) children.get(1)).setText(dag.dag().displayName());
-    ((RunBars) children.get(2)).set(Segments.ofDagRuns(dag.runs(), clock.instant()));
-    StatusRing last = (StatusRing) children.get(3);
-    Label ago = (Label) children.get(4);
-    LastRun.show(dag, last, ago, clock.instant());
-    row.setAccessibleText(LastRun.describe(dag, last, ago));
-    ToggleButton toggle = (ToggleButton) children.get(6);
-    toggle.setSelected(!dag.dag().paused());
-    toggle.getTooltip().setText(dag.dag().paused() ? "调度已暂停：点按恢复" : "调度中：点按暂停");
-    row.getStyleClass().remove("paused");
-    if (dag.dag().paused()) {
-      row.getStyleClass().add("paused");
-    }
+  private void setSchedule(String dagId, boolean on) {
+    String name = displayName(dagId);
+    model
+        .setPaused(dagId, !on)
+        .whenComplete(
+            (ignored, failure) ->
+                Platform.runLater(
+                    () -> {
+                      if (failure == null) {
+                        toasts.success((on ? "已恢复调度 " : "已暂停调度 ") + name);
+                      } else {
+                        toasts.failure(PipelineService.describe(failure));
+                      }
+                    }));
+  }
+
+  private boolean paused(String dagId) {
+    return model.dags().stream().anyMatch(row -> row.dagId().equals(dagId) && row.dag().paused());
+  }
+
+  private void updateLane(SwitchLane lane, DagRow dag) {
+    lane.show(dag, clock.instant());
     markSelectedLane();
   }
 
   private void markSelectedLane() {
     String selected = model.selectedDag().get();
-    for (Node lane : lanes.getChildren()) {
-      boolean on = lane.getUserData() instanceof DagRow dag && dag.dagId().equals(selected);
-      lane.getStyleClass().remove("selected");
-      if (on) {
-        lane.getStyleClass().add("selected");
+    for (Node child : lanes.getChildren()) {
+      if (child instanceof Lane lane && lane.dag() != null) {
+        Controls.styled(lane, "selected", lane.dag().dagId().equals(selected));
       }
     }
   }
@@ -522,9 +508,18 @@ public final class PipelinesView implements View {
                 .orElse("用 JSON 填写运行配置"),
             "secondary");
     intro.setWrapText(true);
+    Label waits = Controls.label("调度已暂停，恢复后才会运行", "secondary");
+    waits.setGraphic(Icons.of(Glyph.PAUSE, 16));
+    waits.setWrapText(true);
+    Button resume = Controls.button("恢复调度", () -> setSchedule(dagId, true), "quiet");
+    resume.setMinWidth(Region.USE_PREF_SIZE);
+    HBox held = Page.collapsing(Controls.row(8, waits, Controls.grow(), resume));
+    held.visibleProperty().bind(Bindings.createBooleanBinding(() -> paused(dagId), model.dags()));
     Runnable layout =
         () -> {
-          editor.getChildren().setAll(intro, asJson.isSelected() ? jsonField : form, noteField);
+          editor
+              .getChildren()
+              .setAll(intro, held, asJson.isSelected() ? jsonField : form, noteField);
         };
     asJson.setOnAction(
         event -> {
@@ -636,7 +631,7 @@ public final class PipelinesView implements View {
                         switch (result) {
                           case TriggerService.Confirmed ignored -> {
                             drawer.close();
-                            toasts.success("已确认触发 " + displayName(dagId));
+                            confirmed(dagId);
                           }
                           case TriggerService.Pending check -> show(check.runId(), check.reason());
                           case TriggerService.Rejected rejection ->

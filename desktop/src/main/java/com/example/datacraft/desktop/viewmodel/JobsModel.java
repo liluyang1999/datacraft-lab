@@ -361,8 +361,9 @@ public final class JobsModel implements Visibility {
   }
 
   private void showState(JobState state) {
-    running.set(state.handle != null);
+    // First: whoever is told that a job runs shows at once for how long.
     runningSince.set(state.handle == null ? null : state.handle.startedAt());
+    running.set(state.handle != null);
     result.set(state.result);
     runError.set(state.error);
   }

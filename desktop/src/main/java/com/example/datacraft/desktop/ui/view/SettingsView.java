@@ -265,7 +265,7 @@ public final class SettingsView implements View {
     delete.disableProperty().bind(model.editing().isNull().or(model.busy()));
     save.disableProperty().bind(model.busy());
     test.disableProperty().bind(model.busy());
-    HBox buttons = Controls.row(8, save, test, connect, Controls.grow(), delete);
+    HBox buttons = Controls.row(8, save, test, connect, Controls.grow(), Controls.flush(delete));
 
     HBox testResult = Page.collapsing(new HBox(24));
     showTest(testResult, model.testResult().get(), dialogs);
@@ -276,7 +276,8 @@ public final class SettingsView implements View {
     VBox right = new VBox(16, form, error, buttons, testResult);
     HBox.setHgrow(right, Priority.ALWAYS);
     HBox body = new HBox(Page.GAP, list, right);
-    return Page.section(Page.heading("连接", Controls.grow(), add), Page.roomySheet(0, body));
+    return Page.section(
+        Page.heading("连接", Controls.grow(), Controls.flush(add)), Page.roomySheet(0, body));
   }
 
   /** A field under its name. */
@@ -323,13 +324,11 @@ public final class SettingsView implements View {
             up ? status.latency().map(Formats::latency).orElse("") : Labels.status(status),
             up ? "latin" : "text-failed");
     Button details =
-        Controls.details(
-            "查看详情",
+        Controls.detailsIcon(
+            name + " 详情",
             name + " 连接测试",
             new SimpleStringProperty(status.summary()),
-            dialogs::details,
-            "quiet");
-    details.setAccessibleText(name + " 详情");
+            dialogs::details);
     return Controls.row(12, ring, new VBox(title, detail), details);
   }
 
@@ -530,7 +529,7 @@ public final class SettingsView implements View {
     grid.addRow(0, Controls.labelFor("位置", location, "field-label"), locationRow);
     grid.addRow(1, fieldLabel("占用"), size);
     grid.addRow(2, fieldLabel("缓存"), Controls.row(8, totals, status));
-    return group(Page.heading("本机数据", Controls.grow(), clear, refresh), grid);
+    return group(Page.heading("本机数据", Controls.grow(), clear, Controls.flush(refresh)), grid);
   }
 
   private static void focusRefreshWhenReady(Button refresh) {

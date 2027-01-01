@@ -328,6 +328,8 @@ public final class SettingsModel {
 
   /** The profile the form describes, or empty with {@link #formError} saying what is wrong. */
   Optional<Profile> fromForm() {
+    // A field that is still wrong is reported anew, and so gets the focus again.
+    clearError();
     long id = editing.get() == null ? Profile.NEW : editing.get().id();
     String profileName = text(name).strip();
     if (openingSecrets) {

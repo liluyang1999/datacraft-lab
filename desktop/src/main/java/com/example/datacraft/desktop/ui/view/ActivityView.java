@@ -82,7 +82,7 @@ public final class ActivityView implements View {
             "danger");
     clear.setGraphic(Icons.of(Glyph.TRASH, 16));
     clear.disableProperty().bind(Bindings.isEmpty(model.entries()));
-    HBox header = Controls.row(8, filters, Controls.grow(), clear);
+    HBox header = Controls.row(8, filters, Controls.grow(), Controls.flush(clear));
 
     ListView<Entry> list = new ListView<>(model.visibleEntries());
     list.getStyleClass().add("activity-list");
@@ -160,24 +160,26 @@ public final class ActivityView implements View {
     };
   }
 
-  /** The source's glyph in the entry's tone, the sentence, and the time on the right. */
+  /** As a log is read: the source's glyph in the entry's tone, when it was, what happened. */
   private static final class EntryCell extends ListCell<Entry> {
+    /** Wide enough for the time of another day, {@code 10-26 18:05}. */
+    private static final double TIME_WIDTH = 80;
+
     private final Clock clock;
-    private final StackPane glyph = new StackPane();
+    private final StackPane glyph = Page.lead();
+    private final Label time = Controls.label("", "secondary", "latin");
     private final Label text = Controls.compactLabel("", "");
-    private final Label time = Controls.label("", "secondary");
-    private final HBox row = Controls.row(12, glyph, text, Controls.grow(), time);
+    private final HBox row = Page.row(glyph, time, text);
     private final Tooltip tip = Controls.tip("");
 
     EntryCell(Clock clock) {
       this.clock = clock;
       setPrefWidth(0);
       glyph.getStyleClass().add("activity-glyph");
-      time.setMinWidth(96);
-      time.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+      time.setMinWidth(TIME_WIDTH);
       text.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
       text.setMinWidth(0);
-      HBox.setHgrow(text, Priority.SOMETIMES);
+      HBox.setHgrow(text, Priority.ALWAYS);
     }
 
     @Override

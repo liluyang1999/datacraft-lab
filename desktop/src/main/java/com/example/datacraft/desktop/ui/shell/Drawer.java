@@ -58,7 +58,10 @@ public final class Drawer extends StackPane {
     panel.setPrefWidth(WIDTH);
     HBox header =
         Controls.row(
-            8, title, Controls.grow(), Controls.iconButton(Icons.close(), "关闭", this::close));
+            8,
+            title,
+            Controls.grow(),
+            Controls.flush(Controls.iconButton(Icons.close(), "关闭", this::close)));
     header.setAlignment(Pos.CENTER_LEFT);
     panel.getChildren().add(header);
     StackPane.setAlignment(panel, Pos.CENTER_RIGHT);

@@ -144,7 +144,7 @@ class ViewContentTest {
                   .anyMatch(button -> "复制 SHA-256 原值".equals(button.getAccessibleText())));
           Button details =
               FxTesting.find(root, Button.class).stream()
-                  .filter(button -> "指标详情".equals(button.getText()))
+                  .filter(button -> "结果详情".equals(button.getText()))
                   .findFirst()
                   .orElseThrow();
           String complete = openedDetail(details);

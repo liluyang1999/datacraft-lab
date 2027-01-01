@@ -62,6 +62,18 @@ public final class MonitorView implements View {
   static final String POOLS = "资源池";
   static final String IMPORT_ERRORS = "DAG 导入错误";
 
+  /** The glyph inside a round mark. */
+  private static final double MARK_GLYPH = 12;
+
+  /** The name before a chart, the same for latencies and pools so that their charts line up. */
+  private static final double CHART_NAME = 160;
+
+  /** Room for a pipeline and its task, or a file name; what is known about it follows closely. */
+  private static final double LONG_NAME = 420;
+
+  /** The widest state word as a chip. */
+  private static final double STATE_WIDTH = 88;
+
   private final MonitorModel model;
   private final Clock clock;
   private final Dialogs dialogs;
@@ -105,8 +117,8 @@ public final class MonitorView implements View {
 
   private Node attention(StatusModel status) {
     VBox rows = new VBox();
-    Rows.bind(rows, model.alerts(), this::alertRow, this::updateAlert);
-    Label checked = Controls.label("", "caption");
+    Rows.bind(rows, model.alerts(), AlertRow::new, AlertRow::show);
+    Label checked = Controls.label("", "caption", "latin");
     checked.setGraphic(Icons.of(Glyph.CLOCK, 14));
     checked.setTooltip(Controls.tip("检查时间。这里只统计当前账号可见的运行、资源池与 DAG 文件。"));
     checked.visibleProperty().bind(model.updatedAt().isNotNull());
@@ -142,51 +154,50 @@ public final class MonitorView implements View {
         Page.sheet(pending, allClear, rows));
   }
 
-  private HBox alertRow() {
-    StackPane icon = new StackPane();
-    icon.getStyleClass().add("alert-mark");
-    Label title = Controls.compactLabel("");
-    Label detail = Controls.compactLabel("", "caption");
-    VBox text = new VBox(title, detail);
-    text.setMinWidth(0);
-    HBox.setHgrow(text, Priority.ALWAYS);
-    Button details = Controls.button("详情", () -> {}, "quiet");
-    Button action = Controls.button("", () -> {}, "quiet");
-    HBox row = Controls.row(12, icon, text, details, action);
-    row.getStyleClass().addAll("monitor-row", "alert-row");
-    return row;
-  }
+  /** What is wrong, its first line, and where to go about it. */
+  private final class AlertRow extends HBox {
+    private final StackPane mark = new StackPane();
+    private final Label title = Controls.compactLabel("");
+    private final Label summary = Controls.compactLabel("", "caption");
+    private final Button details = Controls.flush(Controls.button("详情", () -> {}, "quiet"));
+    private final Button action = Controls.flush(Controls.button("", () -> {}, "quiet"));
 
-  private void updateAlert(HBox row, Alert alert) {
-    StackPane icon = (StackPane) row.getChildren().get(0);
-    VBox text = (VBox) row.getChildren().get(1);
-    Button details = (Button) row.getChildren().get(2);
-    Button action = (Button) row.getChildren().get(3);
-    boolean failed = alert.level() == Level.FAILED;
-    row.getStyleClass().removeAll("failed", "warning");
-    row.getStyleClass().add(failed ? "failed" : "warning");
-    icon.getChildren().setAll(Icons.of(failed ? Glyph.CROSS : Glyph.WARNING, 16));
-    ((Label) text.getChildren().get(0)).setText(alert.title());
-    String firstLine = alert.detail().lines().findFirst().orElse("");
-    ((Label) text.getChildren().get(1)).setText(Formats.preview(firstLine, 96));
-    row.setAccessibleText(alert.title());
-    details.setOnAction(event -> dialogs.details(alert.title(), alert.detail()));
-    details.setVisible(!alert.detail().isBlank());
-    details.setManaged(details.isVisible());
-    switch (alert.target()) {
-      case SETTINGS -> {
-        action.setText("检查连接");
-        action.setOnAction(event -> openSettings.run());
-        action.setVisible(true);
-      }
-      case PIPELINE -> {
-        action.setText("打开流水线");
-        action.setOnAction(event -> alert.dagId().ifPresent(openPipeline));
-        action.setVisible(alert.dagId().isPresent());
-      }
-      case MONITOR -> action.setVisible(false);
+    AlertRow() {
+      super(Page.ROW_GAP);
+      getStyleClass().addAll("monitor-row", "alert-row");
+      mark.getStyleClass().add("alert-mark");
+      VBox text = new VBox(title, summary);
+      text.setMinWidth(0);
+      HBox.setHgrow(text, Priority.ALWAYS);
+      getChildren()
+          .addAll(Page.lead(mark), text, Page.collapsing(details), Page.collapsing(action));
     }
-    action.setManaged(action.isVisible());
+
+    void show(Alert alert) {
+      boolean failed = alert.level() == Level.FAILED;
+      Controls.styled(this, "failed", failed);
+      Controls.styled(this, "warning", !failed);
+      mark.getChildren().setAll(Icons.of(failed ? Glyph.CROSS : Glyph.WARNING, MARK_GLYPH));
+      title.setText(alert.title());
+      String firstLine = alert.detail().lines().findFirst().orElse("");
+      summary.setText(Formats.preview(firstLine, 96));
+      setAccessibleText(alert.title());
+      details.setOnAction(event -> dialogs.details(alert.title(), alert.detail()));
+      details.setVisible(!alert.detail().isBlank());
+      switch (alert.target()) {
+        case SETTINGS -> {
+          action.setText("检查连接");
+          action.setOnAction(event -> openSettings.run());
+          action.setVisible(true);
+        }
+        case PIPELINE -> {
+          action.setText("打开流水线");
+          action.setOnAction(event -> alert.dagId().ifPresent(openPipeline));
+          action.setVisible(alert.dagId().isPresent());
+        }
+        case MONITOR -> action.setVisible(false);
+      }
+    }
   }
 
   // ---------- engine and Airflow tiles ----------
@@ -241,7 +252,12 @@ public final class MonitorView implements View {
     VBox tile =
         tile(
             Page.heading(
-                ConnectionMonitor.ENGINE, version, problem, Controls.grow(), uptime, details),
+                ConnectionMonitor.ENGINE,
+                version,
+                problem,
+                Controls.grow(),
+                uptime,
+                Controls.flush(details)),
             body,
             unsupported,
             waiting);
@@ -360,12 +376,12 @@ public final class MonitorView implements View {
     private final String name;
 
     ComponentRow(String name) {
-      super(10);
+      super(Page.ROW_GAP);
       this.name = name;
       setAlignment(Pos.CENTER_LEFT);
       managedProperty().bind(visibleProperty());
       getStyleClass().add("component-row");
-      getChildren().addAll(ring, Controls.label(name, ""), Controls.grow(), beat);
+      getChildren().addAll(Page.lead(ring), Controls.label(name, ""), Controls.grow(), beat);
     }
 
     void update(AirflowModels.Component component, Instant checkedAt) {
@@ -438,7 +454,8 @@ public final class MonitorView implements View {
       ObservableValue<List<Sample>> samples,
       ObservableValue<LatencyStats> stats) {
     Label title = Controls.label(name, "");
-    title.setMinWidth(88);
+    title.setMinWidth(CHART_NAME);
+    title.setPrefWidth(CHART_NAME);
     Sparkline line = new Sparkline(ConnectionMonitor.HISTORY, 40);
     HBox.setHgrow(line, Priority.ALWAYS);
     Label latest = Controls.label("—", "figure-small");
@@ -451,7 +468,7 @@ public final class MonitorView implements View {
     VBox share = new VBox(0, availability, Controls.label("可用", "caption"));
     share.setMinWidth(64);
     share.setAlignment(Pos.CENTER_RIGHT);
-    HBox row = Controls.row(16, Icons.of(glyph, 18), title, line, figures, share);
+    HBox row = Page.row(Page.lead(Icons.of(glyph, 18)), title, line, figures, share);
     row.getStyleClass().add("latency-row");
     line.set(samples.getValue());
     samples.addListener((property, before, now) -> line.set(now));
@@ -493,7 +510,7 @@ public final class MonitorView implements View {
 
   private Node tasks() {
     VBox rows = new VBox();
-    Rows<ActiveTask, HBox> bound = Rows.bind(rows, model.tasks(), this::taskRow, this::updateTask);
+    Rows<ActiveTask, TaskRow> bound = Rows.bind(rows, model.tasks(), TaskRow::new, TaskRow::show);
     model.applied().addListener((property, before, now) -> bound.refresh());
     Label count = Controls.label("", "count-badge", "quiet-badge");
     count.textProperty().bind(model.taskCount());
@@ -514,48 +531,53 @@ public final class MonitorView implements View {
                 either(model.tasksProblem(), model.taskCoverage()))));
   }
 
-  private HBox taskRow() {
-    StatusRing ring = StatusRing.dot();
-    Label dag = Controls.compactLabel("", "latin");
-    Label task = Controls.compactLabel("", "latin", "secondary");
-    HBox names = Controls.row(6, dag, Controls.label("›", "secondary"), task);
-    names.setMinWidth(0);
-    HBox.setHgrow(names, Priority.ALWAYS);
-    Label state = Controls.label("", "chip");
-    Label time = Controls.label("", "caption", "latin");
-    time.setMinWidth(72);
-    time.setAlignment(Pos.CENTER_RIGHT);
-    HBox row = Controls.row(12, ring, names, state, time);
-    row.getStyleClass().addAll("monitor-row", "clickable");
-    // Once per row: the row's current task is its user data.
-    Controls.activatable(
-        row,
-        () -> {
-          if (row.getUserData() instanceof ActiveTask current) {
-            openPipeline.accept(current.dagId());
-          }
-        });
-    return row;
-  }
+  /** A task that runs or waits now: its state, whose it is, how long already. */
+  private final class TaskRow extends HBox {
+    private final StatusRing ring = StatusRing.dot();
+    private final Label dag = Controls.compactLabel("", "latin");
+    private final Label task = Controls.compactLabel("", "latin", "secondary");
+    private final Label state = Controls.label("", "chip");
+    private final Label time = Controls.label("", "secondary", "latin");
+    private ActiveTask shown;
 
-  private void updateTask(HBox row, ActiveTask task) {
-    StatusRing ring = (StatusRing) row.getChildren().get(0);
-    HBox names = (HBox) row.getChildren().get(1);
-    Label state = (Label) row.getChildren().get(2);
-    Label time = (Label) row.getChildren().get(3);
-    String label = Labels.state(task.state());
-    ring.set(Tones.of(task.tone()), label);
-    ((Label) names.getChildren().get(0)).setText(task.dagId());
-    String attempt = Labels.attempt(task.mapIndex(), task.tryNumber());
-    String taskName = task.taskId() + (attempt.isEmpty() ? "" : " · " + attempt);
-    ((Label) names.getChildren().get(2)).setText(taskName);
-    state.setText(label);
-    Instant now = clock.instant();
-    time.setText(
-        task.startDate()
-            .map(at -> Formats.duration(elapsed(at, now)))
-            .orElseGet(() -> task.queuedAt().map(at -> Formats.ago(at, now)).orElse("")));
-    row.setAccessibleText(task.dagId() + " " + taskName + " " + label);
+    TaskRow() {
+      super(Page.ROW_GAP);
+      getStyleClass().addAll("monitor-row", "clickable");
+      HBox names = Controls.row(6, dag, Controls.label("›", "secondary"), task);
+      names.setMinWidth(0);
+      names.setPrefWidth(LONG_NAME);
+      names.setMaxWidth(LONG_NAME);
+      StackPane stateBox = new StackPane(state);
+      stateBox.setAlignment(Pos.CENTER_LEFT);
+      stateBox.setMinWidth(STATE_WIDTH);
+      time.setMinWidth(72);
+      getChildren().addAll(Page.lead(ring), names, stateBox, time);
+      Controls.activatable(
+          this,
+          () -> {
+            if (shown != null) {
+              openPipeline.accept(shown.dagId());
+            }
+          });
+    }
+
+    void show(ActiveTask current) {
+      shown = current;
+      String label = Labels.state(current.state());
+      ring.set(Tones.of(current.tone()), label);
+      dag.setText(current.dagId());
+      String attempt = Labels.attempt(current.mapIndex(), current.tryNumber());
+      String taskName = current.taskId() + (attempt.isEmpty() ? "" : " · " + attempt);
+      task.setText(taskName);
+      state.setText(label);
+      Instant now = clock.instant();
+      time.setText(
+          current
+              .startDate()
+              .map(at -> Formats.duration(elapsed(at, now)))
+              .orElseGet(() -> current.queuedAt().map(at -> Formats.ago(at, now)).orElse("")));
+      setAccessibleText(current.dagId() + " " + taskName + " " + label);
+    }
   }
 
   private static Duration elapsed(Instant from, Instant to) {
@@ -567,7 +589,7 @@ public final class MonitorView implements View {
 
   private Node pools() {
     VBox rows = new VBox();
-    Rows.bind(rows, model.pools(), this::poolRow, this::updatePool);
+    Rows.bind(rows, model.pools(), PoolRow::new, PoolRow::show);
     return Page.section(
         Page.heading(
             POOLS,
@@ -582,71 +604,87 @@ public final class MonitorView implements View {
                 either(model.poolsProblem(), model.poolCoverage()))));
   }
 
-  private HBox poolRow() {
-    Label name = Controls.compactLabel("", "latin");
-    name.setMinWidth(120);
-    name.setPrefWidth(160);
-    name.setMaxWidth(200);
-    Meter meter = new Meter(10);
-    HBox.setHgrow(meter, Priority.ALWAYS);
-    Label figures = Controls.label("", "caption");
-    figures.setMinWidth(96);
-    figures.setAlignment(Pos.CENTER_RIGHT);
-    Button details = Controls.iconButton(Icons.of(Glyph.INFO, 16), "资源池详情", () -> {});
-    HBox row = Controls.row(16, name, meter, figures, details);
-    row.getStyleClass().add("monitor-row");
-    return row;
+  /** A pool: whether it still has room, its slots as a meter, and how many are free. */
+  private final class PoolRow extends HBox {
+    private final StatusRing ring = StatusRing.dot();
+    private final Label name = Controls.compactLabel("", "latin");
+    private final Meter meter = new Meter(10);
+    private final Label figures = Controls.label("", "caption");
+    private final Button details =
+        Controls.flush(Controls.iconButton(Icons.of(Glyph.INFO, 16), "资源池详情", () -> {}));
+
+    PoolRow() {
+      super(Page.ROW_GAP);
+      getStyleClass().add("monitor-row");
+      name.setMinWidth(80);
+      name.setPrefWidth(CHART_NAME);
+      name.setMaxWidth(CHART_NAME);
+      HBox.setHgrow(meter, Priority.ALWAYS);
+      // As wide as the two figures of a latency line, so that the charts of both end together.
+      figures.setMinWidth(110);
+      figures.setAlignment(Pos.CENTER_RIGHT);
+      getChildren().addAll(Page.lead(ring), name, meter, figures, details);
+    }
+
+    void show(Pool pool) {
+      boolean full = pool.exhausted();
+      boolean taken = !pool.unlimited() && pool.open() <= 0;
+      ring.set(full ? "warning" : "success", full ? "已满，有任务在等" : taken ? "已满" : "有空闲");
+      Controls.styled(this, "exhausted", full);
+      name.setText(pool.name());
+      meter.set(
+          pool.slots(),
+          List.of(
+              new Meter.Part(pool.running(), "running"),
+              new Meter.Part(pool.queued(), "waiting"),
+              new Meter.Part(pool.deferredInSlots(), "deferred")));
+      // The meter shows what holds a slot, so its empty part is what the figure calls free. Tasks
+      // still without one, and all counts, are in the details.
+      figures.setText(
+          pool.unlimited()
+              ? "不限"
+              : "空闲 "
+                  + Formats.compactCount(pool.open())
+                  + " / "
+                  + Formats.compactCount(pool.slots()));
+      details.setAccessibleText("资源池详情 " + pool.name());
+      details.setOnAction(event -> dialogs.details("资源池详情", poolDetails(pool)));
+      setAccessibleText(
+          pool.name()
+              + " 运行 "
+              + pool.running()
+              + "，排队 "
+              + pool.waiting()
+              + "，"
+              + figures.getText());
+    }
   }
 
-  private void updatePool(HBox row, Pool pool) {
-    Label name = (Label) row.getChildren().get(0);
-    Meter meter = (Meter) row.getChildren().get(1);
-    Label figures = (Label) row.getChildren().get(2);
-    name.setText(pool.name());
-    meter.set(
-        pool.slots(),
-        List.of(
-            new Meter.Part(pool.running(), "running"),
-            new Meter.Part(pool.queued(), "waiting"),
-            new Meter.Part(pool.deferredInSlots(), "deferred")));
-    // The meter shows what holds a slot, so its empty part is what the figure calls free. Tasks
-    // still without one, and all counts, are in the details.
-    figures.setText(
-        pool.unlimited()
-            ? "不限"
-            : "空闲 "
-                + Formats.compactCount(pool.open())
-                + " / "
-                + Formats.compactCount(pool.slots()));
-    Button details = (Button) row.getChildren().get(3);
-    details.setAccessibleText("资源池详情 " + pool.name());
-    details.setOnAction(
-        event ->
-            dialogs.details(
-                "资源池详情",
-                "%s%n容量  %s%n运行  %d%n排队  %d%n待调度  %d%n已延后  %d%n空闲  %s"
-                    .formatted(
-                        pool.name(),
-                        pool.unlimited() ? "不限" : pool.slots(),
-                        pool.running(),
-                        pool.queued(),
-                        pool.scheduled(),
-                        pool.deferred(),
-                        pool.unlimited() ? "不限" : pool.open())));
-    row.getStyleClass().remove("exhausted");
-    if (pool.exhausted()) {
-      row.getStyleClass().add("exhausted");
-    }
-    row.setAccessibleText(
-        pool.name() + " 运行 " + pool.running() + "，排队 " + pool.waiting() + "，" + figures.getText());
+  private static String poolDetails(Pool pool) {
+    return """
+        %s
+        容量  %s
+        运行  %d
+        排队  %d
+        待调度  %d
+        已延后  %d
+        空闲  %s"""
+        .formatted(
+            pool.name(),
+            pool.unlimited() ? "不限" : pool.slots(),
+            pool.running(),
+            pool.queued(),
+            pool.scheduled(),
+            pool.deferred(),
+            pool.unlimited() ? "不限" : pool.open());
   }
 
   // ---------- import errors ----------
 
   private Node importErrors() {
     VBox rows = new VBox();
-    Rows<ImportError, HBox> bound =
-        Rows.bind(rows, model.importErrors(), this::errorRow, this::updateError);
+    Rows<ImportError, ErrorRow> bound =
+        Rows.bind(rows, model.importErrors(), ErrorRow::new, ErrorRow::show);
     model.applied().addListener((property, before, now) -> bound.refresh());
     Label count = Controls.label("", "count-badge");
     count.textProperty().bind(Bindings.size(model.importErrors()).asString());
@@ -675,28 +713,30 @@ public final class MonitorView implements View {
                 either(model.importProblem(), model.importCoverage()))));
   }
 
-  private HBox errorRow() {
-    Label file = Controls.label("", "latin");
-    file.setMinWidth(0);
-    file.setMaxWidth(Double.MAX_VALUE);
-    file.setTooltip(Controls.tip(""));
-    HBox.setHgrow(file, Priority.ALWAYS);
-    Label time = Controls.label("", "caption");
-    Button details = Controls.button("查看错误", () -> {}, "quiet");
-    HBox row = Controls.row(12, mark(Glyph.CROSS, "failed"), file, time, details);
-    row.getStyleClass().add("monitor-row");
-    return row;
-  }
+  /** A DAG file that Airflow cannot read: its name, since when, and the error behind a button. */
+  private final class ErrorRow extends HBox {
+    private final Label file = Controls.label("", "latin");
+    private final Label time = Controls.label("", "secondary");
+    private final Button details = Controls.flush(Controls.button("查看错误", () -> {}, "quiet"));
 
-  private void updateError(HBox row, ImportError error) {
-    Label file = (Label) row.getChildren().get(1);
-    Label time = (Label) row.getChildren().get(2);
-    Button details = (Button) row.getChildren().get(3);
-    file.setText(error.shortName());
-    file.getTooltip().setText(error.filename());
-    time.setText(error.timestamp().map(at -> Formats.ago(at, clock.instant())).orElse(""));
-    details.setOnAction(event -> dialogs.details(error.filename(), error.stackTrace()));
-    row.setAccessibleText("导入错误 " + error.filename());
+    ErrorRow() {
+      super(Page.ROW_GAP);
+      getStyleClass().add("monitor-row");
+      file.setMinWidth(0);
+      file.setPrefWidth(LONG_NAME);
+      file.setMaxWidth(LONG_NAME);
+      file.setTooltip(Controls.tip(""));
+      getChildren()
+          .addAll(Page.lead(mark(Glyph.CROSS, "failed")), file, time, Controls.grow(), details);
+    }
+
+    void show(ImportError error) {
+      file.setText(error.shortName());
+      file.getTooltip().setText(error.filename());
+      time.setText(error.timestamp().map(at -> Formats.ago(at, clock.instant())).orElse(""));
+      details.setOnAction(event -> dialogs.details(error.filename(), error.stackTrace()));
+      setAccessibleText("导入错误 " + error.filename());
+    }
   }
 
   // ---------- shared ----------
@@ -715,13 +755,13 @@ public final class MonitorView implements View {
 
   /** The row that stands where nothing is wrong. */
   private static HBox clean(String text) {
-    HBox row = Page.collapsing(Controls.row(12, mark(Glyph.CHECK, "success"), new Label(text)));
+    HBox row = Page.collapsing(Page.row(Page.lead(mark(Glyph.CHECK, "success")), new Label(text)));
     row.getStyleClass().add("monitor-row");
     return row;
   }
 
   private static StackPane mark(Glyph glyph, String tone) {
-    StackPane mark = new StackPane(Icons.of(glyph, 14));
+    StackPane mark = new StackPane(Icons.of(glyph, MARK_GLYPH));
     mark.getStyleClass().addAll("status-mark", tone);
     return mark;
   }

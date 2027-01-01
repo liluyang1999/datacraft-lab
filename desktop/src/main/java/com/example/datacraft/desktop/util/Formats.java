@@ -13,7 +13,13 @@ import java.util.Set;
 public final class Formats {
 
   private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
-  private static final DateTimeFormatter DAY_CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm");
+
+  /**
+   * With an en space (U+2002): in the narrow figures a plain one lets day and hour run together.
+   */
+  private static final DateTimeFormatter DAY_CLOCK =
+      DateTimeFormatter.ofPattern("MM-dd\u2002HH:mm");
+
   private static final DateTimeFormatter LOG_CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss");
 
   /** The metrics that count something, so that they get separators or a short form. */
@@ -87,7 +93,8 @@ public final class Formats {
     if (magnitude >= 99_999_500) {
       return String.format(Locale.ROOT, "%.1f 亿", count / 100_000_000.0);
     }
-    if (magnitude >= 10_000) {
+    // Up to six digits are as short as their rounded form, and they are the count itself.
+    if (magnitude >= 1_000_000) {
       return String.format(Locale.ROOT, "%.1f 万", count / 10_000.0);
     }
     return thousands(count);
@@ -118,15 +125,15 @@ public final class Formats {
     return String.format(Locale.ROOT, "%d h %02d min", seconds / 3600, (seconds % 3600) / 60);
   }
 
-  /** {@code 512 B}, {@code 1.5 KB}, {@code 12.3 MB}: binary multiples. */
+  /** {@code 512 B}, {@code 1.5 KiB}, {@code 12 MiB}: binary multiples, named as such. */
   public static String bytes(long bytes) {
     if (bytes < 1024) {
       return bytes + " B";
     }
-    String[] units = {"KB", "MB", "GB", "TB", "PB", "EB"};
+    String[] units = {"KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
     double value = bytes;
     int unit = -1;
-    // Compare what will be shown: 1023.9 KB rounds to 1024 KB, which is 1.0 MB.
+    // Compare what will be shown: 1023.9 KiB rounds to 1024 KiB, which is 1.0 MiB.
     while ((value >= 1024 || Math.round(value) >= 1024) && unit < units.length - 1) {
       value /= 1024;
       unit++;

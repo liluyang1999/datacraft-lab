@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -172,7 +173,7 @@ public final class JobsView implements View {
     VBox description = new VBox(name, summary);
     description.setMinWidth(0);
     HBox.setHgrow(description, Priority.ALWAYS);
-    HBox header = Controls.row(12, disc, description, descriptionDetails);
+    HBox header = Controls.row(12, disc, description, Controls.flush(descriptionDetails));
 
     ParamEditor editor = new ParamEditor(model.params(), model::addParam, model::removeParam);
 
@@ -270,7 +271,8 @@ public final class JobsView implements View {
             Page.GAP,
             header,
             Page.section(
-                Page.heading("参数", Controls.grow(), presets), Page.roomySheet(16, editor, actions)),
+                Page.heading("参数", Controls.grow(), Controls.flush(presets)),
+                Page.roomySheet(16, editor, actions)),
             result,
             recent);
     ScrollPane scroll = Page.scrollingPart("job-detail", detail);
@@ -440,25 +442,9 @@ public final class JobsView implements View {
     Label word = Controls.label("", "section-title");
     Label duration = Controls.label("", "secondary");
     Label message = Controls.compactLabel("", "secondary");
-    var resultMessage =
-        Bindings.createStringBinding(
-            () -> model.result().get() == null ? "" : model.result().get().message(),
-            model.result());
-    Button messageDetails =
-        Controls.details("结果详情", "运行结果", resultMessage, dialogs::details, "quiet");
-    var metricText =
-        Bindings.createStringBinding(
-            () -> {
-              JobResult result = model.result().get();
-              if (result == null) {
-                return "";
-              }
-              return result.metrics().entrySet().stream()
-                  .map(metric -> metric.getKey() + " = " + metric.getValue())
-                  .collect(java.util.stream.Collectors.joining("\n"));
-            },
-            model.result());
-    Button metricDetails = Controls.details("指标详情", "结果指标", metricText, dialogs::details, "quiet");
+    var resultText =
+        Bindings.createStringBinding(() -> resultDetails(model.result().get()), model.result());
+    Button details = Controls.details("结果详情", "运行结果", resultText, dialogs::details, "quiet");
     FlowPane tiles = Page.collapsing(new FlowPane(24, 12));
     VBox longValues = Page.collapsing(new VBox(4));
     VBox section =
@@ -467,12 +453,7 @@ public final class JobsView implements View {
             Page.roomySheet(
                 16,
                 Controls.row(
-                    12,
-                    mark,
-                    new VBox(word, duration),
-                    Controls.grow(),
-                    messageDetails,
-                    metricDetails),
+                    12, mark, new VBox(word, duration), Controls.grow(), Controls.flush(details)),
                 message,
                 tiles,
                 longValues));
@@ -523,6 +504,18 @@ public final class JobsView implements View {
     return section;
   }
 
+  /** What the engine said and every metric under its own name, in full. */
+  private static String resultDetails(JobResult result) {
+    if (result == null) {
+      return "";
+    }
+    String metrics =
+        result.metrics().entrySet().stream()
+            .map(metric -> metric.getKey() + " = " + metric.getValue())
+            .collect(Collectors.joining("\n"));
+    return (result.message() + "\n\n" + metrics).strip();
+  }
+
   /** A value too long for a tile (a checksum, a path): one line, its key, and a copy button. */
   private static HBox longValue(String key, String value) {
     String label = Labels.metric(key);
@@ -531,7 +524,6 @@ public final class JobsView implements View {
     name.setMaxWidth(96);
     Label text = Controls.compactLabel(Formats.identifierPreview(value), "mono");
     text.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
-    HBox.setHgrow(text, Priority.ALWAYS);
     Button copy =
         Controls.iconButton(
             Icons.of(Glyph.COPY, 16),
@@ -573,9 +565,9 @@ public final class JobsView implements View {
   /** A job: the glyph of where it runs and its name; the summary is the tooltip. */
   private static final class JobCell extends ListCell<JobInfo> {
     private final JobsModel model;
-    private final StackPane glyph = new StackPane();
+    private final StackPane glyph = Page.lead();
     private final Label name = Controls.compactLabel("", "name", "latin");
-    private final HBox box = Controls.row(12, glyph, name);
+    private final HBox box = Page.row(glyph, name);
     private final Tooltip tip = Controls.tip("");
 
     JobCell(JobsModel model) {

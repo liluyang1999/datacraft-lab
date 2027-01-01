@@ -369,6 +369,25 @@ class SettingsModelTest {
   }
 
   @Test
+  void aFieldThatIsStillWrongIsReportedAgain() {
+    // The view moves the focus to the field when it is reported, so a second press of the same
+    // button has to report it a second time.
+    model.name().set("  ");
+    var reported = new java.util.ArrayList<SettingsModel.Field>();
+    model
+        .invalidField()
+        .addListener(
+            (property, before, field) -> {
+              if (field != null) {
+                reported.add(field);
+              }
+            });
+    assertTrue(model.save().isCompletedExceptionally());
+    assertTrue(model.save().isCompletedExceptionally());
+    assertEquals(List.of(SettingsModel.Field.NAME, SettingsModel.Field.NAME), reported);
+  }
+
+  @Test
   void eachInvalidFieldIsNamedAndItsValueStaysOutOfTheMessage() {
     record Wrong(StringProperty property, String value, SettingsModel.Field field) {}
     for (Wrong wrong :

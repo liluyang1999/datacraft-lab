@@ -33,10 +33,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javafx.scene.AccessibleAttribute;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -151,6 +155,10 @@ class MainWindowTest {
     Drawer opened = onFx(() -> find(root, Drawer.class).getFirst());
     waitUntil("the local receipt is loaded", () -> shows(opened, "触发运行") || shows(opened, "核对运行"));
     return opened;
+  }
+
+  private static String accessibleName(Button button) {
+    return button.getAccessibleText() == null ? "" : button.getAccessibleText();
   }
 
   private static void fireButton(Parent root, String text) {
@@ -307,6 +315,67 @@ class MainWindowTest {
     } finally {
       release.countDown();
     }
+  }
+
+  @Test
+  void aRunOfAPausedPipelineSaysThatItWaitsForTheSchedule() {
+    String dag = "datacraft_sftp_ingest"; // paused, as every pipeline is on a new deployment
+    backends.airflow.on(
+        "POST /api/v2/dags/" + dag + "/dagRuns",
+        request ->
+            StubServer.Answer.json(
+                200,
+                """
+                {"dag_run_id":"%s","dag_id":"%s","state":"queued","run_type":"manual",
+                 "run_after":"2026-10-27T10:00:00Z","conf":{},
+                 "queued_at":"2026-10-27T10:00:00Z","start_date":null,
+                 "end_date":null,"duration":null}
+                """
+                    .formatted(request.runId(), dag)));
+    backends.airflow.on(
+        "PATCH /api/v2/dags/" + dag,
+        request -> {
+          // From now on the list says what was asked for.
+          backends.airflow.on(
+              "GET /api/v2/dags",
+              200,
+              """
+              {"total_entries":1,"dags":[{"dag_id":"%s","dag_display_name":"%s","is_paused":false,
+               "description":null,"timetable_summary":null,"tags":[],"has_import_errors":false,
+               "next_dagrun_run_after":null}]}
+              """
+                  .formatted(dag, dag));
+          return StubServer.Answer.json(200, "{}");
+        });
+    Parent root = root();
+    go(Destination.PIPELINES);
+    waitUntil("the first DAG is loaded", () -> pickableRuns(root) == 12);
+    Drawer drawer = onFx(() -> find(root, Drawer.class).getFirst());
+    openTrigger(root, dag);
+    waitUntil("the receipt is read", () -> shows(drawer, "触发运行"));
+    assertTrue(onFx(() -> shows(drawer, "调度已暂停，恢复后才会运行")));
+    snapshot(scene(), "trigger-paused-light");
+    fireButton(drawer, "触发运行");
+    waitUntil("the run is accepted", () -> shows(root, dag + "：已排队，恢复调度后才会运行。"));
+
+    openTrigger(root, dag);
+    waitUntil("the receipt is read again", () -> shows(drawer, "触发运行"));
+    fireButton(drawer, "恢复调度");
+    waitUntil("nothing holds the run back", () -> !shows(drawer, "调度已暂停，恢复后才会运行"));
+    fireButton(drawer, "触发运行");
+    waitUntil("the run is confirmed", () -> shows(root, "已确认触发 " + dag));
+  }
+
+  private void openTrigger(Parent root, String dag) {
+    onFx(
+        () ->
+            find(root, Button.class).stream()
+                .filter(button -> accessibleName(button).equals("触发运行 " + dag))
+                .filter(FxTesting::visible)
+                .findFirst()
+                .orElseThrow()
+                .fire());
+    settle();
   }
 
   @Test
@@ -859,12 +928,12 @@ class MainWindowTest {
         "the outcome is a success mark with the metrics as figures",
         () ->
             find(root, RunMark.class).stream().anyMatch(mark -> "success".equals(mark.tone()))
-                && shows(root, "1.2 万")
-                && shows(root, "1.8 MB"));
+                && shows(root, "12,480")
+                && shows(root, "1.8 MiB"));
     onFx(
         () -> {
           List<Window> existing = List.copyOf(Window.getWindows());
-          button(root, "指标详情").fire();
+          button(root, "结果详情").fire();
           List<Window> opened =
               Window.getWindows().stream()
                   .filter(candidate -> !existing.contains(candidate))
@@ -873,6 +942,7 @@ class MainWindowTest {
             assertEquals(1, opened.size());
             TextArea detail =
                 find(opened.getFirst().getScene().getRoot(), TextArea.class).getFirst();
+            assertTrue(detail.getText().startsWith("Profiled 12,480 rows in 6 columns"));
             assertTrue(detail.getText().contains("rows = 12480"));
             assertFalse(detail.isEditable());
           } finally {
@@ -986,6 +1056,65 @@ class MainWindowTest {
         null);
   }
 
+  /** Lists below each other read as one table: their names, marks and actions share columns. */
+  @Test
+  void rowsOfAPageShareTheirColumns() {
+    Parent root = root();
+    waitUntil(
+        "the overview lists pipelines and recent runs",
+        () ->
+            root.lookupAll(".lane").size() == 3 && !root.lookupAll(".recent-row .name").isEmpty());
+    settle();
+    onFx(
+        () -> {
+          assertEquals(1, leftEdges(root, ".lane .name", ".recent-row .name").size());
+          assertEquals(1, leftEdges(root, ".lane .status-ring", ".recent-row .status-ring").size());
+          // The time line ends where the play buttons end: on the sheet's inner edge.
+          double edge = rightEdge(root.lookup(".time-strip"));
+          for (Node play : root.lookupAll(".lane .icon-button .icon")) {
+            assertEquals(edge, rightEdge(play), 4, "a play button");
+          }
+        });
+
+    go(Destination.MONITOR);
+    waitUntil(
+        "the monitor lists tasks and pools",
+        () -> shows(root, "default_pool") && shows(root, "一切正常") && shows(root, "csv_to_parquet"));
+    settle();
+    onFx(
+        () ->
+            assertEquals(
+                1,
+                Stream.of("一切正常", "default_pool", "datacraft_spark_etl")
+                    .map(name -> Math.round(leftEdge(shown(root, name))))
+                    .distinct()
+                    .count(),
+                "what each row names begins on one line"));
+  }
+
+  private static Set<Long> leftEdges(Parent root, String... selectors) {
+    return Stream.of(selectors)
+        .flatMap(selector -> root.lookupAll(selector).stream())
+        .filter(FxTesting::visible)
+        .map(node -> Math.round(leftEdge(node)))
+        .collect(Collectors.toSet());
+  }
+
+  private static double leftEdge(Node node) {
+    return node.localToScene(node.getLayoutBounds()).getMinX();
+  }
+
+  private static double rightEdge(Node node) {
+    return node.localToScene(node.getLayoutBounds()).getMaxX();
+  }
+
+  private static Label shown(Parent root, String text) {
+    return find(root, Label.class).stream()
+        .filter(label -> text.equals(label.getText()) && FxTesting.visible(label))
+        .findFirst()
+        .orElseThrow();
+  }
+
   @Test
   void pipelineActionsRemainVisibleAtTheMinimumWindowWidth() {
     Parent root = root();
@@ -1003,7 +1132,7 @@ class MainWindowTest {
           () -> {
             var actions =
                 find(root, Button.class).stream()
-                    .filter(button -> "触发运行".equals(button.getAccessibleText()))
+                    .filter(button -> accessibleName(button).startsWith("触发运行 "))
                     .filter(FxTesting::visible)
                     .toList();
             assertEquals(3, actions.size());
@@ -1104,7 +1233,7 @@ class MainWindowTest {
                 .flatMap(
                     lane ->
                         find(lane, Button.class).stream()
-                            .filter(button -> "触发运行".equals(button.getAccessibleText()))
+                            .filter(button -> accessibleName(button).startsWith("触发运行 "))
                             .findFirst())
                 .orElseThrow()
                 .fire());

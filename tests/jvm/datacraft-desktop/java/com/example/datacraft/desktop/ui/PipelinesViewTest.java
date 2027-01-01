@@ -243,6 +243,14 @@ class PipelinesViewTest {
                       row ->
                           row.getAccessibleText().startsWith("名称")
                               && row.getAccessibleRole() == AccessibleRole.BUTTON));
+          // The same two controls stand in every row: each names the pipeline it changes.
+          List<String> actions =
+              FxTesting.find(root, javafx.scene.control.ButtonBase.class).stream()
+                  .map(control -> String.valueOf(control.getAccessibleText()))
+                  .toList();
+          assertTrue(
+              actions.containsAll(List.of("触发运行 名称甲", "触发运行 名称乙", "调度开关 名称甲", "调度开关 名称乙")),
+              actions.toString());
         });
   }
 

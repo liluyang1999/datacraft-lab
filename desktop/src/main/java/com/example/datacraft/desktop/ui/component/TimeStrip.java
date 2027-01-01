@@ -23,7 +23,7 @@ public final class TimeStrip extends Region {
   public record Mark(String key, String tone, Instant at, String description, int lane) {}
 
   static final double LANE_HEIGHT = 26;
-  static final double LEFT = 32;
+  static final double LEFT = Page.LEAD + Page.ROW_GAP;
   static final double DOT = 5.5;
 
   private final Line[] lanes = {new Line(), new Line()};
@@ -43,7 +43,7 @@ public final class TimeStrip extends Region {
       lane.getStyleClass().add("strip-lane");
       lane.setManaged(false);
     }
-    start.getStyleClass().add("caption");
+    start.getStyleClass().addAll("caption", "latin");
     end.getStyleClass().add("caption");
     getChildren().addAll(lanes);
     getChildren().addAll(glyphs);
@@ -103,7 +103,7 @@ public final class TimeStrip extends Region {
   @Override
   protected void layoutChildren() {
     double width = getWidth();
-    double right = width - 8;
+    double right = width;
     for (int lane = 0; lane < 2; lane++) {
       double y = LANE_HEIGHT / 2 + lane * LANE_HEIGHT;
       lanes[lane].setStartX(LEFT);
@@ -112,7 +112,9 @@ public final class TimeStrip extends Region {
       lanes[lane].setEndY(y);
       Node glyph = glyphs[lane];
       glyph.autosize();
-      glyph.relocate(0, y - glyph.getLayoutBounds().getHeight() / 2);
+      glyph.relocate(
+          (Page.LEAD - glyph.getLayoutBounds().getWidth()) / 2,
+          y - glyph.getLayoutBounds().getHeight() / 2);
     }
     long span = Math.max(1, now.toEpochMilli() - from.toEpochMilli());
     for (int index = 0; index < marks.size(); index++) {

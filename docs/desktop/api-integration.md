@@ -34,8 +34,8 @@
 - 引擎 `/status` 缺少运行列表、启动时间或必需计数，计数越界、为负或并发上限为零时，按协议异常处理，
   保留上次有效状态并提醒。404 表示旧引擎，清空状态和版本。Compose 演练还会用真实凭据核对监控请求与计数恒等式。
 - 指标值在协议里是字符串（如 `"rows":"2"`），界面按键名格式化：`durationMillis` 显示为时长，
-  `bytes` 显示为大小；`rows`、`columns`、`expectedRows`、`blankCells`、`blankRows`、`duplicateRows` 的小计数按千分位，大计数可缩写为万、亿或科学计数法。
-  “指标详情”保留全部原始键和值，复制不使用缩写后的显示值；未知指标不按计数猜测转换。
+  `bytes` 显示为大小；`rows`、`columns`、`expectedRows`、`blankCells`、`blankRows`、`duplicateRows` 不到一百万时按千分位写全，更大的缩写为万、亿或科学计数法。
+  “结果详情”保留完整消息与全部原始键和值，复制不使用缩写后的显示值；未知指标不按计数猜测转换。
 
 ## Airflow REST API v2（`AirflowClient`）
 

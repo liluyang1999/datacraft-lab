@@ -73,7 +73,10 @@ public final class Labels {
       case "scheduled" -> "定时";
       case "backfill" -> "回填";
       case "asset_triggered" -> "资产触发";
-      default -> runType == null ? "" : runType;
+      case "asset_materialization" -> "资产生成";
+      case "operator_triggered" -> "流水线触发";
+      case "" -> "";
+      default -> "其他方式";
     };
   }
 

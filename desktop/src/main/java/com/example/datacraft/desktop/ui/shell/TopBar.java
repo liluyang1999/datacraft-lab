@@ -19,6 +19,6 @@ final class TopBar extends HBox {
             tabs,
             Controls.grow(),
             connection,
-            Controls.iconButton(Icons.refresh(), "刷新（Ctrl+R）", refresh));
+            Controls.flush(Controls.iconButton(Icons.refresh(), "刷新（Ctrl+R）", refresh)));
   }
 }

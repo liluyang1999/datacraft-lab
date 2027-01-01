@@ -89,10 +89,10 @@ public final class Beside extends Region {
     if (inOneLine(width)) {
       double line = lineWidth();
       double wordsHigh = words.prefHeight(line);
-      // On the line the bars stand on, where the eye already is.
+      // Level with the middle of the figure: the sheet then has the same room above and below both.
       words.resizeRelocate(
           snapPositionX(left + wide + ACROSS),
-          snapPositionY(top + Math.max(0, high - wordsHigh)),
+          snapPositionY(top + Math.max(0, high - wordsHigh) / 2),
           line,
           wordsHigh);
     } else {

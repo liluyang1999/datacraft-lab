@@ -6,10 +6,12 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.value.ObservableStringValue;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ToggleButton;
@@ -17,6 +19,7 @@ import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -98,6 +101,15 @@ public final class Controls {
     return button;
   }
 
+  /** Like {@link #details}, as a glyph alone: for figures whose words are one click away. */
+  public static Button detailsIcon(
+      String action, String title, ObservableStringValue detail, BiConsumer<String, String> show) {
+    Button button = details(action, title, detail, show, "quiet", "icon-button");
+    button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+    button.setAccessibleText(action);
+    return button;
+  }
+
   /**
    * Like {@link #details}, for a reason the user can act on: the button itself says it, shortened
    * when a server had more to say.
@@ -148,6 +160,29 @@ public final class Controls {
     button.setAccessibleText(action);
     button.setOnAction(event -> run.run());
     return button;
+  }
+
+  /** What a quiet button, and an icon alone, keep free around their words or glyph. */
+  private static final double QUIET_INSET = 10;
+
+  private static final double ICON_INSET = 8;
+
+  /**
+   * Lets a control without a fill of its own end where its row ends: its words or its glyph stand
+   * on that edge, and only the fill of its hover reaches beyond.
+   */
+  public static <T extends Region> T flush(T control) {
+    boolean icon = control.getStyleClass().contains("icon-button");
+    Insets beyond = new Insets(0, icon ? -ICON_INSET : -QUIET_INSET, 0, 0);
+    HBox.setMargin(control, beyond);
+    GridPane.setMargin(control, beyond);
+    return control;
+  }
+
+  /** Like {@link #flush}, for a quiet button that begins a line of a column. */
+  public static <T extends Region> T flushLeft(T control) {
+    VBox.setMargin(control, new Insets(0, 0, 0, -QUIET_INSET));
+    return control;
   }
 
   public static Region grow() {

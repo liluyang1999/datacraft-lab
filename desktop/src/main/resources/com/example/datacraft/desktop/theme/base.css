@@ -282,6 +282,7 @@
 
 .button.danger {
     -fx-background-color: transparent;
+    -fx-padding: 0 10 0 10;
     -fx-text-fill: -dc-failed-text;
 }
 
@@ -326,6 +327,14 @@
 
 .menu-button.quiet {
     -fx-background-color: transparent;
+}
+
+.menu-button.quiet > .label {
+    -fx-padding: 0 4 0 10;
+}
+
+.menu-button.quiet > .arrow-button {
+    -fx-padding: 0 10 0 4;
 }
 
 .menu-button.quiet:hover {
@@ -505,6 +514,11 @@
     -fx-text-fill: -dc-text;
     -fx-background-color: transparent;
     -fx-padding: 0 10 0 10;
+}
+
+/* Nothing chosen: the default reads like the prompt of an empty field. */
+.combo-box:unset > .list-cell {
+    -fx-text-fill: -dc-prompt;
 }
 
 .combo-box > .arrow-button {
@@ -827,7 +841,7 @@
 /* The rows of a sheet lie edge to edge: a detail among them does not need its own height. */
 .component-row {
     -fx-min-height: 24px;
-    -fx-spacing: 10;
+    -fx-spacing: 12;
     -fx-alignment: center-left;
 }
 
@@ -1149,10 +1163,10 @@
 .alert-mark,
 .status-mark {
     -fx-background-radius: 999;
-    -fx-min-width: 24px;
-    -fx-max-width: 24px;
-    -fx-min-height: 24px;
-    -fx-max-height: 24px;
+    -fx-min-width: 20px;
+    -fx-max-width: 20px;
+    -fx-min-height: 20px;
+    -fx-max-height: 20px;
 }
 
 .alert-row.failed .alert-mark,
@@ -1236,6 +1250,7 @@
 /* In a dialog the action stands among filled buttons, so it has a fill of its own. */
 .dialog-pane .button.danger {
     -fx-background-color: -dc-failed-wash;
+    -fx-padding: 0 14 0 14;
 }
 
 .dialog-pane .button.danger:hover {

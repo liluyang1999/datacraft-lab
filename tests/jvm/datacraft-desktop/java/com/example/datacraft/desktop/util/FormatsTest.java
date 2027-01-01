@@ -42,11 +42,13 @@ class FormatsTest {
 
   @Test
   void compactMetricsOnlyAbbreviateKnownCounts() {
-    assertEquals("1.2 万", Formats.compactMetric("rows", "12000"));
+    assertEquals("12,480", Formats.compactMetric("rows", "12480"), "the count itself is as short");
+    assertEquals("999,999", Formats.compactMetric("rows", "999999"));
+    assertEquals("100.0 万", Formats.compactMetric("rows", "1000000"));
     assertEquals("1.2 亿", Formats.compactMetric("expectedRows", "120000000"));
     for (String key : List.of("blankCells", "blankRows", "duplicateRows")) {
-      assertEquals("1.2 万", Formats.compactMetric(key, "12480"), key);
-      assertEquals("12,480", Formats.metric(key, "12480"), key);
+      assertEquals("124.8 万", Formats.compactMetric(key, "1248000"), key);
+      assertEquals("1,248,000", Formats.metric(key, "1248000"), key);
     }
     assertEquals("9999.9 万", Formats.compactCount(99_999_499));
     assertEquals("1.0 亿", Formats.compactCount(99_999_500));
@@ -77,8 +79,8 @@ class FormatsTest {
   @Test
   void sizesAndCounts() {
     assertEquals("512 B", Formats.bytes(512));
-    assertEquals("1.5 KB", Formats.bytes(1536));
-    assertEquals("64 MB", Formats.bytes(64L * 1024 * 1024));
+    assertEquals("1.5 KiB", Formats.bytes(1536));
+    assertEquals("64 MiB", Formats.bytes(64L * 1024 * 1024));
     assertEquals("1,234,567", Formats.thousands(1_234_567));
     assertEquals("12 ms", Formats.latency(Duration.ofMillis(12)));
   }
@@ -86,7 +88,7 @@ class FormatsTest {
   @Test
   void metricsAreFormattedByTheirKey() {
     assertEquals("1.2 s", Formats.metric("durationMillis", "1234"));
-    assertEquals("2.0 KB", Formats.metric("bytes", "2048"));
+    assertEquals("2.0 KiB", Formats.metric("bytes", "2048"));
     assertEquals("12,000", Formats.metric("rows", "12000"));
     assertEquals("abc", Formats.metric("rows", "abc"));
     assertEquals("3.5.1", Formats.metric("sparkVersion", "3.5.1"));
@@ -103,7 +105,8 @@ class FormatsTest {
     assertEquals(
         "09:58:07", Formats.when(Instant.parse("2026-10-27T09:58:07Z"), now, ZoneOffset.UTC));
     assertEquals(
-        "10-26 18:05", Formats.when(Instant.parse("2026-10-26T18:05:00Z"), now, ZoneOffset.UTC));
+        "10-26\u200218:05",
+        Formats.when(Instant.parse("2026-10-26T18:05:00Z"), now, ZoneOffset.UTC));
   }
 
   @Test
@@ -153,10 +156,10 @@ class FormatsTest {
 
   @Test
   void roundingMovesOnToTheNextUnitInsteadOfOverflowingItsOwn() {
-    assertEquals("1.0 MB", Formats.bytes(1_048_575));
-    assertEquals("10 KB", Formats.bytes(10_235));
-    assertEquals("9.9 KB", Formats.bytes(10_137));
-    assertEquals("1023 KB", Formats.bytes(1_047_552));
+    assertEquals("1.0 MiB", Formats.bytes(1_048_575));
+    assertEquals("10 KiB", Formats.bytes(10_235));
+    assertEquals("9.9 KiB", Formats.bytes(10_137));
+    assertEquals("1023 KiB", Formats.bytes(1_047_552));
     assertEquals("9.9 s", Formats.duration(Duration.ofMillis(9_949)));
     assertEquals("10 s", Formats.duration(Duration.ofMillis(9_950)));
     assertEquals("10 s", Formats.duration(Duration.ofMillis(9_999)));

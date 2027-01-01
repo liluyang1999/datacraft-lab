@@ -22,7 +22,7 @@ class BesideTest {
     assertEquals(48, both.prefHeight(420));
     layout(420);
     assertEquals(224, words.getLayoutX());
-    assertEquals(24, words.getLayoutY(), "they end where the figure ends");
+    assertEquals(12, words.getLayoutY(), "they stand level with the middle of the figure");
     assertEquals(1, rows());
   }
 

@@ -134,6 +134,23 @@ class JobsModelTest {
   }
 
   @Test
+  void whoeverHearsThatAJobRunsKnowsSinceWhen() {
+    var since = new java.util.ArrayList<java.time.Instant>();
+    model
+        .running()
+        .addListener(
+            (property, before, now) -> {
+              if (now) {
+                since.add(model.runningSince().get());
+              }
+            });
+    select("noop");
+    model.run();
+    assertEquals(1, since.size());
+    assertTrue(since.getFirst() != null, "the view would show the time of the job before");
+  }
+
+  @Test
   void aNewRunDoesNotKeepShowingTheResultOfTheOneBefore() throws Exception {
     backends.engine.on(
         "POST /jobs/noop/runs",

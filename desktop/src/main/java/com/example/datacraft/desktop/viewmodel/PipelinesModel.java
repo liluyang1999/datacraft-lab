@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +96,8 @@ public final class PipelinesModel implements Visibility {
   private final Poller<RunTasks> taskPoller;
   private boolean visible;
   private int pausesInFlight;
+  // The newest change of each DAG that Airflow has not answered yet.
+  private final Map<String, CompletableFuture<Void>> pauses = new HashMap<>();
   private Session.Connection active;
   private DagRun confirmed;
   // The selected run as last read: it may leave the page of recent runs while it is looked at.
@@ -193,6 +196,7 @@ public final class PipelinesModel implements Visibility {
                   active = connection.orElse(null);
                   connectionGeneration++;
                   pausesInFlight = 0;
+                  pauses.clear();
                   connected.set(connection.isPresent());
                   dagProblem.set("");
                   dagCoverage.set("");
@@ -454,30 +458,42 @@ public final class PipelinesModel implements Visibility {
    * Pauses or resumes a DAG; the switch moves at once and moves back if Airflow refuses. The DAG
    * list is not polled while the change is on its way: a poll that started before it would answer
    * with the old state and move the switch back. Polling resumes, with a fresh read, once every
-   * change has been answered.
+   * change has been answered. A second change of the same DAG waits for the answer to the first:
+   * two requests on their way at once may arrive in the other order, and the older one would win.
    */
   public CompletableFuture<Void> setPaused(String dagId, boolean paused) {
     long generation = connectionGeneration;
     replaceDag(dagId, paused);
     pausesInFlight++;
     dagPoller.stop();
-    return service
-        .setPaused(dagId, paused)
-        .whenComplete(
-            (ignored, failure) ->
-                ui.execute(
-                    () -> {
-                      if (generation != connectionGeneration) {
-                        return;
-                      }
-                      if (failure != null) {
-                        replaceDag(dagId, !paused);
-                      }
-                      pausesInFlight--;
-                      if (pausesInFlight == 0 && visible) {
-                        dagPoller.start();
-                      }
-                    }));
+    CompletableFuture<Void> earlier = pauses.get(dagId);
+    CompletableFuture<Void> change =
+        earlier == null
+            ? service.setPaused(dagId, paused)
+            : earlier
+                .handleAsync((done, failure) -> generation == connectionGeneration, ui::execute)
+                .thenCompose(
+                    connected ->
+                        connected
+                            ? service.setPaused(dagId, paused)
+                            : CompletableFuture.failedFuture(
+                                new IllegalStateException("the connection changed")));
+    pauses.put(dagId, change);
+    return change.whenComplete(
+        (ignored, failure) ->
+            ui.execute(
+                () -> {
+                  if (generation != connectionGeneration) {
+                    return;
+                  }
+                  if (pauses.remove(dagId, change) && failure != null) {
+                    replaceDag(dagId, !paused);
+                  }
+                  pausesInFlight--;
+                  if (pausesInFlight == 0 && visible) {
+                    dagPoller.start();
+                  }
+                }));
   }
 
   private void replaceDag(String dagId, boolean paused) {

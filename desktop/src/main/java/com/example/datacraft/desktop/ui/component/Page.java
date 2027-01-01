@@ -28,6 +28,15 @@ public final class Page {
   /** Between two sheets side by side. */
   public static final double GUTTER = 16;
 
+  /** The column a row's picture stands in, so that all names of a page begin on one line. */
+  public static final double LEAD = 20;
+
+  /** Between the parts of a row. */
+  public static final double ROW_GAP = 12;
+
+  /** The names of rows whose figures stand in columns of their own. */
+  public static final double NAME_WIDTH = 220;
+
   private Page() {}
 
   /** A page that scrolls as a whole. */
@@ -106,6 +115,25 @@ public final class Page {
     sheet.setSpacing(spacing);
     sheet.getStyleClass().add("roomy");
     return sheet;
+  }
+
+  /**
+   * The place of a row's picture (a glyph, a ring, a mark), centred in a column of fixed width.
+   * Whatever its size, what follows it lines up with every other row.
+   */
+  public static StackPane lead(Node... picture) {
+    StackPane lead = new StackPane(picture);
+    lead.setMinWidth(LEAD);
+    lead.setPrefWidth(LEAD);
+    lead.setMaxWidth(LEAD);
+    return lead;
+  }
+
+  /** A row of a sheet: the picture, the name, what there is to know about it, what can be done. */
+  public static HBox row(Node lead, Node... parts) {
+    HBox row = Controls.row(ROW_GAP, lead);
+    row.getChildren().addAll(parts);
+    return row;
   }
 
   /** The few words in place of rows that are not there. */

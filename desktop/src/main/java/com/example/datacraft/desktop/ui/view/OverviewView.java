@@ -1,5 +1,6 @@
 package com.example.datacraft.desktop.ui.view;
 
+import com.example.datacraft.desktop.api.RunTone;
 import com.example.datacraft.desktop.service.BackendStatus;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Donut;
@@ -21,6 +22,7 @@ import com.example.datacraft.desktop.viewmodel.OverviewModel.Mix;
 import com.example.datacraft.desktop.viewmodel.OverviewModel.RecentItem;
 import com.example.datacraft.desktop.viewmodel.StatusModel;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.function.Consumer;
@@ -32,7 +34,6 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tooltip;
-import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
@@ -104,7 +105,11 @@ public final class OverviewView implements View {
 
     VBox lanes = new VBox();
     var laneRows =
-        Rows.bind(lanes, model.dags(), () -> lane(openPipeline, triggerPipeline), this::updateLane);
+        Rows.bind(
+            lanes,
+            model.dags(),
+            () -> new SummaryLane(openPipeline, triggerPipeline),
+            (lane, dag) -> lane.show(dag, clock.instant()));
     Button coverage =
         Controls.details("仅部分流水线", "流水线范围", model.coverage(), dialogs::details, "notice");
     VBox pipelines =
@@ -130,8 +135,7 @@ public final class OverviewView implements View {
     javafx.collections.ObservableList<RecentItem> newest =
         javafx.collections.FXCollections.observableArrayList();
     var rows =
-        Rows.bind(
-            recentRows, newest, () -> recentRow(openPipeline, openJob), this::updateRecentRow);
+        Rows.bind(recentRows, newest, () -> new RecentRow(openPipeline, openJob), RecentRow::show);
     Runnable showStrip =
         () -> {
           strip.set(marks(), clock.instant(), oldest());
@@ -180,13 +184,9 @@ public final class OverviewView implements View {
     Label latency = Controls.label("", "figure");
     Label state = Controls.compactLabel("", "caption");
     var detail = Bindings.createStringBinding(() -> value.getValue().summary(), value);
-    // A quiet glyph at the end: the tile stays a figure, the words are one click away.
-    Button details =
-        Controls.details("连接详情", name, detail, dialogs::details, "quiet", "icon-button");
-    details.setContentDisplay(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY);
-    details.setAccessibleText("连接详情");
+    Button details = Controls.detailsIcon("连接详情", name, detail, dialogs::details);
     HBox tile = tile(ring, new VBox(title, latency, state));
-    tile.getChildren().add(details);
+    tile.getChildren().add(Controls.flush(details));
     Runnable show =
         () -> {
           BackendStatus status = value.getValue();
@@ -248,58 +248,22 @@ public final class OverviewView implements View {
     return tile;
   }
 
-  private HBox lane(Consumer<String> openPipeline, Consumer<String> triggerPipeline) {
-    StackPane schedule = new StackPane();
-    Tooltip scheduleTip = new Tooltip();
-    Tooltip.install(schedule, scheduleTip);
-    schedule.setUserData(scheduleTip);
-    Label name = Controls.compactLabel("", "name", "latin");
-    name.setMinWidth(80);
-    name.setPrefWidth(220);
-    name.setMaxWidth(220);
-    RunBars bars = RunBars.compact(OverviewModel.RIBBON);
-    StatusRing last = StatusRing.dot();
-    Label ago = Controls.label("", "secondary");
-    ago.setMinWidth(88);
-    Label paused = Controls.chip(Glyph.PAUSE, "已暂停");
-    Button play = Controls.iconButton(Icons.of(Glyph.PLAY), "触发运行", () -> {});
-    play.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
-    HBox row = Controls.row(14, schedule, name, bars, last, ago, Controls.grow(), paused, play);
-    row.getStyleClass().add("lane");
-    play.setOnAction(
-        event -> {
-          if (row.getUserData() instanceof DagRow dag) {
-            triggerPipeline.accept(dag.dagId());
-          }
-        });
-    Controls.activatable(
-        row,
-        () -> {
-          if (row.getUserData() instanceof DagRow dag) {
-            openPipeline.accept(dag.dagId());
-          }
-        });
-    return row;
-  }
+  /** A lane that only says when its schedule is off: the switch for it is on the pipelines page. */
+  private static final class SummaryLane extends Lane {
+    private final Label paused = Page.collapsing(Controls.chip(Glyph.PAUSE, "已暂停"));
 
-  private void updateLane(HBox row, DagRow dag) {
-    var children = row.getChildren();
-    StackPane schedule = (StackPane) children.get(0);
-    boolean manual = dag.dag().schedule() == null || dag.dag().schedule().isBlank();
-    schedule.getChildren().setAll(Icons.of(manual ? Glyph.MANUAL : Glyph.CLOCK, 18));
-    ((Tooltip) schedule.getUserData()).setText(Labels.schedule(dag.dag().schedule()));
-    ((Label) children.get(1)).setText(dag.dag().displayName());
-    ((RunBars) children.get(2)).set(Segments.ofDagRuns(dag.runs(), clock.instant()));
-    StatusRing last = (StatusRing) children.get(3);
-    Label ago = (Label) children.get(4);
-    LastRun.show(dag, last, ago, clock.instant());
-    row.setAccessibleText(LastRun.describe(dag, last, ago));
-    Node paused = children.get(6);
-    paused.setVisible(dag.dag().paused());
-    paused.setManaged(dag.dag().paused());
-    row.getStyleClass().remove("paused");
-    if (dag.dag().paused()) {
-      row.getStyleClass().add("paused");
+    SummaryLane(Consumer<String> openPipeline, Consumer<String> triggerPipeline) {
+      super(
+          OverviewModel.RIBBON,
+          dag -> openPipeline.accept(dag.dagId()),
+          dag -> triggerPipeline.accept(dag.dagId()));
+      addBeforeTrigger(paused);
+    }
+
+    @Override
+    void show(DagRow dag, Instant now) {
+      super.show(dag, now);
+      paused.setVisible(dag.dag().paused());
     }
   }
 
@@ -326,49 +290,56 @@ public final class OverviewView implements View {
   private String oldest() {
     return model.recent().stream()
         .flatMap(item -> item.startedAt().stream())
-        .min(java.time.Instant::compareTo)
+        .min(Instant::compareTo)
         .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
         .orElse("");
   }
 
-  private HBox recentRow(Consumer<String> openPipeline, Consumer<String> openJob) {
-    StackPane kind = new StackPane();
-    StatusRing state = StatusRing.dot();
-    Label name = Controls.compactLabel("", "name", "latin");
-    HBox.setHgrow(name, Priority.ALWAYS);
-    Label duration = Controls.compactLabel("", "secondary", "latin");
-    duration.setMinWidth(96);
-    duration.setAlignment(Pos.CENTER_RIGHT);
-    Label time = Controls.label("", "secondary");
-    time.setMinWidth(96);
-    time.setAlignment(Pos.CENTER_RIGHT);
-    HBox row = Controls.row(14, kind, name, duration, time, state);
-    row.getStyleClass().addAll("recent-row", "clickable");
-    Controls.activatable(
-        row,
-        () -> {
-          if (row.getUserData() instanceof RecentItem item) {
-            (item.pipeline() ? openPipeline : openJob).accept(item.name());
-          }
-        });
-    return row;
-  }
+  /**
+   * A run by name. Its figures stand in the columns of the lanes above: how long it took under the
+   * bars, which draw the same, then how it ended and when it began.
+   */
+  private final class RecentRow extends HBox {
+    private final StackPane kind = Page.lead();
+    private final Label name = Controls.compactLabel("", "name", "latin");
+    private final Label duration = Controls.label("", "secondary", "latin");
+    private final StatusRing state = StatusRing.dot();
+    private final Label time = Controls.label("", "secondary", "latin");
+    private RecentItem item;
 
-  private void updateRecentRow(HBox row, RecentItem item) {
-    var children = row.getChildren();
-    ((StackPane) children.get(0))
-        .getChildren()
-        .setAll(Icons.of(item.pipeline() ? Glyph.PIPELINES : Glyph.JOBS, 18));
-    ((Label) children.get(1)).setText(item.name());
-    ((Label) children.get(2)).setText(item.duration().map(Formats::duration).orElse(""));
-    Label time = (Label) children.get(3);
-    time.setText(
-        item.startedAt()
-            .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
-            .orElse(
-                item.tone() == com.example.datacraft.desktop.api.RunTone.WAITING ? "未开始" : "开始未知"));
-    ((StatusRing) children.get(4)).set(Tones.of(item.tone()), item.state());
-    row.setAccessibleText(item.name() + " " + item.state() + " " + time.getText());
+    RecentRow(Consumer<String> openPipeline, Consumer<String> openJob) {
+      super(Page.ROW_GAP);
+      setAlignment(Pos.CENTER_LEFT);
+      getStyleClass().addAll("recent-row", "clickable");
+      name.setMinWidth(80);
+      name.setPrefWidth(Page.NAME_WIDTH);
+      name.setMaxWidth(Page.NAME_WIDTH);
+      double bars = RunBars.compactWidth(OverviewModel.RIBBON);
+      duration.setMinWidth(bars);
+      duration.setPrefWidth(bars);
+      getChildren().addAll(kind, name, duration, state, time);
+      Controls.activatable(
+          this,
+          () -> {
+            if (item != null) {
+              (item.pipeline() ? openPipeline : openJob).accept(item.name());
+            }
+          });
+    }
+
+    void show(RecentItem shown) {
+      item = shown;
+      kind.getChildren().setAll(Icons.of(shown.pipeline() ? Glyph.PIPELINES : Glyph.JOBS, 18));
+      name.setText(shown.name());
+      duration.setText(shown.duration().map(Formats::duration).orElse(""));
+      time.setText(
+          shown
+              .startedAt()
+              .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
+              .orElse(shown.tone() == RunTone.WAITING ? "未开始" : "开始未知"));
+      state.set(Tones.of(shown.tone()), shown.state());
+      setAccessibleText(shown.name() + " " + shown.state() + " " + time.getText());
+    }
   }
 
   @Override

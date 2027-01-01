@@ -145,7 +145,7 @@ function overview() {
   const lanes = DAGS.map((dag) => `<div class="lane${dag.paused ? " paused" : ""}">${icon(dag.schedule)}
     <span class="name latin">${dag.id}</span>${bars(dag.runs, 10)}${dot(dag.tone)}<span class="secondary">${dag.when}</span>
     ${dag.paused ? `<span class="chip">Ⅱ 已暂停</span>` : "<span></span>"}
-    <button class="quiet-button icon-button" aria-label="触发运行" title="触发运行" data-detail="${dag.id}">${icon("play")}</button></div>`).join("");
+    <button class="quiet-button icon-button" aria-label="触发运行 ${dag.id}" title="触发运行" data-detail="${dag.id}">${icon("play")}</button></div>`).join("");
   const dots = (marks, top) => marks.map(([at, tone]) =>
     `<span class="mark" style="left:calc(32px + (100% - 32px) * ${at / 100});top:${top}px;background:var(--dc-${tone})"></span>`).join("");
   const recent = [["jobs", "csv-profile", "success", "1.2 s", "20:57:50"], ["pipelines", "datacraft_spark_etl", "running", "", "20:54:00"],
@@ -159,9 +159,9 @@ function overview() {
     ${section("最近运行", `<div class="timeline"><span class="rail" style="top:9px"></span><span class="rail" style="top:35px"></span>
         ${icon("pipelines")}<span style="position:absolute;top:26px">${icon("jobs")}</span>
         ${dots([[0.5, "success"], [19, "failed"], [39, "success"], [59, "success"], [79, "failed"], [97, "success"], [99.5, "running"]], 10)}
-        ${dots([[99.7, "success"]], 36)}<span class="ends caption"><span>12-30 20:17</span><span>现在</span></span></div>
-      ${recent.map(([glyph, name, tone, took, at]) => `<div class="row clickable">${icon(glyph)}<span class="latin grow">${name}</span>
-        <span class="caption latin numeral">${took}</span><span class="secondary latin numeral">${at}</span>${dot(tone)}</div>`).join("")}`)}`;
+        ${dots([[99.7, "success"]], 36)}<span class="ends caption"><span class="latin">12-30 20:17</span><span>现在</span></span></div>
+      ${recent.map(([glyph, name, tone, took, at]) => `<div class="lane recent">${icon(glyph)}<span class="name latin">${name}</span>
+        <span class="secondary latin">${took}</span>${dot(tone)}<span class="secondary latin">${at}</span></div>`).join("")}`)}`;
 }
 
 function jobs() {
@@ -180,19 +180,19 @@ function jobs() {
         ${details("作业说明", "在 JVM 中统计一个 UTF-8 CSV 文件：行数、列数、字节数与 SHA-256", "作业说明")}</div>
       ${section("参数", `<div class="params">
           ${field('input <span class="text-failed">*</span>', "/opt/datacraft/data/input.csv", true, "CSV 文件在服务端的路径")}
-          ${field("header", `<span>默认（true）</span>${icon("chevron")}`, true, "首行是否为表头")}
+          ${field("header", `<span>默认 true</span>${icon("chevron")}`, false, "首行是否为表头")}
           ${field("delimiter", "默认 ,", false, "分隔符，一个字符；制表符写作 \\t")}
           ${field("expectedRows", "可不填", false, "期望的数据行数，不一致时运行失败")}
           ${field("maxBytes", "默认 64 MiB", false, "默认 67108864 字节")}</div>
-        <button class="quiet-button" style="margin:-8px 0 12px">${icon("plus")}添加参数</button><br>
+        <button class="quiet-button" style="margin:-8px 0 12px -10px">${icon("plus")}添加参数</button><br>
         <button class="primary">${icon("play")}运行作业</button>`,
         { sheet: "sheet roomy", extra: `${grow}<button class="quiet-button">预设${icon("chevron")}</button>` })}
       ${section("结果", `<div class="tile">${mark("success", "check", "big")}<div class="grow"><div class="text-success"><b>成功</b></div>
-          <div class="secondary latin">1.2 s</div></div>${details("结果详情", "成功\n耗时 1.2 s", "结果详情")}
-          ${details("指标详情", `rows = 12480\ncolumns = 6\nsha256 = ${digest}`, "指标详情")}</div>
-        <div class="metrics">${[["1.2 万", "行数"], ["6", "列数"], ["1.8 MB", "大小"]].map(([value, label]) =>
+          <div class="secondary latin">1.2 s</div></div>${details("运行结果",
+            `Profiled 12,480 rows in 6 columns\n\nrows = 12480\ncolumns = 6\nsha256 = ${digest}`, "结果详情")}</div>
+        <div class="metrics">${[["12,480", "行数"], ["6", "列数"], ["1.8 MiB", "大小"]].map(([value, label]) =>
           `<div><div class="metric">${value}</div><div class="caption">${label}</div></div>`).join("")}</div>
-        <div class="tile"><span class="caption">SHA-256</span><span class="grow mono">${digest.slice(0, 8)}…${digest.slice(-8)}</span>
+        <div class="tile"><span class="caption">SHA-256</span><span class="mono">${digest.slice(0, 8)}…${digest.slice(-8)}</span>
           <button class="quiet-button icon-button" aria-label="复制 SHA-256 原值" title="复制 SHA-256 原值">${icon("copy")}</button></div>`, { sheet: "sheet roomy" })}
       ${section("最近运行", bars("ssssfssss", 20), { sheet: "sheet roomy" })}
     </div></div>`;
@@ -207,7 +207,7 @@ function pipelines() {
   return `${section(null, DAGS.map((dag, index) => `<div class="lane${index === 0 ? " selected" : ""}${dag.paused ? " paused" : ""}">${icon(dag.schedule)}
       <span class="name latin">${dag.id}</span>${bars(dag.runs, 20)}${dot(dag.tone)}<span class="secondary">${dag.when}</span>
       <span class="switch${dag.paused ? "" : " on"}" title="${dag.paused ? "调度已暂停：点按恢复" : "调度中：点按暂停"}"></span>
-      <button class="quiet-button icon-button" aria-label="触发运行" title="触发运行" data-detail="${dag.id}">${icon("play")}</button></div>`).join(""))}
+      <button class="quiet-button icon-button" aria-label="触发运行 ${dag.id}" title="触发运行" data-detail="${dag.id}">${icon("play")}</button></div>`).join(""))}
     <section class="section"><div class="heading main-action"><span class="subject latin">datacraft_engine_jobs</span>${grow}
       <button class="primary" aria-label="${action[0]}" data-detail="${action[1]}">${icon(action[2])}${action[3]}</button></div>
     <div class="sheet roomy beside">${bars("ssssssssfsss", 25, true)}<div class="run-facts"><span class="chip">${dot("success")}成功</span>
@@ -258,18 +258,18 @@ function monitor() {
   ];
   if (attention) tasks.push(["waiting", "datacraft_review", "approve[2]", "等待输入", ""]);
   const alertRows = alerts.length
-    ? alerts.map(([level, glyph, title, detail, action]) => `<div class="row" style="min-height:52px">${mark(level, glyph)}
+    ? alerts.map(([level, glyph, title, detail, action]) => `<div class="row">${mark(level, glyph)}
         <div class="grow"><div>${title}</div><div class="caption">${detail}</div></div>
         <button class="quiet-button" aria-label="${title}" data-detail="${detail}">详情</button>${action ? `<button class="quiet-button" data-view="pipelines">${action}</button>` : ""}</div>`).join("")
     : `<div class="row">${mark("success", "check")}<span>一切正常</span></div>`;
   const figures = [[attention ? "45" : "42", "开始"], ["38", "成功"], ["3", "失败"], [attention ? "2" : "0", "拒绝"]];
   const component = (name, beat) => `<div class="component">${dot("success")}<span>${name}</span>${grow}<span class="caption">${beat}</span></div>`;
-  const latency = (glyph, name, samples, latest, spread, share, tone) => `<div class="latency-row">${icon(glyph)}<span>${name}</span>
+  const latency = (glyph, name, samples, latest, spread, share, tone) => `<div class="latency-row">${icon(glyph)}<span class="chart-name">${name}</span>
     ${spark(samples)}<div class="right" title="${spread}"><div class="metric">${latest}</div><div class="caption">最近</div></div>
     <div class="right"><div class="metric ${tone}">${share}</div><div class="caption">可用</div></div></div>`;
   const pool = (name, running, queued, slots) => {
     const free = Math.max(0, slots - running - queued);
-    return `<div class="row"><span class="latin" style="width:160px">${name}</span>
+    return `<div class="row">${dot(free === 0 ? "warning" : "success")}<span class="chart-name latin">${name}</span>
       <div class="meter bar grow"><i class="running" style="width:${(running / slots) * 100}%"></i><i class="waiting" style="width:${(Math.min(queued, slots - running) / slots) * 100}%"></i></div>
       <span class="caption numeral">空闲 ${free} / ${slots}</span>
       ${details("资源池详情", `${name}\n容量  ${slots}\n运行  ${running}\n排队  ${queued}\n空闲  ${free}`)}</div>`;
@@ -288,11 +288,11 @@ function monitor() {
     ${section("延迟", latency("engine", "引擎 API", engineSamples, "6 ms", "中位 6 ms\n最慢 17 ms", attention ? "94.8%" : "100.0%", attention ? "text-warning" : "text-success")
       + latency("airflow", "Airflow", airflowSamples, "7 ms", "中位 7 ms\n最慢 21 ms", "100.0%", "text-success"))}
     ${section("运行与等待", tasks.map(([tone, dag, task, label, time]) => `<div class="row clickable">${dot(tone)}
-      <span class="grow"><span class="latin">${dag}</span> <span class="secondary">› <span class="latin">${task}</span></span></span>
-      <span class="chip">${label}</span><span class="caption latin numeral">${time}</span></div>`).join(""), { extra: badge(tasks.length, "quiet") })}
+      <span class="long-name"><span class="latin">${dag}</span> <span class="secondary">› <span class="latin">${task}</span></span></span>
+      <span class="state"><span class="chip">${label}</span></span><span class="secondary latin">${time}</span></div>`).join(""), { extra: badge(tasks.length, "quiet") })}
     ${section("资源池", attention ? pool("default_pool", 16, 4, 16) : pool("default_pool", 2, 1, 16))}
     ${section("DAG 导入错误", attention
-      ? `<div class="row">${mark("failed", "cross")}<span class="grow latin">broken_dag.py</span><span class="caption">4 分钟前</span>
+      ? `<div class="row">${mark("failed", "cross")}<span class="long-name latin">broken_dag.py</span><span class="secondary grow">4 分钟前</span>
           <button class="quiet-button" aria-label="broken_dag.py" data-detail="broken_dag.py\nSyntaxError: invalid syntax">查看错误</button></div>`
       : `<div class="row">${mark("success", "check")}<span>全部可解析</span></div>`, { extra: badge(attention ? 1 : 0) })}`;
 }
@@ -305,8 +305,8 @@ function activity() {
       `<button aria-pressed="${index === 0}">${icon(glyph)}${name}</button>`).join("")}</span>${grow}
       <button class="quiet-button danger">${icon("trash")}清除</button></div>
     <div class="sheet grow">${events.map(([glyph, tone, text, at]) => `<div class="row clickable">
-      <span style="display:flex;--dc-text-secondary:var(--dc-${tone})">${icon(glyph)}</span><span class="grow">${text}</span>
-      <span class="secondary latin">${at}</span></div>`).join("")}</div>`;
+      <span style="display:flex;--dc-text-secondary:var(--dc-${tone})">${icon(glyph)}</span>
+      <span class="at secondary latin">${at}</span><span class="grow">${text}</span></div>`).join("")}</div>`;
 }
 
 function settings() {
@@ -333,7 +333,7 @@ function settings() {
       ${section("本机数据", `<div class="facts"><span class="secondary">位置</span><div class="local-data">
           <input class="input value latin" id="data-path" readonly aria-label="位置" value=".datacraft" title="C:\\Users\\you\\.datacraft">
           <button class="quiet-button icon-button" aria-label="打开文件夹" title="打开文件夹" data-detail="C:\\Users\\you\\.datacraft">${icon("folder")}</button></div>
-        <span class="secondary">占用</span><span class="latin">1.4 MB</span>
+        <span class="secondary">占用</span><span class="latin">1.4 MiB</span>
         <span class="secondary">缓存</span><span id="cache-counts" role="status">${cacheSummary()}</span></div>`,
         { sheet: "sheet roomy", extra: `${grow}<button class="quiet-button danger" id="clear-cache" ${state.cleared ? "disabled" : ""}>${icon("trash")}清除缓存</button>
           <button class="quiet-button icon-button" id="refresh-cache" aria-label="刷新本机数据" title="刷新本机数据（恢复样例）">${icon("refresh")}</button>` })}

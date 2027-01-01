@@ -81,9 +81,17 @@ public final class RunBars extends Region {
         });
   }
 
+  private static final double COMPACT_BAR = 6;
+  private static final double COMPACT_GAP = 2;
+
   /** The compact bars of a list row. */
   public static RunBars compact(int size) {
-    return new RunBars(size, 6, 2, 22);
+    return new RunBars(size, COMPACT_BAR, COMPACT_GAP, 22);
+  }
+
+  /** How wide {@link #compact} is, for what stands in the same column of another list. */
+  public static double compactWidth(int size) {
+    return size * COMPACT_BAR + (size - 1) * COMPACT_GAP;
   }
 
   /**
