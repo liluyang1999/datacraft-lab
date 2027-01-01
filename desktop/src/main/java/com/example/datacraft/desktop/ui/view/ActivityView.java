@@ -7,6 +7,7 @@ import com.example.datacraft.desktop.store.ActivityRepository.Source;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.component.Icons.Glyph;
+import com.example.datacraft.desktop.ui.component.Page;
 import com.example.datacraft.desktop.ui.component.Tones;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.shell.Toasts;
@@ -51,12 +52,10 @@ public final class ActivityView implements View {
   }
 
   private final ActivityModel model;
-  private final VBox root = new VBox(16);
+  private final Node root;
 
   public ActivityView(ActivityModel model, Clock clock, Dialogs dialogs, Toasts toasts) {
     this.model = model;
-    root.getStyleClass().add("view-content");
-
     ObjectProperty<Filter> filter = new SimpleObjectProperty<>(Filter.ALL);
     filter.addListener((property, before, now) -> model.filter().set(now.source));
     HBox filters =
@@ -83,22 +82,22 @@ public final class ActivityView implements View {
             "danger");
     clear.setGraphic(Icons.of(Glyph.TRASH, 16));
     clear.disableProperty().bind(Bindings.isEmpty(model.entries()));
-    HBox header = Controls.row(12, filters, Controls.grow(), clear);
+    HBox header = Controls.row(8, filters, Controls.grow(), clear);
 
     ListView<Entry> list = new ListView<>(model.visibleEntries());
     list.getStyleClass().add("activity-list");
     list.setCellFactory(view -> new EntryCell(clock));
-    Label empty = Controls.label("", "secondary");
+    Label empty = new Label();
     empty
         .textProperty()
         .bind(
             Bindings.when(model.problem().isNotEmpty())
-                .then("活动记录读取失败")
+                .then("活动读取失败")
                 .otherwise(
                     Bindings.when(Bindings.isEmpty(model.entries()))
                         .then("还没有活动")
-                        .otherwise("没有这一来源的活动")));
-    VBox placeholder = new VBox(10, Icons.of(Glyph.ACTIVITY, 36), empty);
+                        .otherwise("没有匹配的活动")));
+    VBox placeholder = new VBox(12, Icons.of(Glyph.ACTIVITY, 36), empty);
     placeholder.setAlignment(javafx.geometry.Pos.CENTER);
     placeholder.getStyleClass().add("placeholder-art");
     list.setPlaceholder(placeholder);
@@ -109,7 +108,7 @@ public final class ActivityView implements View {
     HBox.setHgrow(selectedText, Priority.ALWAYS);
     var showDetail = Controls.details("查看详情", "活动详情", detail, dialogs::details);
     HBox detailBox = Controls.row(12, selectedText, showDetail);
-    detailBox.getStyleClass().addAll("panel", "detail-bar");
+    detailBox.getStyleClass().add("detail-bar");
     list.getSelectionModel()
         .selectedItemProperty()
         .addListener(
@@ -131,7 +130,9 @@ public final class ActivityView implements View {
     detailBox.setVisible(false);
     detailBox.setManaged(false);
 
-    root.getChildren().addAll(header, list, detailBox);
+    VBox sheet = Page.sheet(list, detailBox);
+    VBox.setVgrow(sheet, Priority.ALWAYS);
+    root = Page.column(new VBox(12, header, sheet));
   }
 
   static String tone(Level level) {

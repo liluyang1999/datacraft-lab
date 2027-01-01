@@ -15,7 +15,7 @@ import javafx.scene.layout.StackPane;
  */
 public final class Navigator {
 
-  /** The six views, in sidebar order; Ctrl+1 to Ctrl+6 follow it. */
+  /** The six views, in the order of the top bar; Ctrl+1 to Ctrl+6 follow it. */
   public enum Destination {
     OVERVIEW("overview", "总览"),
     JOBS("jobs", "作业"),

@@ -1,7 +1,9 @@
 package com.example.datacraft.desktop.util;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -12,6 +14,7 @@ public final class Formats {
 
   private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
   private static final DateTimeFormatter DAY_CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm");
+  private static final DateTimeFormatter LOG_CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss");
 
   /** The metrics that count something, so that they get separators or a short form. */
   private static final Set<String> COUNTS =
@@ -99,8 +102,8 @@ public final class Formats {
   public static String duration(Duration duration) {
     long seconds = Math.max(0, duration.getSeconds());
     if (seconds < 10) {
-      long millis = duration.isNegative() ? 0 : duration.toMillis();
-      return String.format(Locale.ROOT, "%.1f s", millis / 1000.0);
+      long tenths = duration.isNegative() ? 0 : Math.round(duration.toMillis() / 100.0);
+      return tenths < 100 ? tenths / 10 + "." + tenths % 10 + " s" : "10 s";
     }
     if (seconds < 60) {
       return seconds + " s";
@@ -123,11 +126,12 @@ public final class Formats {
     String[] units = {"KB", "MB", "GB", "TB", "PB", "EB"};
     double value = bytes;
     int unit = -1;
-    while (value >= 1024 && unit < units.length - 1) {
+    // Compare what will be shown: 1023.9 KB rounds to 1024 KB, which is 1.0 MB.
+    while ((value >= 1024 || Math.round(value) >= 1024) && unit < units.length - 1) {
       value /= 1024;
       unit++;
     }
-    return String.format(Locale.ROOT, value < 10 ? "%.1f %s" : "%.0f %s", value, units[unit]);
+    return String.format(Locale.ROOT, value < 9.95 ? "%.1f %s" : "%.0f %s", value, units[unit]);
   }
 
   /** {@code 1,234,567}. */
@@ -146,6 +150,24 @@ public final class Formats {
       return clock(instant, zone);
     }
     return DAY_CLOCK.format(instant.atZone(zone));
+  }
+
+  /**
+   * A log line as it is read on screen: the instant it begins with becomes {@code 10-26 18:05:09}
+   * in the local time zone, like every other time here. Any other line stays as it is.
+   */
+  public static String logLine(String line, ZoneId zone) {
+    int end = line.indexOf("  ");
+    // Every ISO instant has its T in the same place; most other lines are told apart by it.
+    if (end < 17 || line.charAt(10) != 'T') {
+      return line;
+    }
+    try {
+      return LOG_CLOCK.format(OffsetDateTime.parse(line.substring(0, end)).atZoneSameInstant(zone))
+          + line.substring(end);
+    } catch (DateTimeException notATime) {
+      return line;
+    }
   }
 
   /** {@code 刚刚}, {@code 5 秒前}, {@code 3 分钟前}, {@code 2 小时前}, {@code 4 天前}. */

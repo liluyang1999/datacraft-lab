@@ -6,11 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.api.AirflowModels.Dag;
+import com.example.datacraft.desktop.api.AirflowModels.Task;
 import com.example.datacraft.desktop.api.StubServer;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.service.FakeBackends;
 import com.example.datacraft.desktop.store.Profile;
+import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.shell.Drawer;
 import com.example.datacraft.desktop.ui.shell.Toasts;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import javafx.scene.AccessibleRole;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -154,7 +157,7 @@ class PipelinesViewTest {
                   .toList();
           assertEquals(2, names.size());
           for (Label label : names) {
-            assertTrue(label.getWidth() <= 520, "long names must yield to the remaining controls");
+            FxTesting.assertYields(label);
             assertEquals(name, label.getTooltip().getText());
           }
           Button trigger =
@@ -232,7 +235,7 @@ class PipelinesViewTest {
           List<String> texts =
               FxTesting.find(root, Label.class).stream().map(Label::getText).toList();
           assertTrue(texts.contains("运行未知"), "a failed read is not an empty history");
-          assertTrue(texts.contains("尚未运行"));
+          assertTrue(texts.contains("还没有运行"));
           assertTrue(
               FxTesting.find(root, HBox.class).stream()
                   .filter(row -> row.getStyleClass().contains("lane"))
@@ -370,6 +373,39 @@ class PipelinesViewTest {
   }
 
   @Test
+  void theGraphSheetFitsItsTasksAndMakesRoomForAScrollBarOnlyWhenThereIsOne() {
+    for (int tasks : new int[] {2, 6}) {
+      onFx(
+          () -> {
+            model.structure().setAll(chain(tasks));
+            Controls.settleLayout(root);
+          });
+      onFx(
+          () -> {
+            Controls.settleLayout(root);
+            ScrollPane scroll = (ScrollPane) root.lookup(".graph-scroll");
+            double graph = scroll.getContent().getLayoutBounds().getHeight();
+            boolean overflows =
+                scroll.getContent().getLayoutBounds().getWidth() > scroll.getWidth();
+            assertEquals(tasks == 6, overflows, tasks + " tasks");
+            assertEquals(graph + (overflows ? 12 : 0), scroll.getHeight(), 0.5, tasks + " tasks");
+          });
+    }
+  }
+
+  private static List<Task> chain(int count) {
+    return IntStream.range(0, count)
+        .mapToObj(
+            index ->
+                new Task(
+                    "task_" + index,
+                    "task_" + index,
+                    index + 1 < count ? List.of("task_" + (index + 1)) : List.<String>of(),
+                    ""))
+        .toList();
+  }
+
+  @Test
   void aPipelineOpenedBeforeTheListArrivesIsStillBroughtIntoView() {
     StringBuilder dags = new StringBuilder();
     for (int i = 0; i < 30; i++) {
@@ -412,6 +448,48 @@ class PipelinesViewTest {
       onFx(view::hidden);
     } finally {
       listed.countDown();
+    }
+  }
+
+  @Test
+  void withoutAnyRunNoFactsOfAnEarlierOneRemain() {
+    try (FakeBackends backends = new FakeBackends().withPipelines()) {
+      context
+          .profiles()
+          .saveAndActivate(
+              new Profile(
+                  Profile.NEW, "A", backends.engine.uri(), backends.airflow.uri(), "admin", true),
+              new Profile.Secrets(
+                  Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+          .join();
+      onFx(
+          () -> {
+            drawer.close();
+            view.shown();
+          });
+      try {
+        FxTesting.waitUntil("a run is selected", () -> model.selected().isPresent());
+        backends.airflow.on(
+            "GET /api/v2/dags/datacraft_engine_jobs/dagRuns",
+            200,
+            "{\"dag_runs\":[],\"total_entries\":0}");
+        FxTesting.waitUntil(
+            "the list is empty",
+            () -> {
+              model.refresh(); // one that meets a request on its way is dropped
+              return model.runs().isEmpty();
+            });
+        onFx(
+            () ->
+                assertFalse(
+                    FxTesting.find(root, Button.class).stream()
+                        .anyMatch(
+                            button ->
+                                "运行时间详情".equals(button.getAccessibleText())
+                                    && FxTesting.visible(button))));
+      } finally {
+        onFx(view::hidden);
+      }
     }
   }
 }

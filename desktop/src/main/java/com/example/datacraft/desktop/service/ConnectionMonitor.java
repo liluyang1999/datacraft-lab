@@ -37,9 +37,12 @@ public final class ConnectionMonitor {
   /** One check of a backend: when, what it found, and the latency when it answered. */
   public record Sample(Instant at, State state, Optional<Duration> latency) {
 
-    /** It answered (healthy or not), so the latency is real. */
-    public boolean reachable() {
-      return state == State.UP || state == State.DEGRADED;
+    /** It answered, whatever it said: that it is ill or that the sign-in is wrong as well. */
+    public boolean answered() {
+      return switch (state) {
+        case UP, DEGRADED, UNAUTHORIZED -> true;
+        case CONNECTING, DOWN, NOT_CONFIGURED -> false;
+      };
     }
   }
 
@@ -170,6 +173,14 @@ public final class ConnectionMonitor {
     airflowPoller.refresh();
   }
 
+  /** Checks both now because the user asked for it: also with credentials refused a moment ago. */
+  public void retry() {
+    session.current().ifPresent(connection -> connection.airflow().retrySignIn());
+    tokenVerifiedFor = null;
+    signInVerifiedFor = null;
+    refresh();
+  }
+
   public synchronized Snapshot snapshot() {
     return new Snapshot(
         engine, airflow, List.copyOf(engineHistory), List.copyOf(airflowHistory), airflowHealth);
@@ -289,7 +300,9 @@ public final class ConnectionMonitor {
       unhealthy.add("元数据库异常");
     }
     collectIssue(unhealthy, "调度器", health.scheduler(), checkedAt);
-    collectIssue(unhealthy, "触发器", health.triggerer(), checkedAt);
+    if (health.triggerer().present()) {
+      collectIssue(unhealthy, "触发器", health.triggerer(), checkedAt);
+    }
     health
         .dagProcessor()
         .ifPresent(component -> collectIssue(unhealthy, "DAG 处理器", component, checkedAt));
@@ -339,6 +352,14 @@ public final class ConnectionMonitor {
     update(isEngine, new Checked(connection, status, false, 0));
   }
 
+  /**
+   * After this the credentials must be checked again: the health checks need none, and a backend
+   * that was away may have come back with others.
+   */
+  private static boolean doubtful(BackendStatus status) {
+    return status.state() == State.UNAUTHORIZED || status.state() == State.DOWN;
+  }
+
   private synchronized void update(boolean isEngine, Checked checked) {
     if (checked.connection() != session.current().orElse(null)) {
       return; // made for a connection that is no longer the active one
@@ -349,14 +370,14 @@ public final class ConnectionMonitor {
       if (checked.verified()) {
         tokenVerifiedFor = checked.connection();
         jobCount = checked.jobCount();
-      } else if (status.state() == State.UNAUTHORIZED) {
-        tokenVerifiedFor = null; // a later success must check the token again
+      } else if (doubtful(status)) {
+        tokenVerifiedFor = null;
       }
     } else {
       airflowHealth = checked.health();
       if (checked.verified()) {
         signInVerifiedFor = checked.connection();
-      } else if (status.state() == State.UNAUTHORIZED) {
+      } else if (doubtful(status)) {
         signInVerifiedFor = null;
       }
     }

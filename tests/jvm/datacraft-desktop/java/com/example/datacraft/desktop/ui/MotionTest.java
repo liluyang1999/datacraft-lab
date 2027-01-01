@@ -107,7 +107,7 @@ class MotionTest {
             Motion.reduced(false);
             nav.getStyleClass().setAll("nav-item");
             VBox navigation = new VBox(nav);
-            navigation.getStyleClass().add("sidebar");
+            navigation.getStyleClass().add("view-tabs");
             toggle.getStyleClass().setAll("switch");
             VBox controls = new VBox(button, check, navigation, toggle);
             StackPane root = new StackPane(controls);

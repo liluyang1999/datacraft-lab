@@ -85,6 +85,7 @@ public final class JobsModel implements Visibility {
   private final ObservableList<ParamRow> params =
       FXCollections.observableArrayList(row -> new Observable[] {row.key(), row.value()});
   private final StringProperty missing = new SimpleStringProperty("");
+  private final BooleanProperty mistaken = new SimpleBooleanProperty(false);
   private final BooleanProperty running = new SimpleBooleanProperty(false);
   private final ObjectProperty<Instant> runningSince = new SimpleObjectProperty<>();
   private final ObjectProperty<JobResult> result = new SimpleObjectProperty<>();
@@ -201,12 +202,17 @@ public final class JobsModel implements Visibility {
     presets.clear();
     presetRepository
         .list(job.name())
-        .thenAccept(
-            list ->
+        .whenComplete(
+            (list, failure) ->
                 ui.execute(
                     () -> {
-                      if (selection == selectionGeneration) {
+                      if (selection != selectionGeneration) {
+                        return;
+                      }
+                      if (failure == null) {
                         presets.setAll(list);
+                      } else {
+                        presetProblem.set(Messages.of("读取预设", failure));
                       }
                     }));
     loadRecent();
@@ -224,17 +230,19 @@ public final class JobsModel implements Visibility {
   private void updateMissing() {
     JobInfo job = selected.get();
     if (job == null) {
+      mistaken.set(false);
       missing.set("");
       return;
     }
     String problem = parameterProblem();
+    mistaken.set(!problem.isEmpty());
     if (!problem.isEmpty()) {
       missing.set(problem);
       return;
     }
     List<String> keys =
         catalog.job(job.name()).map(entry -> entry.missing(values())).orElse(List.of());
-    missing.set(keys.isEmpty() ? "" : "缺少必填参数：" + String.join("、", keys));
+    missing.set(keys.isEmpty() ? "" : "还需填写 " + String.join("、", keys));
   }
 
   private String parameterProblem() {
@@ -259,7 +267,9 @@ public final class JobsModel implements Visibility {
     }
     JobState state = state(job.name());
     state.draft = draft();
+    // What the run before gave would read as the result of this one.
     state.error = "";
+    state.result = null;
     state.handle = service.run(job.name(), values());
     showState(state);
     JobService.Handle handle = state.handle;
@@ -384,7 +394,7 @@ public final class JobsModel implements Visibility {
                               System.Logger.Level.WARNING,
                               "Recent job runs could not be loaded",
                               failure);
-                          recentProblem.set("本机运行记录暂时无法读取，请刷新重试。");
+                          recentProblem.set("本机运行记录暂时无法读取。刷新后重试。");
                         }
                       }
                     }));
@@ -402,6 +412,7 @@ public final class JobsModel implements Visibility {
     return switch (ApiException.of(failure).map(ApiException::error).orElse(null)) {
       case TIMED_OUT -> "等待超过了设置里的上限：作业仍在引擎上运行，结果不会显示在这里。";
       case INTERRUPTED -> "连接在返回结果前中断：作业可能仍在引擎上运行，先核对再重新运行。";
+      case TOO_LARGE -> "作业已结束，但引擎的回答过大，没有读取。在引擎日志中核对结果。";
       case null, default -> describe(failure);
     };
   }
@@ -438,6 +449,11 @@ public final class JobsModel implements Visibility {
 
   public ReadOnlyStringProperty missing() {
     return missing;
+  }
+
+  /** Whether {@link #missing} names something typed wrongly, not only something still to come. */
+  public ReadOnlyBooleanProperty mistaken() {
+    return mistaken;
   }
 
   public BooleanBinding canRun() {

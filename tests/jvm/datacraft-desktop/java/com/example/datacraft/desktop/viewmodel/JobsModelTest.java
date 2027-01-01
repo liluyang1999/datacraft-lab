@@ -134,6 +134,24 @@ class JobsModelTest {
   }
 
   @Test
+  void aNewRunDoesNotKeepShowingTheResultOfTheOneBefore() throws Exception {
+    backends.engine.on(
+        "POST /jobs/noop/runs",
+        200,
+        "{\"jobName\":\"noop\",\"status\":\"SUCCEEDED\",\"message\":\"first\",\"metrics\":{}}");
+    select("noop");
+    model.run();
+    ui.until("the first run ended", () -> !model.running().get());
+    assertEquals("first", model.result().get().message());
+    backends.engine.on("POST /jobs/noop/runs", request -> StubServer.Answer.disconnect());
+    model.run();
+    assertNull(model.result().get(), "nothing is known about the new run yet");
+    ui.until("the second run ended", () -> !model.running().get());
+    assertNull(model.result().get(), "an old success cannot stand beside the new failure");
+    assertFalse(model.runError().get().isEmpty());
+  }
+
+  @Test
   void aFailedHistoryReadIsVisibleAndCanBeRetriedWithoutSwitchingJobs() throws Exception {
     select("echo");
     ui.until("echo history loaded", () -> !model.recentLoading().get());
@@ -193,6 +211,18 @@ class JobsModelTest {
   }
 
   @Test
+  void aParameterStillToComeIsNoMistake() {
+    select("csv-profile");
+    assertEquals("还需填写 input", model.missing().get());
+    assertFalse(model.mistaken().get());
+    model.addParam();
+    model.params().getLast().value().set("没有名称");
+    assertTrue(model.mistaken().get());
+    select("noop");
+    assertFalse(model.mistaken().get());
+  }
+
+  @Test
   void duplicateKeysCannotRunOrSaveAndSurviveSwitchingJobs() {
     select("echo");
     model.params().getFirst().value().set("原始内容");
@@ -201,6 +231,7 @@ class JobsModelTest {
     model.params().getLast().value().set("冲突内容");
     assertFalse(model.canRun().get());
     assertEquals("参数名称重复：message", model.missing().get());
+    assertTrue(model.mistaken().get());
     model.run();
     assertFalse(model.running().get());
     model.savePreset("invalid");
@@ -222,7 +253,7 @@ class JobsModelTest {
     model.addParam();
     model.params().getLast().value().set("尚未命名");
     assertFalse(model.canRun().get());
-    assertEquals("请填写参数名称", model.missing().get());
+    assertEquals("填写参数名称", model.missing().get());
     select("noop");
     select("echo");
     assertEquals("尚未命名", model.params().getLast().value().get());
@@ -398,5 +429,55 @@ class JobsModelTest {
       second.complete(null);
       context.store().submit(connection -> null).join();
     }
+  }
+
+  @Test
+  void renamingTheActiveConnectionLeavesARunningJobAndEveryDraftAlone() throws Exception {
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    backends.engine.on(
+        "POST /jobs/echo/runs",
+        request -> {
+          release.join();
+          return StubServer.Answer.json(
+              200,
+              "{\"jobName\":\"echo\",\"status\":\"SUCCEEDED\",\"message\":\"ok\",\"metrics\":{}}");
+        });
+    try {
+      select("echo");
+      model.params().getFirst().value().set("draft");
+      model.run();
+      assertTrue(model.running().get());
+      context
+          .profiles()
+          .save(
+              new Profile(a.id(), "A renamed", a.engineUrl(), a.airflowUrl(), "admin", true),
+              new Profile.Secrets(
+                  Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+          .join();
+      ui.drain();
+      assertTrue(model.running().get(), "a new name must not make the running job startable again");
+      assertEquals("echo", model.selected().get().name());
+      assertEquals("draft", model.params().getFirst().value().get());
+    } finally {
+      release.complete(null);
+    }
+    ui.until("the run ends where it was started", () -> model.result().get() != null);
+  }
+
+  @Test
+  void presetsThatCannotBeReadSaySo() throws Exception {
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var statement = connection.createStatement()) {
+                statement.execute("DROP TABLE job_presets");
+              }
+              return null;
+            })
+        .join();
+    select("noop");
+    ui.until("the failed read is reported", () -> !model.presetProblem().get().isEmpty());
+    assertTrue(model.presets().isEmpty());
   }
 }

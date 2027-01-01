@@ -54,7 +54,7 @@ class AlertsTest {
 
   @Test
   void theWaitingTotalCannotWrapAndHideAPoolAlert() {
-    Pool pool = new Pool("large", 8, 8, Integer.MAX_VALUE, 1, 0, 0);
+    Pool pool = new Pool("large", 8, 8, Integer.MAX_VALUE, 1, 0, 0, false);
     Live data = live(List.of(), List.of(pool), List.of(), engine(0));
     List<Alert> alerts = Alerts.of(UP, UP, Optional.of(data), 0);
     assertEquals(List.of("pool:large"), keys(alerts));
@@ -64,7 +64,11 @@ class AlertsTest {
   @Test
   void healthyBackendsWithCleanDataNeedNoAttention() {
     Live clean =
-        live(List.of(), List.of(new Pool("default_pool", 8, 1, 0, 0, 0, 7)), List.of(), engine(0));
+        live(
+            List.of(),
+            List.of(new Pool("default_pool", 8, 1, 0, 0, 0, 7, false)),
+            List.of(),
+            engine(0));
     assertEquals(List.of(), Alerts.of(UP, UP, Optional.of(clean), 0));
     assertEquals(List.of(), Alerts.of(BackendStatus.connecting(NOW), UP, Optional.empty(), 0));
   }
@@ -90,7 +94,8 @@ class AlertsTest {
                 new ImportError(1, "/dags/a.py", Optional.empty(), "trace a"),
                 new ImportError(2, "/dags/b.py", Optional.empty(), "trace b")),
             List.of(
-                new Pool("default_pool", 2, 2, 1, 0, 0, 0), new Pool("spare", 4, 1, 0, 0, 0, 3)),
+                new Pool("default_pool", 2, 2, 1, 0, 0, 0, false),
+                new Pool("spare", 4, 1, 0, 0, 0, 3, false)),
             List.of(task("etl", "load", "up_for_retry"), task("etl", "check", "running")),
             engine(3));
 
@@ -114,7 +119,7 @@ class AlertsTest {
     Live live =
         live(
             List.of(),
-            List.of(new Pool("unlimited", -1, 9, 4, 0, 0, -1)),
+            List.of(new Pool("unlimited", -1, 9, 4, 0, 0, -1, false)),
             List.of(task("a", "x", "up_for_retry"), task("b", "y", "up_for_retry")),
             engine(0));
     List<Alert> alerts = Alerts.of(UP, UP, Optional.of(live), 0);

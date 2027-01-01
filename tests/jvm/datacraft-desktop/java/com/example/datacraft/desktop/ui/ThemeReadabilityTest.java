@@ -89,6 +89,39 @@ class ThemeReadabilityTest {
   }
 
   @Test
+  void figuresAndLatinNamesUseTheBundledFontInsteadOfAFallback() {
+    onFx(
+        () -> {
+          Fonts.load();
+          Label name = new Label("csv-profile");
+          name.getStyleClass().add("latin");
+          Label figure = new Label("82%");
+          figure.getStyleClass().add("figure");
+          Label small = new Label("48 s");
+          small.getStyleClass().add("figure-small");
+          Label badge = new Label("3");
+          badge.getStyleClass().add("nav-badge");
+          VBox root = new VBox(name, figure, small, badge);
+          Scene scene = new Scene(root);
+          for (String file : List.of("base.css", "light.css")) {
+            scene
+                .getStylesheets()
+                .add(
+                    Objects.requireNonNull(
+                            ThemeReadabilityTest.class.getResource(
+                                "/com/example/datacraft/desktop/theme/" + file))
+                        .toExternalForm());
+          }
+          root.applyCss();
+          assertEquals("Barlow Medium", name.getFont().getFamily());
+          for (Label each : List.of(figure, small, badge)) {
+            assertEquals("Barlow SemiBold", each.getFont().getFamily(), each.getText());
+          }
+        });
+    FxTesting.assertHealthy();
+  }
+
+  @Test
   void resolvedTextRemainsReadableWithoutFadingInEitherTheme() {
     onFx(
         () -> {

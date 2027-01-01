@@ -173,16 +173,20 @@ class LiveClientsTest {
         "{\"pools\":[{\"name\":\"default_pool\",\"slots\":4,\"running_slots\":4,\"queued_slots\":2,"
             + "\"scheduled_slots\":1,\"deferred_slots\":0,\"open_slots\":0},"
             + "{\"name\":\"unlimited\",\"slots\":-1,\"running_slots\":3,\"queued_slots\":0,"
-            + "\"scheduled_slots\":0,\"deferred_slots\":1,\"open_slots\":-1}],\"total_entries\":2}");
+            + "\"scheduled_slots\":0,\"deferred_slots\":1,\"open_slots\":-1,"
+            + "\"include_deferred\":true}],\"total_entries\":2}");
 
     var page = client.pools().join();
     assertTrue(page.complete());
     List<Pool> pools = page.rows();
 
-    assertEquals(new Pool("default_pool", 4, 4, 2, 1, 0, 0), pools.get(0));
+    assertEquals(new Pool("default_pool", 4, 4, 2, 1, 0, 0, false), pools.get(0));
     assertTrue(pools.get(0).exhausted());
     assertTrue(pools.get(1).unlimited());
     assertTrue(!pools.get(1).exhausted());
+    assertEquals(1, pools.get(1).deferredInSlots(), "this pool counts deferred tasks as occupied");
+    assertEquals(
+        0, new Pool("p", 4, 0, 0, 0, 3, 4, false).deferredInSlots(), "by default they hold none");
   }
 
   @Test

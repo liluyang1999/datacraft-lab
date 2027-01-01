@@ -51,12 +51,13 @@ public final class Preferences {
   static final String REDUCED_MOTION = "ui.reducedMotion";
   static final String REFRESH = "ui.refresh";
   static final String LAST_VIEW = "ui.lastView";
-  static final String SIDEBAR_COLLAPSED = "ui.sidebarCollapsed";
   static final String WINDOW = "ui.window";
   static final String ACTIVE_PROFILE = "connection.activeProfile";
   static final String RUN_TIMEOUT = "jobs.runTimeoutMinutes";
 
   public static final int DEFAULT_RUN_TIMEOUT_MINUTES = 30;
+
+  private static final System.Logger LOG = System.getLogger(Preferences.class.getName());
 
   private final SettingsRepository repository;
   private final Map<String, String> values;
@@ -102,14 +103,6 @@ public final class Preferences {
 
   public void lastView(String view) {
     put(LAST_VIEW, view);
-  }
-
-  public boolean sidebarCollapsed() {
-    return Boolean.parseBoolean(values.getOrDefault(SIDEBAR_COLLAPSED, "false"));
-  }
-
-  public void sidebarCollapsed(boolean collapsed) {
-    put(SIDEBAR_COLLAPSED, Boolean.toString(collapsed));
   }
 
   public Optional<Bounds> window() {
@@ -183,7 +176,16 @@ public final class Preferences {
     if (value.equals(values.put(key, value))) {
       return;
     }
-    repository.put(key, value);
+    repository
+        .put(key, value)
+        .whenComplete(
+            (ignored, failure) -> {
+              if (failure != null) {
+                // The choice holds for this run of the app; only the next start will not know it.
+                LOG.log(
+                    System.Logger.Level.WARNING, "The setting " + key + " was not stored", failure);
+              }
+            });
     listeners.forEach(listener -> listener.accept(key));
   }
 

@@ -363,6 +363,25 @@ class SettingsViewTest {
   }
 
   @Test
+  void aWaitLimitThatIsNoNumberFallsBackToTheCurrentOne() {
+    withView(
+        (root, model) -> {
+          Spinner<?> limit = (Spinner<?>) labeled(root, "等待上限");
+          TextField text = limit.getEditor();
+          for (String typed : List.of("", "很久", "99999999999")) {
+            text.setText(typed);
+            text.fireEvent(new javafx.event.ActionEvent());
+            assertEquals(30, model.runTimeout().get(), typed);
+            assertEquals("30", text.getText(), typed);
+          }
+          text.setText(" 45 ");
+          text.fireEvent(new javafx.event.ActionEvent());
+          assertEquals(45, model.runTimeout().get());
+          assertEquals("45", text.getText());
+        });
+  }
+
+  @Test
   void leavingAnEditedConnectionAsksFirst() {
     withView(
         (root, model) -> {

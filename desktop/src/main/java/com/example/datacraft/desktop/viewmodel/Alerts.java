@@ -182,7 +182,7 @@ public final class Alerts {
           new Alert(
               key + "-coverage",
               Level.WARNING,
-              title + "覆盖不完整",
+              title + "数据不完整",
               coverageDetail(page),
               Target.MONITOR,
               Optional.empty()));

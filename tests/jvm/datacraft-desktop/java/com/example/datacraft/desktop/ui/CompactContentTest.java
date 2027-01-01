@@ -13,6 +13,7 @@ import com.example.datacraft.desktop.ui.component.TaskGraph;
 import com.example.datacraft.desktop.ui.component.TaskGraph.Coverage;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.shell.Drawer;
+import com.example.datacraft.desktop.ui.shell.Toasts;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import com.example.datacraft.desktop.viewmodel.Labels;
 import java.nio.file.Path;
@@ -103,7 +104,7 @@ class CompactContentTest {
           graph.set(renamed, List.of(ok, mapped(1, null, 0)), Coverage.CURRENT);
           assertFalse(card.getStyleClass().contains("success"));
           graph.set(renamed, List.of(), Coverage.PARTIAL);
-          assertTrue(card.getAccessibleText().contains("未覆盖"));
+          assertTrue(card.getAccessibleText().contains("未读取"));
           assertFalse(card.isFocusTraversable());
           opened.set(null);
           card.fireEvent(
@@ -228,6 +229,80 @@ class CompactContentTest {
           });
     }
     FxTesting.assertHealthy();
+  }
+
+  @Test
+  void aShortDetailTakesALittleWindowAndADecisionShowsWhatCannotBeUndone() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      FxTesting.onFx(
+          () -> {
+            Stage owner = new Stage();
+            owner.setScene(new Scene(new StackPane(), 960, 640));
+            owner.show();
+            try {
+              Dialogs dialogs = new Dialogs(new ThemeManager(context.preferences()));
+              dialogs.owner(owner);
+              dialogs.details("作业说明", "csv-profile\n\n一句话的说明。");
+              Window details = dialogOf(owner);
+              TextArea area = (TextArea) details.getScene().lookup(".text-area");
+              assertTrue(area.getHeight() < 140, "height " + area.getHeight());
+              assertTrue(area.getHeight() > 60, "three lines fit: " + area.getHeight());
+              details.hide();
+              var danger = new java.util.concurrent.atomic.AtomicBoolean();
+              javafx.application.Platform.runLater(
+                  () -> {
+                    Window prompt = dialogOf(owner);
+                    danger.set(
+                        FxTesting.find(prompt.getScene().getRoot(), Button.class).stream()
+                            .filter(button -> "删除".equals(button.getText()))
+                            .anyMatch(button -> button.getStyleClass().contains("danger")));
+                    prompt.hide();
+                  });
+              dialogs.confirm("删除预设", "删除预设“一”？", "删除");
+              assertTrue(danger.get(), "the action that deletes looks like one");
+            } finally {
+              owner.close();
+            }
+          });
+    }
+    FxTesting.assertHealthy();
+  }
+
+  private static Window dialogOf(Stage owner) {
+    return Window.getWindows().stream()
+        .filter(window -> window instanceof Stage stage && stage.getOwner() == owner)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  void theSentenceOfANotificationStandsLevelWithItsIcon() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      FxTesting.onFx(
+          () -> {
+            ThemeManager theme = new ThemeManager(context.preferences());
+            Toasts toasts = new Toasts((title, text) -> {});
+            Scene scene = new Scene(new StackPane(toasts), 600, 300);
+            scene.getStylesheets().setAll(theme.stylesheets());
+            theme.style(scene.getRoot());
+            toasts.success("已触发");
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            var toast = (javafx.scene.Parent) toasts.getChildren().getFirst();
+            // The skin's text node: the label itself may be taller than its one line.
+            var words =
+                FxTesting.find(toast, javafx.scene.text.Text.class).stream()
+                    .filter(text -> "已触发".equals(text.getText()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(
+                middle(FxTesting.find(toast, Button.class).getFirst()), middle(words), 1.5);
+          });
+    }
+  }
+
+  private static double middle(javafx.scene.Node node) {
+    return node.localToScene(node.getBoundsInLocal()).getCenterY();
   }
 
   @Test

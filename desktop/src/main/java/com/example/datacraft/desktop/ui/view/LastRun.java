@@ -20,7 +20,7 @@ final class LastRun {
               ago.setText(RunTimes.elapsed(run, now));
             },
             () -> {
-              String none = dag.runsKnown() ? "尚未运行" : "运行未知";
+              String none = dag.runsKnown() ? "还没有运行" : "运行未知";
               ring.set("none", none);
               ago.setText(none);
             });

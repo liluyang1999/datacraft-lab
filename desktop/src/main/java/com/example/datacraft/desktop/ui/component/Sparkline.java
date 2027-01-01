@@ -111,10 +111,13 @@ public final class Sparkline extends Region {
     for (int index = 0; index < samples.size(); index++) {
       Sample sample = samples.get(index);
       double x = PADDING + (offset + index) * step;
-      if (!sample.reachable() || sample.latency().isEmpty()) {
+      if (sample.latency().isEmpty()) {
         if (open) {
           closeArea(areaParts, runStart, lastX, bottom);
           open = false;
+        }
+        if (sample.answered()) {
+          continue; // refused, without a time worth drawing: a gap, not a miss
         }
         Rectangle miss = new Rectangle(x - 1.5, bottom - 6, 3, 6);
         miss.getStyleClass().add("spark-miss");

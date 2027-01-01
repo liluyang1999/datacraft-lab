@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.datacraft.desktop.service.Messages;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,6 +107,27 @@ class FormatsTest {
   }
 
   @Test
+  void aLogLineShowsItsInstantInLocalTimeAndAnyOtherLineAsItIs() {
+    ZoneId tokyo = ZoneId.of("Asia/Tokyo");
+    assertEquals(
+        "01-01 08:59:59  INFO  Task started",
+        Formats.logLine("2026-12-31T23:59:59.123456Z  INFO  Task started", tokyo));
+    assertEquals(
+        "01-01 08:59:59  no level", Formats.logLine("2026-12-31T23:59:59+00:00  no level", tokyo));
+    for (String other :
+        List.of(
+            "",
+            "  ",
+            "    File \"/opt/airflow/dags/spark.py\", line 7, in run",
+            "2026-12-31T23:59:59Z",
+            "2026-13-31T23:59:59Z  not a month",
+            "2026-12-31T23:59:59  without a zone",
+            "a word  TTTTTTTTTTTTTTTT  and more")) {
+      assertEquals(other, Formats.logLine(other, tokyo));
+    }
+  }
+
+  @Test
   void chineseAndLatinAreSpaced() {
     assertEquals("无法连接 Airflow（x）", Messages.spaced("无法连接Airflow（x）"));
     assertEquals("引擎 API 拒绝了", Messages.spaced("引擎 API拒绝了"));
@@ -127,5 +149,16 @@ class FormatsTest {
     latest.offer("d");
     queued.removeFirst().run();
     assertEquals(List.of("c", "d"), applied);
+  }
+
+  @Test
+  void roundingMovesOnToTheNextUnitInsteadOfOverflowingItsOwn() {
+    assertEquals("1.0 MB", Formats.bytes(1_048_575));
+    assertEquals("10 KB", Formats.bytes(10_235));
+    assertEquals("9.9 KB", Formats.bytes(10_137));
+    assertEquals("1023 KB", Formats.bytes(1_047_552));
+    assertEquals("9.9 s", Formats.duration(Duration.ofMillis(9_949)));
+    assertEquals("10 s", Formats.duration(Duration.ofMillis(9_950)));
+    assertEquals("10 s", Formats.duration(Duration.ofMillis(9_999)));
   }
 }

@@ -161,6 +161,8 @@ public final class AppContext implements AutoCloseable {
   public void close() {
     monitor.pause();
     ticker.close();
+    // Before the connections break: the store still takes what each run has to say.
+    jobs.stopWaiting();
     transport.close();
     store.close();
   }

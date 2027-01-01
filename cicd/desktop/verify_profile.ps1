@@ -32,7 +32,7 @@ if ($env:DATACRAFT_TEST_MODE -eq 'create') {
     (Wait-ProfileControl '深色' $toggle 13).Toggle()
     $null = Wait-ProfileControl '深色' $toggle 14 -Selected
     (Wait-ProfileControl '保存' $invoke 15).Invoke()
-    # The sidebar switcher can be hidden. Only an existing, active connection has
+    # The top bar shows the connection too, but only an existing, active connection has
     # these two button states together in the editor, even in a narrow window.
     $null = Wait-ProfileControl '删除' $invoke 16
     $null = Wait-ProfileControl '使用此连接' $invoke 25 -Disabled

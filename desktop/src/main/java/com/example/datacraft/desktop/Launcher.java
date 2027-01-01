@@ -28,9 +28,17 @@ public final class Launcher {
     if (java.util.Arrays.asList(args).contains("--smoke")) {
       System.setProperty(DesktopApp.SMOKE_PROPERTY, "true");
     }
-    AppPaths paths = AppPaths.resolve().ensureCreated();
-    // A second start with the same data folder brings the running window forward and leaves.
-    var instance = SingleInstance.acquire(paths);
+    AppPaths paths = AppPaths.resolve();
+    java.util.Optional<SingleInstance> instance;
+    try {
+      // A second start with the same data folder brings the running window forward and leaves.
+      instance = SingleInstance.acquire(paths.ensureCreated());
+    } catch (java.io.UncheckedIOException failure) {
+      // The package has no console: without a window this start would end without a word.
+      DesktopApp.cannotPrepare(failure);
+      Application.launch(DesktopApp.class, args);
+      return;
+    }
     if (instance.isEmpty()) {
       System.out.println("数艺工坊已在运行：已切换到它的窗口。");
       System.exit(0);

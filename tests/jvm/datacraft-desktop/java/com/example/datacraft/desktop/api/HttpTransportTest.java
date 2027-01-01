@@ -119,20 +119,24 @@ class HttpTransportTest {
   }
 
   @Test
-  void initializationFailureCompletesEveryRequestInsteadOfLeavingItPending() {
+  void aFailedInitializationFailsItsRequestsAndTheNextOneTriesAgain() throws Exception {
     AtomicInteger created = new AtomicInteger();
-    try (HttpTransport transport =
-        new HttpTransport(
-            executor -> {
-              created.incrementAndGet();
-              throw new IllegalStateException("initialization failed");
-            })) {
-      var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:1")).build();
-      for (int i = 0; i < 2; i++) {
-        var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
-        assertTrue(failure.getCause() instanceof ApiException);
-      }
-      assertEquals(1, created.get());
+    try (StubServer server = new StubServer();
+        HttpTransport transport =
+            new HttpTransport(
+                executor -> {
+                  if (created.incrementAndGet() == 1) {
+                    throw new IllegalStateException("no room for the selector's socket");
+                  }
+                  return HttpClient.newBuilder().executor(executor).build();
+                })) {
+      server.on("GET /health", 200, "{}");
+      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(5)).build();
+      var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
+      assertEquals(ApiError.UNREACHABLE, ApiException.of(failure).orElseThrow().error());
+      assertEquals(200, transport.send(request).join().status(), "the cause may be gone by now");
+      assertEquals(200, transport.send(request).join().status());
+      assertEquals(2, created.get(), "a working client is kept");
     }
   }
 
@@ -181,6 +185,17 @@ class HttpTransportTest {
       assertEquals(ApiError.UNREACHABLE, reported.error());
       assertTrue(reported.detail().contains("https"), reported.detail());
       assertTrue(server.requests().isEmpty());
+    }
+  }
+
+  @Test
+  void anAnswerTooLargeToHoldIsRefusedInsteadOfFillingTheMemory() {
+    try (StubServer server = new StubServer();
+        var transport = new HttpTransport()) {
+      server.on("GET /log", 200, "\"" + "x".repeat(17 * 1024 * 1024) + "\"");
+      var request = transport.request(server.uri(), "/log", Duration.ofSeconds(10)).build();
+      var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
+      assertEquals("TOO_LARGE", ((ApiException) failure.getCause()).error().name());
     }
   }
 }

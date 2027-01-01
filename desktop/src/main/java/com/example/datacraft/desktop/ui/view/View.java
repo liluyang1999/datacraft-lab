@@ -16,9 +16,4 @@ public interface View {
 
   /** Ctrl+R: fetch everything the view shows now. */
   default void refresh() {}
-
-  /** Esc: close what the view has open (a drawer); true when something was closed. */
-  default boolean escape() {
-    return false;
-  }
 }

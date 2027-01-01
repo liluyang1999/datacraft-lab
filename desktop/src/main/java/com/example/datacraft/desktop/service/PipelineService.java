@@ -51,6 +51,10 @@ public final class PipelineService {
     return call(client -> client.runs(dagId, limit));
   }
 
+  public CompletableFuture<DagRun> run(String dagId, String runId) {
+    return call(client -> client.run(dagId, runId));
+  }
+
   public CompletableFuture<List<Task>> tasks(String dagId) {
     return call(client -> client.tasks(dagId));
   }

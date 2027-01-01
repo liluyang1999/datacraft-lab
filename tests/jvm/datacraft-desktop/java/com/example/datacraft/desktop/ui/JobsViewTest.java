@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.datacraft.desktop.api.EngineModels.JobInfo;
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
+import com.example.datacraft.desktop.service.FakeBackends;
+import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import com.example.datacraft.desktop.ui.view.JobsView;
@@ -17,6 +19,7 @@ import com.example.datacraft.desktop.util.Fx;
 import com.example.datacraft.desktop.viewmodel.JobsModel;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -114,7 +117,7 @@ class JobsViewTest {
           assertEquals(List.of("csv-to-parquet"), names());
           clear.fire();
           assertEquals(4, names().size());
-          assertTrue(clear.isDisabled());
+          assertFalse(clear.isVisible(), "nothing to clear, no button");
           search.setText("字节");
           assertEquals(List.of("csv-profile"), names());
           search.setText("自定义");
@@ -136,7 +139,7 @@ class JobsViewTest {
           assertEquals("中文草稿", draft.value().get());
           assertTrue(
               FxTesting.find(root, Label.class).stream()
-                  .anyMatch(label -> label.isVisible() && "当前作业不在筛选结果中".equals(label.getText())));
+                  .anyMatch(label -> label.isVisible() && "所选作业已被筛掉".equals(label.getText())));
           search.setText("does-not-exist");
           assertTrue(list.getItems().isEmpty());
           assertEquals("没有匹配的作业", ((Label) list.getPlaceholder()).getText());
@@ -189,5 +192,49 @@ class JobsViewTest {
           assertEquals(model.selected().get(), list.getSelectionModel().getSelectedItem());
           assertFalse(list.getItems().isEmpty());
         });
+  }
+
+  @Test
+  void aJobOpenedBeforeTheListIsReadIsTheOneShownOnceItArrives() {
+    try (FakeBackends backends = new FakeBackends()) {
+      context
+          .profiles()
+          .saveAndActivate(
+              new Profile(
+                  Profile.NEW, "A", backends.engine.uri(), backends.airflow.uri(), "admin", true),
+              new Profile.Secrets(
+                  Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+          .join();
+      onFx(() -> {}); // the switch of the connection reaches the models of this test first
+      JobsView fresh =
+          onFx(
+              () -> {
+                model =
+                    new JobsModel(
+                        context.jobs(),
+                        context.catalog(),
+                        context.presets(),
+                        context.session(),
+                        context.preferences(),
+                        context.ticker(),
+                        Fx.UI);
+                JobsView opened =
+                    new JobsView(
+                        model,
+                        context.clock(),
+                        new Dialogs(new ThemeManager(context.preferences())),
+                        () -> {});
+                opened.select("noop"); // the overview opens the view with one of its runs
+                assertNull(model.selected().get());
+                opened.shown();
+                return opened;
+              });
+      try {
+        FxTesting.waitUntil("the jobs are listed", () -> model.selected().get() != null);
+        assertEquals("noop", onFx(() -> model.selected().get().name()));
+      } finally {
+        onFx(fresh::hidden);
+      }
+    }
   }
 }

@@ -1,7 +1,9 @@
 package com.example.datacraft.desktop.ui.shell;
 
 import com.example.datacraft.desktop.app.AppContext;
+import com.example.datacraft.desktop.app.BuildInfo;
 import com.example.datacraft.desktop.app.Preferences;
+import com.example.datacraft.desktop.service.Messages;
 import com.example.datacraft.desktop.ui.Motion;
 import com.example.datacraft.desktop.ui.shell.Navigator.Destination;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
@@ -28,7 +30,6 @@ import javafx.scene.Scene;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -36,10 +37,12 @@ import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 /**
- * The window: sidebar, top bar, the content area with the side panel over it, and the toast layer.
- * Views and their models are created the first time they are opened.
+ * The window: the top bar, the content area with the side panel over it, and the toast layer. Views
+ * and their models are created the first time they are opened.
  */
 public final class MainWindow {
+
+  private static final System.Logger LOG = System.getLogger(MainWindow.class.getName());
 
   private final AppContext context;
   private final Stage stage;
@@ -50,15 +53,13 @@ public final class MainWindow {
   private final StackPane viewHost = new StackPane();
   private final StatusModel status;
   private final MonitorModel monitor;
-  private final Sidebar sidebar;
-  private final TopBar topBar;
+  private final ViewTabs tabs;
   private final Navigator navigator;
   private final Consumer<Path> openFolder;
   private PipelinesView pipelinesView;
   private JobsView jobsView;
   private Preferences.Bounds normalBounds;
   private boolean boundsQueued;
-  private boolean compact;
 
   public MainWindow(AppContext context, Stage stage, Consumer<Path> openFolder) {
     this.context = context;
@@ -70,7 +71,7 @@ public final class MainWindow {
     this.dialogs = new Dialogs(theme);
     this.toasts = new Toasts(dialogs::details);
     this.status = new StatusModel(context.monitor(), Fx.UI);
-    // Created with the window, not with its view: the sidebar's alert count needs it.
+    // Created with the window, not with its view: the alert count in the top bar needs it.
     this.monitor =
         new MonitorModel(
             context.live(),
@@ -81,25 +82,27 @@ public final class MainWindow {
             context.clock(),
             Fx.UI);
     this.navigator = new Navigator(viewHost, this::create);
-    this.sidebar =
-        new Sidebar(this::go, context.profiles(), context.session(), Fx.UI, toasts::failure);
-    this.topBar =
+    this.tabs = new ViewTabs(this::go);
+    tabs.badge(Destination.MONITOR, monitor.alertCount());
+    TopBar topBar =
         new TopBar(
-            status,
-            this::refresh,
-            () -> {
-              sidebar.collapsed(!sidebar.collapsed());
-              preferences.sidebarCollapsed(sidebar.collapsed());
-            });
-    sidebar.badge(Destination.MONITOR, monitor.alertCount());
-    sidebar.collapsed(preferences.sidebarCollapsed());
+            tabs,
+            new ConnectionSwitch(
+                context.profiles(),
+                context.session(),
+                status,
+                Fx.UI,
+                () -> go(Destination.SETTINGS),
+                this::refresh,
+                toasts::failure),
+            this::refresh);
     theme.beforeSwitch(navigator::detachHidden);
+    theme.afterSwitch(this::paintFrame);
 
     StackPane content = new StackPane(viewHost, drawer);
-    VBox center = new VBox(topBar, content);
+    VBox frame = new VBox(topBar, content);
+    frame.setAlignment(Pos.TOP_CENTER);
     VBox.setVgrow(content, Priority.ALWAYS);
-    BorderPane frame = new BorderPane(center);
-    frame.setLeft(sidebar);
     StackPane root = new StackPane(frame, toasts);
     StackPane.setAlignment(toasts, Pos.BOTTOM_RIGHT);
 
@@ -108,10 +111,8 @@ public final class MainWindow {
     dialogs.owner(stage);
     keys(scene);
     stage.setScene(scene);
-    stage.setTitle("数艺工坊");
+    stage.setTitle(BuildInfo.PRODUCT);
     restoreBounds(preferences);
-    adjustSidebar();
-    stage.widthProperty().addListener(ignored -> adjustSidebar());
     javafx.beans.InvalidationListener moved = ignored -> rememberNormalBounds();
     stage.xProperty().addListener(moved);
     stage.yProperty().addListener(moved);
@@ -142,8 +143,26 @@ public final class MainWindow {
     go(Destination.of(preferences.lastView()));
   }
 
-  /** Starts what runs in the background once the first frame is shown: the alert count. */
+  /**
+   * Starts what runs in the background once the first frame is shown: the last connection, its
+   * checks and the alert count.
+   */
   public void startBackground() {
+    context
+        .profiles()
+        .restore()
+        .whenComplete(
+            (profile, failure) -> {
+              if (failure != null) {
+                LOG.log(
+                    System.Logger.Level.WARNING,
+                    "The last connection could not be restored",
+                    failure);
+                // Without a word the window would look as if no connection had ever been saved.
+                Fx.UI.execute(() -> toasts.failure(Messages.of("恢复连接", failure)));
+              }
+            });
+    context.monitor().start();
     monitor.start();
   }
 
@@ -234,8 +253,7 @@ public final class MainWindow {
       drawer.close();
     }
     navigator.go(destination);
-    sidebar.select(destination);
-    topBar.title(destination.title());
+    tabs.select(destination);
     context.preferences().lastView(destination.id());
   }
 
@@ -314,17 +332,22 @@ public final class MainWindow {
     stage.setMaximized(bounds.maximized());
   }
 
-  /** Draws the window icons; called after the first frame so that they do not delay it. */
-  public void loadIcons() {
+  /** Dresses the window's frame; called after the first frame so that it does not delay it. */
+  public void finishFrame() {
     stage.getIcons().setAll(AppIcon.images());
+    paintFrame();
+  }
+
+  private void paintFrame() {
+    if (stage.isShowing()) {
+      WindowFrame.match(stage.getTitle(), stage.getScene().getRoot(), theme);
+    }
   }
 
   /** Remembers where the window was, for the next start. */
   public void saveBounds() {
-    if (stage.isIconified()) {
-      return;
-    }
-    if (!stage.isMaximized()) {
+    // A minimised window has no place of its own; the one it had before is remembered.
+    if (!stage.isMaximized() && !stage.isIconified()) {
       normalBounds = currentBounds();
     }
     context
@@ -357,15 +380,6 @@ public final class MainWindow {
             normalBounds = currentBounds();
           }
         });
-  }
-
-  private void adjustSidebar() {
-    boolean narrow = stage.getWidth() < 1100;
-    if (narrow != compact) {
-      compact = narrow;
-      // Apply only when crossing the breakpoint; a user can still expand it manually.
-      sidebar.collapsed(narrow || context.preferences().sidebarCollapsed());
-    }
   }
 
   public void show() {

@@ -33,7 +33,7 @@ class LatencyStatsTest {
     LatencyStats stats =
         LatencyStats.of(List.of(answered(10), missed(), answered(30), answered(20), missed()));
     assertEquals(5, stats.checks());
-    assertEquals(3, stats.reachable());
+    assertEquals(3, stats.answered());
     assertEquals(Optional.of(Duration.ofMillis(20)), stats.latest());
     assertEquals(Optional.of(Duration.ofMillis(20)), stats.median());
     assertEquals(Optional.of(Duration.ofMillis(30)), stats.worst());
@@ -41,7 +41,7 @@ class LatencyStatsTest {
   }
 
   @Test
-  void anEvenCountTakesTheMeanOfTheMiddlePairAndADegradedAnswerCountsAsReachable() {
+  void anEvenCountTakesTheMeanOfTheMiddlePairAndADegradedAnswerCountsAsAnswered() {
     Sample degraded = new Sample(AT, State.DEGRADED, Optional.of(Duration.ofMillis(40)));
     LatencyStats stats = LatencyStats.of(List.of(answered(10), degraded));
     assertEquals(Optional.of(Duration.ofMillis(25)), stats.median());
@@ -53,5 +53,13 @@ class LatencyStatsTest {
     LatencyStats stats = LatencyStats.of(List.of(missed(), missed()));
     assertEquals(Optional.empty(), stats.latest());
     assertEquals(0.0, stats.availability());
+  }
+
+  @Test
+  void aRefusedSignInIsAnAnswer() {
+    Sample refused = new Sample(AT, State.UNAUTHORIZED, Optional.empty());
+    LatencyStats stats = LatencyStats.of(List.of(answered(10), refused));
+    assertEquals(1.0, stats.availability(), "the backend answered both checks");
+    assertEquals(Optional.of(Duration.ofMillis(10)), stats.latest());
   }
 }

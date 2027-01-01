@@ -11,6 +11,7 @@ import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
@@ -121,18 +122,28 @@ public final class Controls {
     return label;
   }
 
+  /** A button that shows its text as it is: names and reasons may hold underscores. */
   public static Button button(String text, Runnable action, String... styleClasses) {
     Button button = new Button(text);
+    button.setMnemonicParsing(false);
     button.getStyleClass().addAll(styleClasses);
     button.setOnAction(event -> action.run());
     return button;
+  }
+
+  /** A menu entry that shows its text as it is, like {@link #button}. */
+  public static MenuItem menuItem(String text, Runnable action) {
+    MenuItem item = new MenuItem(text);
+    item.setMnemonicParsing(false);
+    item.setOnAction(event -> action.run());
+    return item;
   }
 
   /** A quiet icon button with a tooltip naming its action. */
   public static Button iconButton(Node icon, String action, Runnable run) {
     Button button = new Button();
     button.setGraphic(icon);
-    button.getStyleClass().add("quiet");
+    button.getStyleClass().addAll("quiet", "icon-button");
     button.setTooltip(new Tooltip(action));
     button.setAccessibleText(action);
     button.setOnAction(event -> run.run());
@@ -144,12 +155,6 @@ public final class Controls {
     HBox.setHgrow(spacer, Priority.ALWAYS);
     VBox.setVgrow(spacer, Priority.ALWAYS);
     return spacer;
-  }
-
-  public static Region rule() {
-    Region rule = new Region();
-    rule.getStyleClass().add("rule");
-    return rule;
   }
 
   public static HBox row(double spacing, Node... children) {
@@ -233,18 +238,13 @@ public final class Controls {
   public static <T> HBox segmented(List<T> options, List<String> labels, ObjectProperty<T> value) {
     HBox box = new HBox();
     box.getStyleClass().add("segmented");
+    box.setMaxWidth(Region.USE_PREF_SIZE);
     ToggleGroup group = new ToggleGroup();
     for (int index = 0; index < options.size(); index++) {
       T option = options.get(index);
       ToggleButton button = new ToggleButton(labels.get(index));
       button.setToggleGroup(group);
       button.setUserData(option);
-      if (index == 0) {
-        button.getStyleClass().add("first");
-      }
-      if (index == options.size() - 1) {
-        button.getStyleClass().add("last");
-      }
       button.setSelected(option.equals(value.get()));
       box.getChildren().add(button);
     }
@@ -273,11 +273,11 @@ public final class Controls {
     ToggleButton toggle = new ToggleButton();
     toggle.getStyleClass().setAll("switch");
     toggle.setAccessibleText(accessibleText);
-    Circle thumb = new Circle(6);
+    Circle thumb = new Circle(7);
     thumb.getStyleClass().add("thumb");
     StackPane track = new StackPane(thumb);
     track.setMouseTransparent(true);
-    track.setPrefSize(34, 18);
+    track.setPrefSize(36, 20);
     StackPane.setAlignment(thumb, Pos.CENTER_LEFT);
     thumb.translateXProperty().bind(toggle.selectedProperty().map(on -> on ? 19.0 : 3.0));
     toggle.setGraphic(track);

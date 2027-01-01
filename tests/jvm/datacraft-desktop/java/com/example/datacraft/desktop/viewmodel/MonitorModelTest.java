@@ -29,6 +29,8 @@ class MonitorModelTest {
   private final FakeBackends backends = new FakeBackends().withPipelines();
   private final ManualTicker ticker = new ManualTicker();
   private final UiQueue ui = new UiQueue();
+  private final java.util.concurrent.atomic.AtomicReference<java.time.Instant> time =
+      new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.now());
   private AppContext context;
   private MonitorModel model;
 
@@ -357,5 +359,50 @@ class MonitorModelTest {
                 delay.equals(MonitorModel.INTERVAL)
                     || delay.equals(MonitorModel.BACKGROUND_INTERVAL))
         .toList();
+  }
+
+  @Test
+  void rejectionsFromWhileNobodyLookedAreNotReportedAsRecent() throws Exception {
+    model =
+        new MonitorModel(
+            context.live(),
+            new StatusModel(context.monitor(), ui),
+            context.session(),
+            context.preferences(),
+            ticker,
+            new Clock() {
+              @Override
+              public java.time.ZoneId getZone() {
+                return java.time.ZoneOffset.UTC;
+              }
+
+              @Override
+              public Clock withZone(java.time.ZoneId zone) {
+                return this;
+              }
+
+              @Override
+              public java.time.Instant instant() {
+                return time.get();
+              }
+            },
+            ui);
+    backends.engine.on("GET /status", 200, status("2026-11-20T07:00:00Z", 2));
+    model.apply(context.live().live().join());
+    // The window was minimised for three hours: nothing says when these were turned away.
+    time.updateAndGet(at -> at.plus(Duration.ofHours(3)));
+    backends.engine.on("GET /status", 200, status("2026-11-20T07:00:00Z", 7));
+    model.apply(context.live().live().join());
+    assertEquals(0, model.alertCount().get());
+    time.updateAndGet(at -> at.plus(Duration.ofSeconds(10)));
+    backends.engine.on("GET /status", 200, status("2026-11-20T07:00:00Z", 8));
+    model.apply(context.live().live().join());
+    assertEquals("引擎拒绝了 1 次运行", model.alerts().getFirst().title());
+  }
+
+  @Test
+  void aPartAnOlderBackendLacksIsNamedWithASpace() {
+    backends.airflow.on("GET /api/v2/pools", 404, "{}");
+    assertEquals("Airflow 不提供这项数据", context.live().live().join().pools().problem());
   }
 }

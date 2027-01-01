@@ -25,6 +25,7 @@ import javafx.application.Platform;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.value.ObservableValue;
+import javafx.geometry.Pos;
 import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -51,9 +52,9 @@ public final class TaskGraph extends Pane {
     NO_RUN("未选择运行"),
     LOADING("正在读取"),
     UNAVAILABLE("读取失败"),
-    STALE("上次未显示"),
-    PARTIAL("未覆盖"),
-    CURRENT("无对应实例");
+    STALE("上次未读到"),
+    PARTIAL("未读取"),
+    CURRENT("没有实例");
 
     final String missing;
 
@@ -276,7 +277,8 @@ public final class TaskGraph extends Pane {
       getStyleClass().addAll("task-card", "none");
       name.getStyleClass().addAll("task-name", "latin");
       meta.getStyleClass().add("caption");
-      VBox text = new VBox(1, name, meta, target);
+      VBox text = new VBox(name, meta, target);
+      text.setAlignment(Pos.CENTER_LEFT);
       text.setMinWidth(0);
       HBox.setHgrow(text, javafx.scene.layout.Priority.ALWAYS);
       getChildren().addAll(ring, text);

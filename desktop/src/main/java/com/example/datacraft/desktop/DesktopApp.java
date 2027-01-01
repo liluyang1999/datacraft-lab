@@ -2,9 +2,11 @@ package com.example.datacraft.desktop;
 
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
+import com.example.datacraft.desktop.app.BuildInfo;
 import com.example.datacraft.desktop.app.Logging;
 import com.example.datacraft.desktop.app.Preferences;
 import com.example.datacraft.desktop.app.SingleInstance;
+import com.example.datacraft.desktop.store.LocalStore;
 import com.example.datacraft.desktop.ui.FxWatchdog;
 import com.example.datacraft.desktop.ui.Motion;
 import com.example.datacraft.desktop.ui.shell.MainWindow;
@@ -67,6 +69,11 @@ public final class DesktopApp extends Application {
             task -> Thread.ofPlatform().name("datacraft-prepare").start(task));
   }
 
+  /** The data folder cannot be used at all; the app starts only to say so. */
+  static void cannotPrepare(Throwable failure) {
+    preparing = CompletableFuture.failedFuture(failure);
+  }
+
   @Override
   public void init() {
     mark("toolkit ready");
@@ -97,33 +104,28 @@ public final class DesktopApp extends Application {
     afterFirstFrame();
   }
 
-  private void restoreConnection() {
-    context
-        .profiles()
-        .restore()
-        .exceptionally(
-            failure -> {
-              LOG.log(
-                  System.Logger.Level.WARNING,
-                  "The last connection could not be restored",
-                  failure);
-              return java.util.Optional.empty();
-            });
-    context.monitor().start();
-  }
-
   /** The store could not be opened (a newer schema, a locked or damaged file): say so and quit. */
   private void showOpenFailure() {
     Alert alert = new Alert(Alert.AlertType.ERROR);
-    alert.setTitle("数艺工坊");
+    alert.setTitle(BuildInfo.PRODUCT);
     alert.setHeaderText("无法打开本机数据");
-    alert.setContentText(
-        openFailure.getMessage()
-            + "\n\n数据位于 "
-            + AppPaths.resolve().home()
-            + "。关闭其他正在运行的数艺工坊后再试；若仍失败，可把这个目录移走后重新启动。");
+    alert.setContentText(openFailureText(openFailure, AppPaths.resolve().home()));
     alert.showAndWait();
     Platform.exit();
+  }
+
+  /** What to do about it; the technical reason is in the log. */
+  static String openFailureText(Throwable failure, Path home) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof LocalStore.NewerSchema) {
+        // Moving the folder away would only hide the user's data from the app that can read it.
+        return "数据来自更新版本的数艺工坊。安装新版后再打开。";
+      }
+      if (cause instanceof java.io.UncheckedIOException) {
+        return "数据目录无法写入。检查磁盘空间与访问权限后再打开。\n\n数据目录：" + home;
+      }
+    }
+    return "先关闭其他正在运行的数艺工坊再试。若仍失败，把数据目录移到别处后重新打开。\n\n数据目录：" + home;
   }
 
   /** Things that need not delay the first frame: the window icons and the stall watchdog. */
@@ -143,8 +145,7 @@ public final class DesktopApp extends Application {
         mark("first frame");
         Platform.runLater(
             () -> {
-              window.loadIcons();
-              restoreConnection();
+              window.finishFrame();
               window.startBackground();
               if (instance != null) {
                 instance.onActivate(() -> Platform.runLater(window::activate));

@@ -70,13 +70,14 @@ public final class Toasts extends VBox {
     message.setWrapText(true);
     message.setMinWidth(0);
     message.setMaxWidth(300);
-    VBox content = new VBox(4, message);
+    VBox content = new VBox(message);
+    content.setAlignment(Pos.CENTER_LEFT);
     content.setMinWidth(0);
     content.setMaxWidth(300);
     if (text != null && !preview.equals(text)) {
       content
           .getChildren()
-          .add(Controls.details("查看详情", "通知详情", new SimpleStringProperty(text), details));
+          .add(Controls.details("查看详情", "通知详情", new SimpleStringProperty(text), details, "quiet"));
     }
     HBox.setHgrow(content, Priority.ALWAYS);
     HBox toast = new HBox(glyph, content);

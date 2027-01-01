@@ -5,47 +5,40 @@
  * theme switch updates CSS state without rematching the whole tree's base selectors.
  */
 .root:dark {
-    /* Surfaces: the cool white paper of the content area */
-    -dc-bg-top: #0E1822;
-    -dc-bg-bottom: #0B141C;
-    -dc-surface: #15232F;
-    -dc-surface-hover: #1A2B39;
-    -dc-surface-selected: #1C3346;
-    -dc-input: #101D28;
-    -dc-prompt: #94A9BB;
+    /* Paper and sheets: one flat page, one layer of sheets on it */
+    -dc-paper: #0F1821;
+    -dc-surface: #17232F;
+    -dc-surface-hover: #1E2D3B;
+    -dc-surface-selected: #203A50;
+
+    /* Controls: quiet fills without borders; only inputs have a line */
+    -dc-fill: #223241;
+    -dc-fill-hover: #2A3D4F;
+    -dc-fill-pressed: #1B2936;
+    -dc-thumb: #3B5267;
+    -dc-prompt: #9DB0C0;
 
     /* Text and lines */
-    -dc-text: #DCE6EE;
-    -dc-text-secondary: #9FB2C3;
-    -dc-line: #24384A;
-    -dc-line-strong: #31485C;
+    -dc-text: #E3EBF1;
+    -dc-text-secondary: #A6B7C5;
+    -dc-line: #283A49;
+    -dc-line-strong: #3D5365;
+
+    /* Ink: the Prussian-blue plate under the current view and the one main action */
+    -dc-ink: #2A6B9B;
+    -dc-ink-hover: #2F74A7;
+    -dc-ink-pressed: #225A83;
+    -dc-on-ink: #FFFFFF;
 
     /* Accent: the cyan line of the blueprint (selection, running, focus) */
-    -dc-accent: #5DB2E6;
-    -dc-accent-text: #6DBDEC;
-    -dc-accent-fill-top: #63B6E8;
-    -dc-accent-fill-bottom: #4FA3D6;
-    -dc-accent-hover-top: #74BDE9;
-    -dc-accent-hover-bottom: #62ADDB;
-    -dc-accent-pressed-top: #51A6D7;
-    -dc-accent-pressed-bottom: #4695C6;
-    -dc-accent-wash: rgba(93, 178, 230, 0.14);
-    -dc-on-accent: #0B141C;
+    -dc-accent: #62B5E8;
+    -dc-accent-text: #7CC3EE;
+    -dc-accent-wash: rgba(98, 181, 232, 0.14);
     -dc-focus: #8FD3F5;
-
-    /* Sidebar: the Prussian-blue plate */
-    -dc-side-top: #0A1F30;
-    -dc-side-bottom: #08303A;
-    -dc-side-text: #8FA8BD;
-    -dc-side-text-active: #EAF2F8;
-    -dc-side-hover: rgba(255, 255, 255, 0.05);
-    -dc-side-active: rgba(255, 255, 255, 0.08);
-    -dc-side-mark: #5DB2E6;
-    -dc-side-line: rgba(255, 255, 255, 0.08);
 
     /* States: one hue per tone, shared by both themes; text uses the darker step */
     -dc-success: #4CC2B2;
-    -dc-running: #5DB2E6;
+    -dc-running: #62B5E8;
     -dc-waiting: #7F93A8;
     -dc-deferred: #A996E8;
     -dc-failed: #E67A90;
@@ -54,51 +47,39 @@
     -dc-success-text: #5FD0C0;
     -dc-failed-text: #F08FA3;
     -dc-warning-text: #E8C57A;
-    -dc-success-wash: #16302C;
-    -dc-failed-wash: #2C1E27;
-    -dc-warning-wash: #2B261A;
+    -dc-success-wash: #17322F;
+    -dc-failed-wash: #33212A;
+    -dc-warning-wash: #302919;
     -dc-badge: #E67A90;
     -dc-on-badge: #0B141C;
 
-    /* Data graphics: rings, chips, tiles, meters and the run kinds */
-    -dc-ring-track: #22364A;
-    -dc-chip: #1A2B39;
-    -dc-tile-tint: #132331;
-    -dc-kind-jvm: #5DB2E6;
+    /* Data graphics: ring tracks and the run kinds */
+    -dc-ring-track: #263849;
+    -dc-kind-jvm: #62B5E8;
     -dc-kind-spark: #A996E8;
     -dc-kind-builtin: #8EA9C2;
-    -dc-kind-jvm-wash: #16304A;
-    -dc-kind-spark-wash: #2A2440;
-    -dc-kind-builtin-wash: #1C2C3A;
-
-    /* Glass: restrained chrome, not a translucent data surface */
-    -dc-glass-top: #203344;
-    -dc-glass-bottom: #132331;
-    -dc-glass-rim: #405D75;
-    -dc-pressed-top: #142838;
-    -dc-pressed-bottom: #1D374B;
 
     /* Depth: only floating layers cast a shadow */
-    -dc-shadow: rgba(0, 0, 0, 0.40);
-    -dc-scrim: rgba(4, 10, 16, 0.35);
+    -dc-shadow: rgba(0, 0, 0, 0.45);
+    -dc-scrim: rgba(4, 10, 16, 0.45);
 
     /* Modena's own variables, so stock controls and popups follow the theme. */
-    -fx-base: #15232F;
-    -fx-background: #0E1822;
-    -fx-control-inner-background: #101D28;
-    -fx-control-inner-background-alt: #101D28;
-    -fx-accent: #5DB2E6;
-    -fx-default-button: #5DB2E6;
-    -fx-focus-color: #5DB2E6;
-    -fx-faint-focus-color: rgba(93, 178, 230, 0.18);
-    -fx-selection-bar: #1C3346;
-    -fx-selection-bar-non-focused: #1C3346;
-    -fx-selection-bar-text: #DCE6EE;
-    -fx-text-base-color: #DCE6EE;
-    -fx-text-background-color: #DCE6EE;
-    -fx-text-inner-color: #DCE6EE;
-    -fx-mark-color: #9FB2C3;
-    -fx-box-border: #24384A;
-    -fx-text-box-border: #2A4054;
-    -fx-prompt-text-fill: #94A9BB;
+    -fx-base: #17232F;
+    -fx-background: #0F1821;
+    -fx-control-inner-background: #17232F;
+    -fx-control-inner-background-alt: #17232F;
+    -fx-accent: #62B5E8;
+    -fx-default-button: #2A6B9B;
+    -fx-focus-color: #8FD3F5;
+    -fx-faint-focus-color: rgba(98, 181, 232, 0.14);
+    -fx-selection-bar: #203A50;
+    -fx-selection-bar-non-focused: #203A50;
+    -fx-selection-bar-text: #E3EBF1;
+    -fx-text-base-color: #E3EBF1;
+    -fx-text-background-color: #E3EBF1;
+    -fx-text-inner-color: #E3EBF1;
+    -fx-mark-color: #A6B7C5;
+    -fx-box-border: #283A49;
+    -fx-text-box-border: #3D5365;
+    -fx-prompt-text-fill: #9DB0C0;
 }

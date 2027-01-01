@@ -30,6 +30,14 @@ public final class JobCatalog {
     }
   }
 
+  /** The CSV delimiter, the one parameter whose value may be nothing but a space or a tab. */
+  public static final String DELIMITER = "delimiter";
+
+  /** Whether the text is a value, and not one left empty for the backend's default. */
+  public static boolean given(String key, String value) {
+    return value != null && !value.isEmpty() && (!value.isBlank() || DELIMITER.equals(key));
+  }
+
   /** Where a job runs, which decides its glyph: in the JVM, on Spark, or inside the engine. */
   public enum Kind {
     JVM,

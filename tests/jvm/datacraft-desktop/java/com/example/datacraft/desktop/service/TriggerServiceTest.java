@@ -176,6 +176,21 @@ class TriggerServiceTest {
   }
 
   @Test
+  void aRequestThatAirflowNeverTookLeavesNothingToConfirm() {
+    connection.airflow().login().join();
+    servers.airflow.on("POST " + PATH, 429, "{\"detail\":\"synthetic-secret\"}");
+    assertInstanceOf(
+        TriggerService.Rejected.class, service.submit(connection, DAG, Map.of(), null).join());
+    assertTrue(service.pending(connection, DAG).join().isEmpty(), "429: refused before it ran");
+    // The sign-in is still valid, but nobody listens any more: the request cannot leave.
+    servers.airflow.close();
+    assertInstanceOf(
+        TriggerService.Rejected.class, service.submit(connection, DAG, Map.of(), null).join());
+    assertTrue(service.pending(connection, DAG).join().isEmpty(), "no connection, no request");
+    checkHistory(Level.ERROR);
+  }
+
+  @Test
   void explicitRejectionNeverReadsOrPersistsServerText() {
     for (int status : new int[] {400, 403, 404, 422}) {
       servers.airflow.on("POST " + PATH, status, "{\"detail\":\"synthetic-secret\"}");
@@ -249,5 +264,30 @@ class TriggerServiceTest {
     bind();
     assertEquals(Optional.of(pending.runId()), service.pending(connection, DAG).join());
     checkHistory(Level.WARNING);
+  }
+
+  @Test
+  void theHistoryNamesTheConnectionAsItIsCalledNow() {
+    servers.airflow.on("POST " + PATH, 403, "{}");
+    Profile renamed = connection.profile();
+    context
+        .profiles()
+        .save(
+            new Profile(
+                renamed.id(),
+                "B",
+                renamed.engineUrl(),
+                renamed.airflowUrl(),
+                renamed.airflowUser(),
+                true),
+            LOGIN)
+        .join();
+    service.submit(connection, DAG, Map.of(), "").join();
+    var entry =
+        context.activity().recent(10).join().stream()
+            .filter(item -> item.text().equals("未触发 " + DAG))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(entry.detail().startsWith("连接 B\n"), entry.detail());
   }
 }

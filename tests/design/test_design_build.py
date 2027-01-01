@@ -68,7 +68,7 @@ class GeneratedOutputTests(unittest.TestCase):
         web = design.web_tokens(tokens)
         self.assertIn(':root[data-theme="dark"] {', web)
         self.assertIn('@media (prefers-color-scheme: dark) {', web)
-        self.assertIn("--dc-radius-tile: 12px;", web)
+        self.assertIn("--dc-radius-sheet: 12px;", web)
 
     def test_the_badge_and_state_text_pairs_are_readable_in_both_themes(self):
         tokens = design.load(REPOSITORY)
@@ -76,8 +76,10 @@ class GeneratedOutputTests(unittest.TestCase):
                   for name, values in group["tokens"].items()} for index in (0, 1)]
         pairs = [("on-badge", "badge"), ("success-text", "success-wash"),
                  ("failed-text", "failed-wash"), ("warning-text", "warning-wash"),
-                 ("failed-text", "pressed-top"), ("failed-text", "pressed-bottom"),
-                 ("text", "surface"), ("text-secondary", "bg-top")]
+                 ("failed-text", "fill"), ("failed-text", "fill-pressed"),
+                 ("text", "surface"), ("text", "fill-hover"), ("on-ink", "ink"), ("on-ink", "ink-hover"),
+                 ("accent-text", "surface-selected"), ("prompt", "surface"),
+                 ("text-secondary", "paper"), ("text-secondary", "fill")]
         for theme, colours in zip(("light", "dark"), table):
             for foreground, background in pairs:
                 with self.subTest(theme=theme, pair=(foreground, background)):
@@ -128,6 +130,15 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(any("-dc-unknown" in p for p in problems), problems)
         # Every defined token is now unused: base.css names none of them.
         self.assertTrue(any("is used neither" in p for p in problems), problems)
+
+    def test_a_control_height_or_a_gap_off_the_scale_is_reported(self):
+        # Both looked fine one at a time; side by side, a 33 px button and a 34 px field do not.
+        base = ".a {\n    -fx-min-height: 33px;\n    -fx-spacing: 18;\n    -fx-pref-height: 34px;\n}\n"
+        root = self.scratch(base=base)
+        problems = design.contract_problems(root, design.load(root))
+        self.assertTrue(any(re.search(r":2: height 33", p) for p in problems), problems)
+        self.assertTrue(any(re.search(r":3: spacing 18", p) for p in problems), problems)
+        self.assertFalse(any(re.search(r":4: ", p) for p in problems), problems)
 
     def test_offline_prototype_version_changes_only_with_the_root_revision(self):
         root = self.scratch()

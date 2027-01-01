@@ -186,7 +186,7 @@ public final class OverviewModel implements Visibility {
     recentProblem.set(
         data.jobRuns().isPresent()
             ? ""
-            : "本机运行记录暂时无法读取" + (knownJobRuns.isEmpty() ? "" : "，已保留上次记录") + "，请刷新重试。");
+            : "本机运行记录暂时无法读取" + (knownJobRuns.isEmpty() ? "" : "，已保留上次记录") + "。刷新后重试。");
     applyRuns(knownJobRuns);
     loaded.set(true);
     applied.set(applied.get() + 1);

@@ -45,6 +45,6 @@ public final class StatusModel {
 
   /** Checks both backends now (Ctrl+R, the refresh button). */
   public void refresh() {
-    monitor.refresh();
+    monitor.retry();
   }
 }

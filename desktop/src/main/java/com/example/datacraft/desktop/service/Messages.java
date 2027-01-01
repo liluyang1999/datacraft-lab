@@ -60,6 +60,8 @@ public final class Messages {
           case THROTTLED -> backend + "暂时限制了请求次数。稍后再试。";
           case REJECTED -> backend + "拒绝了这个请求" + detail + "。检查参数后再试。";
           case SERVER -> backend + "内部出错（HTTP " + failure.status() + "）" + detail + "。查看服务日志。";
+          case TOO_LARGE ->
+              backend + "的回答过大，没有读取。到" + (backend.startsWith("Airflow") ? "它的网页" : "服务日志") + "中查看。";
           case PROTOCOL -> backend + "的响应无法识别" + detail + "。确认地址指向的是正确的服务。";
         };
     return spaced(sentence);

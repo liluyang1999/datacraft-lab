@@ -46,7 +46,7 @@ import javafx.collections.ObservableList;
  * The monitor: the engine's load and counters, the tasks running or waiting in Airflow, its pools
  * and DAG files that fail to parse, both backends' latency and availability, and the alerts derived
  * from all of it. While the monitor is on screen it polls every {@link #INTERVAL}; otherwise every
- * {@link #BACKGROUND_INTERVAL}, so the sidebar's alert count stays current; while the window is
+ * {@link #BACKGROUND_INTERVAL}, so the alert count beside 监控 stays current; while the window is
  * minimised it does not poll at all.
  */
 public final class MonitorModel implements Visibility {
@@ -94,6 +94,7 @@ public final class MonitorModel implements Visibility {
   private final ObjectProperty<Instant> updatedAt = new SimpleObjectProperty<>();
   private final LongProperty applied = new SimpleLongProperty();
   private final Deque<Rejection> rejections = new ArrayDeque<>();
+  private Instant engineReadAt;
   private Optional<Live> latest = Optional.empty();
   // Read by the poller's thread when it schedules the next poll.
   private volatile boolean visible;
@@ -195,6 +196,7 @@ public final class MonitorModel implements Visibility {
     importErrors.clear();
     importProblem.set("");
     rejections.clear();
+    engineReadAt = null;
     latest = Optional.empty();
     engineVersion.set("");
     airflowVersion.set("");
@@ -278,8 +280,12 @@ public final class MonitorModel implements Visibility {
 
   private void countRejections(Status before, Status now) {
     Instant at = clock.instant();
+    // After a longer pause (a minimised window) nothing says when the new ones happened.
+    boolean continuous = engineReadAt != null && !engineReadAt.isBefore(at.minus(REJECTION_WINDOW));
+    engineReadAt = at;
     // A restarted engine starts its counters again: compare only within one process.
     if (before != null
+        && continuous
         && before.startedAt().equals(now.startedAt())
         && now.rejected() > before.rejected()) {
       rejections.addLast(new Rejection(at, now.rejected() - before.rejected()));
@@ -379,7 +385,7 @@ public final class MonitorModel implements Visibility {
     return alerts;
   }
 
-  /** The sidebar badge. */
+  /** The count beside 监控 in the view tabs. */
   public ReadOnlyIntegerProperty alertCount() {
     return alertCount;
   }

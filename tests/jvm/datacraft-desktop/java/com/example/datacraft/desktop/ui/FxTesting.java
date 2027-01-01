@@ -19,13 +19,15 @@ import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Label;
 import javafx.scene.control.Labeled;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
+import javafx.scene.layout.Region;
 import javax.imageio.ImageIO;
 
 /** Starting the toolkit once, running code on the FX thread, waiting for the UI, snapshots. */
-final class FxTesting {
+public final class FxTesting {
 
   private static boolean started;
   private static final List<LogRecord> WARNINGS = new ArrayList<>();
@@ -34,7 +36,7 @@ final class FxTesting {
   private FxTesting() {}
 
   /** Starts JavaFX once per JVM and starts collecting its warnings (CSS, layout, threading). */
-  static synchronized void start() {
+  public static synchronized void start() {
     if (started) {
       return;
     }
@@ -105,7 +107,7 @@ final class FxTesting {
         });
   }
 
-  static <T> T onFx(Callable<T> work) {
+  public static <T> T onFx(Callable<T> work) {
     CompletableFuture<T> result = new CompletableFuture<>();
     Platform.runLater(
         () -> {
@@ -122,7 +124,7 @@ final class FxTesting {
     }
   }
 
-  static void onFx(Runnable work) {
+  public static void onFx(Runnable work) {
     onFx(
         () -> {
           work.run();
@@ -181,6 +183,23 @@ final class FxTesting {
     return find(root, Labeled.class).stream()
         .anyMatch(
             node -> node.getText() != null && node.getText().startsWith(prefix) && visible(node));
+  }
+
+  /** A long name gives way: everything beside it stays inside their row, at its full width. */
+  static void assertYields(Label name) {
+    Region row = (Region) name.getParent();
+    for (Node beside : row.getChildrenUnmodifiable()) {
+      if (beside == name || !beside.isManaged()) {
+        continue;
+      }
+      double end = beside.getLayoutX() + beside.getLayoutBounds().getWidth();
+      if (end > row.getWidth() + 0.5) {
+        throw new AssertionError("pushed out of its row: " + beside);
+      }
+      if (beside instanceof Labeled words && words.getWidth() < words.prefWidth(-1) - 0.5) {
+        throw new AssertionError("shortened: " + beside);
+      }
+    }
   }
 
   static boolean visible(Node node) {

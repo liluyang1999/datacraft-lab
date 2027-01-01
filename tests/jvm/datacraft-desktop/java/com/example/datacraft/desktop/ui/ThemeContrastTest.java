@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import javafx.scene.paint.Color;
@@ -35,40 +36,36 @@ class ThemeContrastTest {
         colors.put(tokens.group(1), Color.web(tokens.group(2)));
       }
     }
-    contrast(colors, "-dc-prompt", "-dc-input");
     contrast(colors, "-fx-prompt-text-fill", "-fx-control-inner-background");
-    for (String background : new String[] {"-dc-bg-top", "-dc-bg-bottom", "-dc-surface"}) {
-      contrast(colors, "-dc-text", background);
-      contrast(colors, "-dc-text-secondary", background);
+    contrast(colors, "-fx-selection-bar-text", "-fx-selection-bar");
+    minimum(colors.get("-dc-prompt"), colors.get("-dc-surface"), 5.5, "placeholder");
+    for (String surface :
+        List.of(
+            "paper",
+            "surface",
+            "surface-hover",
+            "surface-selected",
+            "fill",
+            "fill-hover",
+            "fill-pressed")) {
+      contrast(colors, "-dc-text", "-dc-" + surface);
+      contrast(colors, "-dc-text-secondary", "-dc-" + surface);
     }
-    for (String tone : new String[] {"success", "failed", "warning"}) {
+    // The chosen part of a segmented control, and a tooltip, which is the page inverted.
+    contrast(colors, "-dc-text", "-dc-thumb");
+    contrast(colors, "-dc-surface", "-dc-text");
+    for (String tone : List.of("success", "failed", "warning")) {
       contrast(colors, "-dc-" + tone + "-text", "-dc-" + tone + "-wash");
+      contrast(colors, "-dc-" + tone + "-text", "-dc-surface");
+      contrast(colors, "-dc-" + tone + "-text", "-dc-paper");
     }
-    for (String state : new String[] {"fill", "hover", "pressed"}) {
-      contrast(colors, "-dc-on-accent", "-dc-accent-" + state + "-top");
-      contrast(colors, "-dc-on-accent", "-dc-accent-" + state + "-bottom");
+    for (String state : List.of("ink", "ink-hover", "ink-pressed")) {
+      contrast(colors, "-dc-on-ink", "-dc-" + state);
     }
     contrast(colors, "-dc-accent-text", "-dc-surface-selected");
     contrast(colors, "-dc-on-badge", "-dc-badge");
-    contrast(colors, "-fx-selection-bar-text", "-fx-selection-bar");
-    for (String surface : new String[] {"-dc-surface-hover", "-dc-surface-selected", "-dc-chip"}) {
-      contrast(colors, "-dc-text", surface);
-      contrast(colors, "-dc-text-secondary", surface);
-    }
-    minimum(colors.get("-dc-prompt"), colors.get("-dc-input"), 5.5, "placeholder");
-    minimum(
-        colors.get("-dc-text-secondary"),
-        colors.get("-dc-pressed-top"),
-        5.5,
-        "secondary text on depressed glass");
-    contrast(colors, "-dc-side-text", "-dc-side-top");
-    contrast(colors, "-dc-side-text", "-dc-side-bottom");
-    for (String surface :
-        new String[] {
-          "-dc-glass-top", "-dc-glass-bottom", "-dc-pressed-top", "-dc-pressed-bottom"
-        }) {
-      contrast(colors, "-dc-text", surface);
-      contrast(colors, "-dc-text-secondary", surface);
+    for (String surface : List.of("paper", "surface", "fill")) {
+      minimum(colors.get("-dc-focus"), colors.get("-dc-" + surface), 3, "focus on " + surface);
     }
   }
 

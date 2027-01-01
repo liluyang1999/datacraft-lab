@@ -9,6 +9,7 @@ import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.ui.component.Controls;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.component.Icons.Glyph;
+import com.example.datacraft.desktop.ui.component.Page;
 import com.example.datacraft.desktop.ui.component.StatusRing;
 import com.example.datacraft.desktop.ui.component.Tones;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
@@ -25,6 +26,7 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.ListChangeListener;
+import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContentDisplay;
@@ -63,6 +65,10 @@ public final class SettingsView implements View {
     }
   }
 
+  private static final double LIST_WIDTH = 200;
+  private static final double PREVIEW_WIDTH = 104;
+  private static final double PREVIEW_HEIGHT = 64;
+
   private final SettingsModel model;
   private final ScrollPane root;
 
@@ -73,32 +79,32 @@ public final class SettingsView implements View {
       Consumer<java.nio.file.Path> openFolder,
       About about) {
     this.model = model;
-    VBox page =
-        new VBox(
-            32,
-            connections(dialogs, toasts),
-            Controls.rule(),
-            appearance(),
-            Controls.rule(),
-            refreshSection(),
-            Controls.rule(),
-            localData(dialogs, toasts, openFolder),
-            Controls.rule(),
-            about(about));
-    page.getStyleClass().add("view-content");
-    page.setMaxWidth(980);
-    root = new ScrollPane(page);
-    root.setFitToWidth(true);
+    GridPane groups = new GridPane(Page.GUTTER, Page.GAP);
+    for (int column = 0; column < 2; column++) {
+      ColumnConstraints share = new ColumnConstraints();
+      share.setPercentWidth(50);
+      groups.getColumnConstraints().add(share);
+    }
+    groups.addRow(0, appearance(), refreshSection());
+    groups.addRow(1, localData(dialogs, toasts, openFolder), about(about));
+    root = Page.scrolling(connections(dialogs, toasts), groups);
+  }
+
+  /** A group of settings; two in a row end at the same height. */
+  private static VBox group(HBox heading, Node... content) {
+    VBox sheet = Page.roomySheet(12, content);
+    VBox.setVgrow(sheet, Priority.ALWAYS);
+    return Page.section(heading, sheet);
   }
 
   // ---------- connections ----------
 
   private Node connections(Dialogs dialogs, Toasts toasts) {
     ListView<Profile> list = new ListView<>(model.profiles());
-    list.setPrefWidth(200);
-    list.setMinWidth(180);
-    list.setMaxWidth(200);
-    list.setPrefHeight(36 * 5 + 8);
+    list.setPrefWidth(LIST_WIDTH);
+    list.setMinWidth(LIST_WIDTH);
+    list.setMaxWidth(LIST_WIDTH);
+    list.setPrefHeight(0); // as tall as the form beside it
     list.getStyleClass().add("profile-list");
     list.setPlaceholder(Controls.label("还没有连接", "secondary"));
     list.setCellFactory(
@@ -158,14 +164,12 @@ public final class SettingsView implements View {
             },
             "quiet");
     add.setGraphic(Icons.plus());
-    VBox left = new VBox(8, list, add);
-
     TextField name = field(model.name(), "例如 本机部署");
     TextField engineUrl = field(model.engineUrl(), "http://127.0.0.1:8088");
     engineUrl.getStyleClass().add("latin");
     PasswordField token = new PasswordField();
     token.textProperty().bindBidirectional(model.engineToken());
-    token.setPromptText("DATACRAFT_API_TOKEN 的值");
+    token.setPromptText("DATACRAFT_API_TOKEN");
     TextField airflowUrl = field(model.airflowUrl(), "http://127.0.0.1:8080");
     airflowUrl.getStyleClass().add("latin");
     TextField user = field(model.airflowUser(), "admin");
@@ -178,24 +182,26 @@ public final class SettingsView implements View {
         Controls.row(
             10,
             remember,
-            Controls.label("加密保存", ""),
-            Controls.info("令牌与口令在本机加密保存（" + model.vaultDescription() + "）。关闭时只在本次运行中使用，不写入磁盘。"));
+            Controls.label("加密保存"),
+            Controls.info("令牌与口令加密保存在本机（" + model.vaultDescription() + "）。关闭后只在本次运行中使用。"));
+    rememberRow.getStyleClass().add("control-row");
+    GridPane.setValignment(rememberRow, VPos.BOTTOM);
+    GridPane.setFillHeight(rememberRow, false);
 
-    GridPane form = new GridPane();
-    form.setHgap(16);
-    form.setVgap(10);
-    ColumnConstraints labels = new ColumnConstraints(96);
-    ColumnConstraints fields = new ColumnConstraints();
-    fields.setHgrow(Priority.ALWAYS);
-    form.getColumnConstraints().addAll(labels, fields);
-    int line = 0;
-    form.addRow(line++, Controls.labelFor("名称", name, "field-label"), name);
-    form.addRow(line++, Controls.labelFor("引擎地址", engineUrl, "field-label"), engineUrl);
-    form.addRow(line++, Controls.labelFor("引擎令牌", token, "field-label"), token);
-    form.addRow(line++, Controls.labelFor("Airflow 地址", airflowUrl, "field-label"), airflowUrl);
-    form.addRow(line++, Controls.labelFor("用户名", user, "field-label"), user);
-    form.addRow(line++, Controls.labelFor("口令", password, "field-label"), password);
-    form.add(rememberRow, 1, line++);
+    // An address and what signs in to it stand in one row.
+    GridPane form = new GridPane(Page.GUTTER, 12);
+    for (int column = 0; column < 4; column++) {
+      ColumnConstraints share = new ColumnConstraints();
+      share.setPercentWidth(25);
+      form.getColumnConstraints().add(share);
+    }
+    form.add(labelled("名称", name), 0, 0, 2, 1);
+    form.add(rememberRow, 2, 0, 2, 1);
+    form.add(labelled("引擎地址", engineUrl), 0, 1, 2, 1);
+    form.add(labelled("引擎令牌", token), 2, 1, 2, 1);
+    form.add(labelled("Airflow 地址", airflowUrl), 0, 2, 2, 1);
+    form.add(labelled("用户名", user), 2, 2);
+    form.add(labelled("口令", password), 3, 2);
 
     Button error = Controls.reason("连接设置", model.formError(), dialogs::details, "notice", "failed");
     Map<SettingsModel.Field, TextField> checked =
@@ -224,9 +230,8 @@ public final class SettingsView implements View {
                     .thenAccept(
                         saved -> Platform.runLater(() -> toasts.success("已保存连接 " + saved.name()))),
             "primary");
-    Button test = Controls.button("测试连接", model::test, "");
+    Button test = Controls.button("测试连接", model::test);
     test.textProperty().bind(Bindings.when(model.testing()).then("正在测试").otherwise("测试连接"));
-    test.setGraphic(Icons.of(Glyph.LINK, 16));
     Button connect =
         Controls.button(
             "使用此连接",
@@ -234,8 +239,7 @@ public final class SettingsView implements View {
                 model
                     .activate()
                     .thenRun(
-                        () -> Platform.runLater(() -> toasts.info("已切换到 " + model.name().get()))),
-            "");
+                        () -> Platform.runLater(() -> toasts.info("已切换到 " + model.name().get()))));
     connect
         .disableProperty()
         .bind(
@@ -261,17 +265,23 @@ public final class SettingsView implements View {
     delete.disableProperty().bind(model.editing().isNull().or(model.busy()));
     save.disableProperty().bind(model.busy());
     test.disableProperty().bind(model.busy());
-    HBox buttons = Controls.row(12, save, test, connect, Controls.grow(), delete);
+    HBox buttons = Controls.row(8, save, test, connect, Controls.grow(), delete);
 
-    HBox testResult = new HBox(24);
+    HBox testResult = Page.collapsing(new HBox(24));
+    showTest(testResult, model.testResult().get(), dialogs);
     model
         .testResult()
         .addListener((property, before, result) -> showTest(testResult, result, dialogs));
 
     VBox right = new VBox(16, form, error, buttons, testResult);
     HBox.setHgrow(right, Priority.ALWAYS);
-    HBox body = new HBox(32, left, right);
-    return new VBox(16, OverviewView.heading(Glyph.LINK, "连接"), body);
+    HBox body = new HBox(Page.GAP, list, right);
+    return Page.section(Page.heading("连接", Controls.grow(), add), Page.roomySheet(0, body));
+  }
+
+  /** A field under its name. */
+  private static VBox labelled(String text, TextField field) {
+    return new VBox(4, Controls.labelFor(text, field, "field-label"), field);
   }
 
   /** Whether the form may be filled with something else: nothing unsaved, or the user agrees. */
@@ -292,6 +302,7 @@ public final class SettingsView implements View {
 
   private static void showTest(HBox box, TestResult result, Dialogs dialogs) {
     box.getChildren().clear();
+    box.setVisible(result != null);
     if (result == null) {
       return;
     }
@@ -306,7 +317,7 @@ public final class SettingsView implements View {
     StatusRing ring = new StatusRing(36, 3, Icons.of(glyph, 16));
     ring.set(Tones.of(status), name + " " + Labels.status(status));
     boolean up = status.state() == BackendStatus.State.UP;
-    Label title = Controls.label(name, "name");
+    Label title = Controls.label(name);
     Label detail =
         Controls.label(
             up ? status.latency().map(Formats::latency).orElse("") : Labels.status(status),
@@ -319,9 +330,7 @@ public final class SettingsView implements View {
             dialogs::details,
             "quiet");
     details.setAccessibleText(name + " 详情");
-    HBox tile = Controls.row(10, ring, new VBox(2, title, detail, details));
-    tile.getStyleClass().add("test-tile");
-    return tile;
+    return Controls.row(12, ring, new VBox(title, detail), details);
   }
 
   private static TextField field(javafx.beans.property.StringProperty value, String prompt) {
@@ -343,14 +352,8 @@ public final class SettingsView implements View {
     reduced.selectedProperty().bindBidirectional(model.reducedMotion());
     HBox motion =
         Controls.row(
-            10,
-            reduced,
-            Controls.label("减少动效", ""),
-            Controls.info("应用或系统开启减少动效时，切换与图表直接显示。系统设置不会改写此选项。"));
-    GridPane grid = settingsGrid();
-    grid.addRow(0, fieldLabel("主题"), theme);
-    grid.addRow(1, fieldLabel("动效"), motion);
-    return new VBox(16, OverviewView.heading(Glyph.SUN, "外观"), grid);
+            10, reduced, Controls.label("减少动效"), Controls.info("切换与图表直接显示。系统已减少动效时，这里不开也生效。"));
+    return group(Page.heading("外观"), theme, motion);
   }
 
   /** Three small windows to pick from: light, dark, and half of each for "follow the system". */
@@ -360,11 +363,13 @@ public final class SettingsView implements View {
     List<String> names = List.of("浅色", "深色", "跟随系统");
     List<String> previews = List.of("light", "dark", "system");
     ToggleGroup group = new ToggleGroup();
-    HBox tiles = new HBox(12);
+    HBox tiles = new HBox(8);
     for (int index = 0; index < themes.size(); index++) {
       Preferences.Theme theme = themes.get(index);
       Region preview = new Region();
       preview.getStyleClass().addAll("theme-preview", previews.get(index));
+      preview.setMinSize(PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      preview.setPrefSize(PREVIEW_WIDTH, PREVIEW_HEIGHT);
       ToggleButton tile = new ToggleButton(names.get(index));
       tile.getStyleClass().add("theme-tile");
       tile.setGraphic(preview);
@@ -399,13 +404,14 @@ public final class SettingsView implements View {
             model.refresh());
     Spinner<Integer> timeout = new Spinner<>(1, 24 * 60, model.runTimeout().get());
     timeout.setEditable(true);
+    keepNumber(timeout);
     timeout.setPrefWidth(110);
     timeout.valueProperty().addListener((property, before, now) -> model.runTimeout().set(now));
     GridPane grid = settingsGrid();
     grid.addRow(
         0,
         fieldLabel("刷新频率"),
-        Controls.row(10, mode, Controls.info("标准：健康检查每 5 秒一次，流水线每 10 秒刷新。节能：都放慢到三分之一。")));
+        Controls.row(10, mode, Controls.info("标准：连接每 5 秒、流水线每 10 秒刷新。节能：放慢到三分之一。")));
     grid.addRow(
         1,
         Controls.labelFor("等待上限", timeout, "field-label"),
@@ -413,8 +419,46 @@ public final class SettingsView implements View {
             10,
             timeout,
             Controls.label("分钟", "secondary"),
-            Controls.info("运行作业时最多等这么久；超过后停止等待结果，作业在引擎上继续运行。")));
-    return new VBox(16, OverviewView.heading(Glyph.REFRESH, "刷新"), grid);
+            Controls.info("运行作业最多等这么久。超过后不再等待，作业在引擎上继续运行。")));
+    return group(Page.heading("刷新"), grid);
+  }
+
+  /** Text that is no number leaves the value as it is, and the field shows that value again. */
+  private static void keepNumber(Spinner<Integer> spinner) {
+    spinner
+        .getValueFactory()
+        .setConverter(
+            new javafx.util.StringConverter<>() {
+              @Override
+              public String toString(Integer value) {
+                return value == null ? "" : value.toString();
+              }
+
+              @Override
+              public Integer fromString(String text) {
+                try {
+                  return Integer.valueOf(text.strip());
+                } catch (NumberFormatException noNumber) {
+                  return spinner.getValue();
+                }
+              }
+            });
+    Runnable showValue = () -> spinner.getEditor().setText(spinner.getValue().toString());
+    spinner
+        .getEditor()
+        .setOnAction(
+            event -> {
+              spinner.commitValue();
+              showValue.run();
+            });
+    spinner
+        .focusedProperty()
+        .addListener(
+            (property, before, focused) -> {
+              if (!focused) {
+                showValue.run();
+              }
+            });
   }
 
   private Node localData(Dialogs dialogs, Toasts toasts, Consumer<java.nio.file.Path> openFolder) {
@@ -433,7 +477,7 @@ public final class SettingsView implements View {
     Button open =
         Controls.iconButton(
             Icons.of(Glyph.FOLDER), "打开文件夹", () -> openFolder.accept(model.dataLocation()));
-    Label size = Controls.label("", "figure-small", "latin");
+    Label size = Controls.label("", "figure-small");
     size.textProperty().bind(model.dataSize());
     var counts = model.cacheCounts();
     var reading = model.clearing().or(model.refreshing());
@@ -464,7 +508,7 @@ public final class SettingsView implements View {
                                     toasts.success("已清除缓存");
                                     focusRefreshWhenReady(refresh);
                                   } else {
-                                    toasts.failure("清除失败，请重试");
+                                    toasts.failure("清除失败，稍后重试");
                                   }
                                 }));
               }
@@ -481,13 +525,12 @@ public final class SettingsView implements View {
                             || (counts.get().runs() == 0 && counts.get().activity() == 0),
                     counts)));
     GridPane grid = settingsGrid();
-    HBox locationRow =
-        Controls.row(8, location, open, Controls.info("这里只保存设置、连接配置、参数预设与缓存，不保存任何业务数据。"));
+    HBox locationRow = Controls.row(8, location, open, Controls.info("保存设置、连接、预设与缓存，不保存业务数据。"));
     HBox.setHgrow(location, Priority.ALWAYS);
     grid.addRow(0, Controls.labelFor("位置", location, "field-label"), locationRow);
-    grid.addRow(1, fieldLabel("占用"), Controls.row(8, size, refresh));
-    grid.addRow(2, fieldLabel("缓存"), Controls.row(12, totals, status, clear));
-    return new VBox(16, OverviewView.heading(Glyph.DATABASE, "本机数据"), grid);
+    grid.addRow(1, fieldLabel("占用"), size);
+    grid.addRow(2, fieldLabel("缓存"), Controls.row(8, totals, status));
+    return group(Page.heading("本机数据", Controls.grow(), clear, refresh), grid);
   }
 
   private static void focusRefreshWhenReady(Button refresh) {
@@ -533,19 +576,14 @@ public final class SettingsView implements View {
   // ---------- about ----------
 
   private Node about(About about) {
-    javafx.scene.image.ImageView icon =
-        new javafx.scene.image.ImageView(com.example.datacraft.desktop.ui.shell.AppIcon.draw(96));
-    icon.setFitWidth(48);
-    icon.setFitHeight(48);
-    icon.setSmooth(true);
-    Label name = Controls.label(BuildInfo.PRODUCT, "about-name");
-    Label version = Controls.label("版本 " + BuildInfo.version(), "secondary", "latin");
-    HBox identity = Controls.row(16, icon, new VBox(2, name, version));
-    identity.setAccessibleText(BuildInfo.PRODUCT + " 版本 " + BuildInfo.version());
+    // The name and icon stand in the window's frame; here only what can be told apart: versions.
     GridPane grid = settingsGrid();
-    grid.addRow(0, fieldLabel("引擎 API"), backendVersion(about.engineVersion()));
-    grid.addRow(1, fieldLabel("Airflow"), backendVersion(about.airflowVersion()));
-    return new VBox(16, OverviewView.heading(Glyph.INFO, "关于"), identity, grid);
+    Label version = Controls.label(BuildInfo.version(), "latin");
+    version.setAccessibleText(BuildInfo.PRODUCT + " 版本 " + BuildInfo.version());
+    grid.addRow(0, fieldLabel("应用"), version);
+    grid.addRow(1, fieldLabel("引擎 API"), backendVersion(about.engineVersion()));
+    grid.addRow(2, fieldLabel("Airflow"), backendVersion(about.airflowVersion()));
+    return group(Page.heading("版本"), grid);
   }
 
   private static Label backendVersion(javafx.beans.value.ObservableStringValue version) {
@@ -561,9 +599,9 @@ public final class SettingsView implements View {
 
   private static GridPane settingsGrid() {
     GridPane grid = new GridPane();
-    grid.setHgap(16);
-    grid.setVgap(14);
-    ColumnConstraints labels = new ColumnConstraints(96);
+    grid.setHgap(12);
+    grid.setVgap(12);
+    ColumnConstraints labels = new ColumnConstraints(64);
     ColumnConstraints fields = new ColumnConstraints();
     fields.setHgrow(Priority.ALWAYS);
     grid.getColumnConstraints().addAll(labels, fields);

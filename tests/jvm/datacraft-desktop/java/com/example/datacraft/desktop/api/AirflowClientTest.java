@@ -473,6 +473,36 @@ class AirflowClientTest {
   }
 
   @Test
+  void aMessageOfSeveralLinesIsSeveralLinesOfTheLog() {
+    issuesTokens(Duration.ofHours(1));
+    server.on(
+        "GET /api/v2/dags/d/dagRuns/r/taskInstances/t/logs/1",
+        200,
+        """
+        {"continuation_token":null,"content":["plain\\r\\n\\nafter a gap\\n",
+          {"timestamp":"2026-10-27T10:00:00Z","level":"info","event":"Running:\\nSELECT 1\\n  FROM t"},
+          {"event":"failed","error_detail":[{"exc_type":"DatabaseError",
+            "exc_value":"syntax error\\nLINE 1: SELEC","exc_notes":["first\\nsecond"],"frames":[]}]},""]}
+        """);
+    var chunk = client(Clock.fixed(NOW, ZoneOffset.UTC)).log("d", "r", "t", -1, 1, null).join();
+    assertEquals(
+        List.of(
+            "plain",
+            "",
+            "after a gap",
+            "2026-10-27T10:00:00Z  INFO  Running:",
+            "SELECT 1",
+            "  FROM t",
+            "failed",
+            "  DatabaseError: syntax error",
+            "  LINE 1: SELEC",
+            "    first",
+            "    second",
+            ""),
+        chunk.lines());
+  }
+
+  @Test
   void aMappedTaskLogAsksForItsMapIndex() {
     issuesTokens(Duration.ofHours(1));
     server.on(
@@ -545,5 +575,34 @@ class AirflowClientTest {
     CompletionException wrapped = assertThrows(CompletionException.class, call::run);
     return ApiException.of(wrapped)
         .orElseThrow(() -> new AssertionError("not an ApiException", wrapped));
+  }
+
+  @Test
+  void terminalColoursAreNotPartOfALogLine() {
+    issuesTokens(Duration.ofHours(1));
+    server.on(
+        "GET /api/v2/dags/d/dagRuns/r/taskInstances/t/logs/1",
+        200,
+        "{\"continuation_token\":null,\"content\":[\"\\u001b[1;31mfailed\\u001b[0m here\","
+            + "{\"level\":\"info\",\"event\":\"\\u001b[34mblue\\u001b[0m\"}]}");
+    var lines =
+        client(Clock.fixed(NOW, ZoneOffset.UTC)).log("d", "r", "t", -1, 1, null).join().lines();
+    assertEquals("failed here", lines.getFirst());
+    assertTrue(lines.get(1).endsWith("blue"), lines.get(1));
+  }
+
+  @Test
+  void aThrottledSignInWaitsEvenWhenTheUserAsksAgain() {
+    server.on(
+        "POST /auth/token",
+        request -> {
+          logins.incrementAndGet();
+          return StubServer.Answer.json(429, "{\"detail\":\"slow down\"}");
+        });
+    AirflowClient client = client(Clock.fixed(NOW, ZoneOffset.UTC));
+    assertEquals(ApiError.THROTTLED, failure(() -> client.version().join()).error());
+    client.retrySignIn();
+    assertEquals(ApiError.THROTTLED, failure(() -> client.version().join()).error());
+    assertEquals(1, logins.get());
   }
 }

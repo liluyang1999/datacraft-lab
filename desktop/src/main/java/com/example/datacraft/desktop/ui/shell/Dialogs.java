@@ -10,10 +10,19 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.layout.StackPane;
+import javafx.scene.text.Text;
 import javafx.stage.Window;
 
 /** Confirmations and short text prompts, styled like the rest of the app. */
 public final class Dialogs {
+
+  /** A text longer than this fills the dialog in any case; it need not be measured. */
+  private static final int SHORT = 4_000;
+
+  // The space between the edge of a text area and its text: the theme's padding and a little air.
+  private static final double TEXT_SIDE = 14;
+  private static final double TEXT_TOP = 12;
 
   private final ThemeManager theme;
   private Window owner;
@@ -37,10 +46,11 @@ public final class Dialogs {
     area.setEditable(false);
     area.setWrapText(true);
     area.setAccessibleHelp(title);
-    area.setPrefWidth(owner == null ? 560 : Math.max(280, Math.min(640, owner.getWidth() - 80)));
-    area.setPrefHeight(owner == null ? 320 : Math.max(160, Math.min(420, owner.getHeight() - 180)));
-    dialog.getDialogPane().setContent(area);
-    ButtonType copy = new ButtonType("复制全文", ButtonBar.ButtonData.OTHER);
+    double width = owner == null ? 560 : Math.max(280, Math.min(560, owner.getWidth() - 96));
+    double room = owner == null ? 320 : Math.max(160, Math.min(420, owner.getHeight() - 180));
+    area.setPrefWidth(width);
+    dialog.getDialogPane().setContent(new StackPane(area));
+    ButtonType copy = new ButtonType("复制全文", ButtonBar.ButtonData.LEFT);
     dialog
         .getDialogPane()
         .getButtonTypes()
@@ -55,7 +65,20 @@ public final class Dialogs {
               event.consume();
             });
     style(dialog);
+    area.setPrefHeight(Math.min(room, heightOf(content, area, width)));
     dialog.show();
+  }
+
+  /** What the text takes at this width, so that two lines do not open an empty page. */
+  private static double heightOf(String content, TextArea area, double width) {
+    if (content.length() > SHORT) {
+      return Double.MAX_VALUE;
+    }
+    area.applyCss();
+    Text words = new Text(content);
+    words.setFont(area.getFont());
+    words.setWrappingWidth(width - 2 * TEXT_SIDE);
+    return Math.ceil(words.getLayoutBounds().getHeight()) + 2 * TEXT_TOP;
   }
 
   /** Asks before an action that cannot be undone; the action button names the action. */
@@ -84,6 +107,8 @@ public final class Dialogs {
       alert.setOnShown(event -> dismiss.requestFocus());
     }
     style(alert);
+    // Every question asked here is about something that is gone afterwards.
+    alert.getDialogPane().lookupButton(confirm).getStyleClass().add("danger");
     return alert.showAndWait().filter(confirm::equals).isPresent();
   }
 
@@ -100,6 +125,7 @@ public final class Dialogs {
     ((javafx.scene.control.Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL))
         .setText("取消");
     style(dialog);
+    dialog.getDialogPane().lookupButton(ButtonType.OK).getStyleClass().add("primary");
     return dialog.showAndWait().map(String::strip).filter(value -> !value.isEmpty());
   }
 
@@ -110,12 +136,11 @@ public final class Dialogs {
     dialog.getDialogPane().getStylesheets().setAll(theme.stylesheets());
     theme.style(dialog.getDialogPane());
     dialog
-        .getDialogPane()
-        .lookupAll(".button")
-        .forEach(
-            button -> {
-              if (button instanceof javafx.scene.control.Button b && b.isDefaultButton()) {
-                b.getStyleClass().add("primary");
+        .showingProperty()
+        .addListener(
+            (property, before, showing) -> {
+              if (showing) {
+                WindowFrame.match(dialog.getTitle(), dialog.getDialogPane(), theme);
               }
             });
   }

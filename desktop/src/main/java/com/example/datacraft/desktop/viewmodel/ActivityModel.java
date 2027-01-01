@@ -91,7 +91,7 @@ public final class ActivityModel implements Visibility {
                       } else {
                         LOG.log(
                             System.Logger.Level.WARNING, "Activity could not be loaded", failure);
-                        problem.set("活动记录暂时无法读取，请刷新重试。");
+                        problem.set("活动记录暂时无法读取。刷新后重试。");
                       }
                       early.clear();
                     }));

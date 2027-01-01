@@ -35,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Airflow 3's REST API v2 with the FAB auth manager. Signs in with {@code POST /auth/token}, keeps
@@ -74,6 +75,9 @@ public final class AirflowClient {
           "up_for_reschedule",
           "restarting",
           "awaiting_input");
+
+  /** An ANSI control sequence, such as the colours of a terminal. */
+  private static final Pattern TERMINAL_CODE = Pattern.compile("\\u001b\\[[0-9;?]*[ -/]*[@-~]");
 
   private static final TypeReference<LinkedHashMap<String, Object>> MAP = new TypeReference<>() {};
   // Thread-safe once configured; building a mapper per run would cost milliseconds each.
@@ -267,13 +271,21 @@ public final class AirflowClient {
                     }));
   }
 
+  /** One run, whatever its age. */
+  public CompletableFuture<DagRun> run(String dagId, String runId) {
+    return authorized("GET", runPath(dagId, runId), null, answer -> run(answer));
+  }
+
+  private static String runPath(String dagId, String runId) {
+    return "/api/v2/dags/"
+        + HttpTransport.encode(dagId)
+        + "/dagRuns/"
+        + HttpTransport.encode(runId);
+  }
+
   /** Exact read, independent of the recent-runs page and any other concurrent triggers. */
   public CompletableFuture<DagRun> triggeredRun(String dagId, String runId) {
-    return authorized(
-        "GET",
-        "/api/v2/dags/" + HttpTransport.encode(dagId) + "/dagRuns/" + HttpTransport.encode(runId),
-        null,
-        answer -> receipt(answer, dagId, runId));
+    return authorized("GET", runPath(dagId, runId), null, answer -> receipt(answer, dagId, runId));
   }
 
   private static DagRun receipt(JsonNode answer, String dagId, String runId) {
@@ -441,7 +453,8 @@ public final class AirflowClient {
                     pool.path("queued_slots").asInt(0),
                     pool.path("scheduled_slots").asInt(0),
                     pool.path("deferred_slots").asInt(0),
-                    pool.path("open_slots").asInt(0)));
+                    pool.path("open_slots").asInt(0),
+                    pool.path("include_deferred").asBoolean(false)));
           }
           return page(pools, total(body), Pool::name);
         });
@@ -677,6 +690,17 @@ public final class AirflowClient {
     }
   }
 
+  /**
+   * Lets the next request send refused credentials again before the pause is over: the user asked
+   * for it, perhaps after the account was corrected on the server. A sign-in that the server
+   * throttled still waits, and the next pause goes on growing.
+   */
+  public synchronized void retrySignIn() {
+    if (refusal != null && refusal.failure().error() == ApiError.UNAUTHORIZED) {
+      refusal = new Refusal(refusal.failure(), refusal.count(), Instant.MIN);
+    }
+  }
+
   /** Drops a token the server refused, unless a newer one has already taken its place. */
   private synchronized void forget(String refused) {
     if (token != null && token.value().equals(refused)) {
@@ -794,18 +818,30 @@ public final class AirflowClient {
   }
 
   private static Component component(JsonNode node, String heartbeat) {
-    return new Component(
-        node.path("status").asText("unknown"),
-        heartbeat == null ? Optional.empty() : instant(node, heartbeat));
+    // null is Airflow's word for a component that never ran; a missing one is not understood.
+    String status = node.path("status").isNull() ? "" : node.path("status").asText("unknown");
+    return new Component(status, heartbeat == null ? Optional.empty() : instant(node, heartbeat));
+  }
+
+  /** Without the colour codes that programs write for a terminal. */
+  private static String plain(String line) {
+    return line.indexOf('\u001b') < 0 ? line : TERMINAL_CODE.matcher(line).replaceAll("");
+  }
+
+  /** Adds each line of a text that may hold several; the first one follows {@code head}. */
+  private static void addLines(List<String> lines, String indent, String head, String text) {
+    List<String> parts = plain(text).lines().toList();
+    lines.add(indent + head + (parts.isEmpty() ? "" : parts.getFirst()));
+    parts.stream().skip(1).forEach(part -> lines.add(indent + part));
   }
 
   /** The lines of one log entry: its text and, when it reports an exception, the traceback. */
   private static void logLines(JsonNode entry, List<String> lines) {
     if (entry.isTextual()) {
-      lines.add(entry.asText());
+      addLines(lines, "", "", entry.asText());
       return;
     }
-    lines.add(logLine(entry));
+    addLines(lines, "", "", logLine(entry));
     boolean first = true;
     for (JsonNode error : entry.path("error_detail")) {
       String relation =
@@ -813,9 +849,10 @@ public final class AirflowClient {
               ? ""
               : error.path("is_cause").asBoolean(false) ? "Caused by: " : "During handling of: ";
       first = false;
-      lines.add("  " + relation + text(error, "exc_type") + ": " + text(error, "exc_value"));
+      String type = relation + text(error, "exc_type") + ": ";
+      addLines(lines, "  ", type, text(error, "exc_value"));
       for (JsonNode note : error.path("exc_notes")) {
-        lines.add("    " + note.asText());
+        addLines(lines, "    ", "", note.asText());
       }
       for (JsonNode frame : error.path("frames")) {
         lines.add(

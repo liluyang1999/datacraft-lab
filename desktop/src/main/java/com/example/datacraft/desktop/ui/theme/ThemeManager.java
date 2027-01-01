@@ -44,11 +44,12 @@ public final class ThemeManager {
   private final MapChangeListener<String, Object> contrastChanged =
       change -> {
         if (HIGH_CONTRAST.equals(change.getKey())) {
-          roots.forEach(this::mark);
+          markAll();
         }
       };
   private final String fontFamily;
   private Runnable beforeSwitch = () -> {};
+  private Runnable afterSwitch = () -> {};
 
   public ThemeManager(Preferences preferences) {
     this.preferences = preferences;
@@ -90,6 +91,20 @@ public final class ThemeManager {
     this.beforeSwitch = action;
   }
 
+  /** Runs after the theme or its contrast changed, e.g. to repaint the window's frame. */
+  public void afterSwitch(Runnable action) {
+    this.afterSwitch = action;
+  }
+
+  public boolean dark() {
+    return dark.get();
+  }
+
+  /** Whether the system asks for high contrast, which replaces the theme's own surfaces. */
+  public boolean highContrast() {
+    return Platform.getPreferences().getBoolean(HIGH_CONTRAST).orElse(false);
+  }
+
   /** Re-reads the preference and the platform scheme; switches every styled scene if it changed. */
   public void apply() {
     boolean wantDark = resolveDark();
@@ -98,13 +113,17 @@ public final class ThemeManager {
     }
     beforeSwitch.run();
     dark.set(wantDark);
+    markAll();
+  }
+
+  private void markAll() {
     roots.forEach(this::mark);
+    afterSwitch.run();
   }
 
   private void mark(Parent root) {
     root.pseudoClassStateChanged(DARK_STATE, dark.get());
-    root.pseudoClassStateChanged(
-        CONTRAST_STATE, Platform.getPreferences().getBoolean(HIGH_CONTRAST).orElse(false));
+    root.pseudoClassStateChanged(CONTRAST_STATE, highContrast());
   }
 
   private boolean resolveDark() {

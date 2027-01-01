@@ -32,7 +32,9 @@ public enum ApiError {
   /** Any other 5xx without a usable body. */
   SERVER,
   /** An answer that is not the documented JSON. */
-  PROTOCOL;
+  PROTOCOL,
+  /** An answer larger than the app holds in memory; it was not read. */
+  TOO_LARGE;
 
   /** The server may have carried the request out although no answer to it arrived. */
   public boolean outcomeUnknown() {

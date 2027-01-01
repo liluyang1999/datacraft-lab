@@ -33,7 +33,8 @@ public final class MonitorService {
     static <T> Part<T> failed(String backend, Throwable failure) {
       Optional<ApiException> api = ApiException.of(failure);
       boolean missingRoute = api.map(error -> error.error() == ApiError.NOT_FOUND).orElse(false);
-      String problem = missingRoute ? backend + "不提供这项数据" : Messages.of(backend, failure);
+      String problem =
+          missingRoute ? Messages.spaced(backend + "不提供这项数据") : Messages.of(backend, failure);
       return new Part<>(Optional.empty(), problem, missingRoute);
     }
 

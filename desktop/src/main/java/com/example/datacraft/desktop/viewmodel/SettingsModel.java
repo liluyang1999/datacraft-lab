@@ -40,8 +40,8 @@ import javafx.collections.ObservableList;
 /** Settings: connection profiles, appearance, refresh, and the local data in ~/.datacraft. */
 public final class SettingsModel {
 
-  private static final String TOKEN_UNREADABLE = "保存的引擎令牌无法解密，请重新输入后保存。";
-  private static final String PASSWORD_UNREADABLE = "保存的 Airflow 口令无法解密，请重新输入后保存。";
+  private static final String TOKEN_UNREADABLE = "保存的引擎令牌无法解密。重新输入后保存。";
+  private static final String PASSWORD_UNREADABLE = "保存的 Airflow 口令无法解密。重新输入后保存。";
 
   /** The fields that are checked before a connection is saved or tested. */
   public enum Field {
@@ -332,7 +332,7 @@ public final class SettingsModel {
     String profileName = text(name).strip();
     if (openingSecrets) {
       // The empty fields are not the profile's secrets yet; saving them would delete those.
-      fail(null, "正在读取保存的口令，请稍候。");
+      fail(null, "正在读取保存的口令。");
       return Optional.empty();
     }
     if (profileName.isEmpty()) {
@@ -340,7 +340,7 @@ public final class SettingsModel {
       return Optional.empty();
     }
     if (profiles.stream().anyMatch(p -> p.id() != id && p.name().equals(profileName))) {
-      fail(Field.NAME, "已有同名连接，请换一个名称。");
+      fail(Field.NAME, "已有同名连接，换一个名称。");
       return Optional.empty();
     }
     Optional<URI> engine = url(engineUrl.get(), Field.ENGINE_URL, "引擎地址");
@@ -348,7 +348,7 @@ public final class SettingsModel {
       return Optional.empty();
     }
     if (!HttpTransport.headerSafe(text(engineToken).strip())) {
-      fail(Field.ENGINE_TOKEN, "引擎令牌含有无法发送的字符，请重新粘贴。");
+      fail(Field.ENGINE_TOKEN, "引擎令牌含有无法发送的字符。重新粘贴。");
       return Optional.empty();
     }
     Optional<URI> airflow = url(airflowUrl.get(), Field.AIRFLOW_URL, "Airflow 地址");

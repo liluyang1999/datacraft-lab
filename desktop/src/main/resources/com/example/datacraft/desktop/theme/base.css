@@ -1,22 +1,27 @@
 /*
  * 数艺工坊 base stylesheet. Colours come from the theme files (light.css, dark.css) as looked-up
  * colours, which design/ui/build.py generates from design/ui/tokens.json; this file holds shapes,
- * spacing and type, on the scales of the same tokens: font sizes 12 / 13 / 15 / 18 / 20 / 24 / 28,
- * radii 4 (marks), 6 (controls), 8 (rows), 10 (cards), 12 (tiles) and round (pills), spacing on a
- * 2 px grid with a 4 px rhythm. Shadows only on floating layers. `build.py --check` enforces this.
+ * spacing and type on the scales of the same tokens, and `build.py --check` enforces them.
+ *
+ * Four rules keep every page alike:
+ * - one flat page (paper) carries one layer of sheets (surface); no sheet lies on another;
+ * - controls are quiet fills without a border or gradient, 34 px high with 8 px corners; only an
+ *   input has a line, because it is a place to write;
+ * - ink marks two things only: the current view and a page's one main action;
+ * - only floating layers (menu, tooltip, notification, side panel) cast a shadow.
  */
 
 .root {
     -fx-font-size: 13px;
     -fx-text-fill: -dc-text;
-    -fx-background-color: linear-gradient(to bottom, -dc-bg-top, -dc-bg-bottom);
+    -fx-background-color: -dc-paper;
 }
 
 .label {
     -fx-text-fill: -dc-text;
 }
 
-/* ---------- type scale: 12 / 13 / 15 / 18 / 20 / 24 / 28 ---------- */
+/* ---------- type: 12 / 13 / 15 / 18 / 24 ---------- */
 
 .caption {
     -fx-font-size: 12px;
@@ -29,23 +34,32 @@
 
 .section-title {
     -fx-font-size: 15px;
-    -fx-font-weight: 600;
+    -fx-font-weight: bold;
 }
 
-.view-title {
-    -fx-font-size: 20px;
-    -fx-font-weight: 600;
+.subject {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+}
+
+/* Each bundled weight of Barlow is a family of its own to JavaFX, so the family says the weight. */
+.latin {
+    -fx-font-family: "Barlow Medium";
+}
+
+.subject.latin {
+    -fx-font-family: "Barlow SemiBold";
+    -fx-font-weight: normal;
 }
 
 .figure {
-    -fx-font-family: "Barlow";
-    -fx-font-size: 28px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Barlow SemiBold";
+    -fx-font-size: 24px;
 }
 
-.latin {
-    -fx-font-family: "Barlow";
-    -fx-font-weight: 500;
+.figure-small {
+    -fx-font-family: "Barlow SemiBold";
+    -fx-font-size: 18px;
 }
 
 .mono {
@@ -57,185 +71,145 @@
 .text-failed { -fx-text-fill: -dc-failed-text; }
 .text-warning { -fx-text-fill: -dc-warning-text; }
 
-/* ---------- sidebar: the cyanotype plate ---------- */
-
-.sidebar {
-    -fx-background-color: linear-gradient(to bottom, -dc-side-top, -dc-side-bottom);
-    -fx-padding: 20 0 16 0;
-    -fx-spacing: 2;
-}
-
-.wordmark {
-    -fx-padding: 0 20 20 20;
-    -fx-spacing: 10;
-    -fx-alignment: center-left;
-}
-
-.wordmark-text {
-    -fx-spacing: 0;
-}
-
-.wordmark-name {
-    -fx-font-size: 18px;
-    -fx-font-weight: 600;
-    -fx-text-fill: -dc-side-text-active;
-}
-
-.sidebar.collapsed .wordmark {
-    -fx-padding: 0 0 20 16;
-}
-
-.brand-plate {
-    -fx-fill: -dc-side-active;
-    -fx-stroke: -dc-side-line;
-}
-
-.brand-bar.success { -fx-fill: -dc-success; }
-.brand-bar.running { -fx-fill: -dc-side-mark; }
-.brand-bar.light { -fx-fill: -dc-side-text-active; }
-
-.wordmark-latin {
-    -fx-font-family: "Barlow";
-    -fx-font-weight: 500;
-    -fx-font-size: 12px;
-    -fx-text-fill: -dc-side-text;
-}
-
-/* A pill flush with the plate's left edge: the selected one carries the cyan mark there. */
-.nav-item {
-    -fx-background-color: transparent;
-    -fx-background-radius: 0 8 8 0;
-    -fx-text-fill: -dc-side-text;
-    -fx-padding: 0 16 0 18;
-    -fx-pref-height: 40px;
-    -fx-min-height: 40px;
-    -fx-alignment: center-left;
-    -fx-graphic-text-gap: 12px;
-    -fx-border-color: transparent;
-    -fx-border-width: 0 0 0 3;
-    -fx-cursor: hand;
-    -fx-font-size: 13px;
-}
-
-.nav-item:hover {
-    -fx-background-color: -dc-side-hover;
-}
-
-.nav-item:selected {
-    -fx-background-color: linear-gradient(to right, -dc-side-active, -dc-side-hover);
-    -fx-text-fill: -dc-side-text-active;
-    -fx-border-color: -dc-side-mark;
-    -fx-font-weight: 600;
-}
-
-/* The monitor's alert count: a small pill at the item's right edge. */
-.nav-badge {
-    -fx-background-color: -dc-badge;
-    -fx-background-radius: 999;
-    -fx-text-fill: -dc-on-badge;
-    -fx-font-size: 12px;
-    -fx-font-weight: 600;
-    -fx-padding: 0 6 0 6;
-    -fx-min-width: 20px;
-    -fx-min-height: 18px;
-    -fx-max-height: 18px;
-    -fx-alignment: center;
-    -fx-translate-x: -12;
-}
-
-.nav-badge.folded {
-    -fx-translate-x: -8;
-    -fx-translate-y: -10;
-    -fx-min-width: 18px;
-    -fx-padding: 0 4 0 4;
-}
-
-.nav-item:focused {
-    -fx-background-color: -dc-side-hover;
-}
-
-.nav-item .icon {
-    -fx-stroke: -dc-side-text;
-}
-
-.nav-item:selected .icon {
-    -fx-stroke: -dc-side-text-active;
-}
-
-.sidebar.collapsed .nav-item {
-    -fx-padding: 0 0 0 20;
-}
-
-.sidebar-divider {
-    -fx-background-color: -dc-side-line;
-    -fx-pref-height: 1px;
-    -fx-max-height: 1px;
-    -fx-min-height: 1px;
-}
-
-.sidebar .profile-switch {
-    -fx-background-color: -dc-side-hover;
-    -fx-background-radius: 6;
-    -fx-text-fill: -dc-side-text-active;
-    -fx-padding: 6 10 6 10;
-    -fx-cursor: hand;
-    -fx-mark-color: -dc-side-text;
-}
-
-.sidebar .profile-switch > .label {
-    -fx-text-fill: -dc-side-text-active;
-}
-
-.sidebar .profile-switch:hover {
-    -fx-background-color: -dc-side-active;
-}
-
-.sidebar .profile-switch:focused {
-    -fx-border-color: -dc-side-mark;
-}
-
-.sidebar .profile-switch > .arrow-button > .arrow {
-    -fx-background-color: -dc-side-text;
-}
-
-/* ---------- top bar ---------- */
+/* ---------- the top bar: the views on the left, the connection and refresh on the right ---------- */
 
 .top-bar {
-    -fx-background-color: linear-gradient(to bottom, -dc-glass-top, -dc-glass-bottom);
     -fx-padding: 0 24 0 24;
     -fx-pref-height: 56px;
     -fx-min-height: 56px;
-    -fx-spacing: 12;
-    -fx-alignment: center-left;
-    -fx-border-color: transparent transparent -dc-glass-rim transparent;
-    -fx-border-width: 0 0 1 0;
-}
-
-/* Read-only telemetry is recessed into the toolbar, never styled as a command. */
-.backend-status {
+    -fx-max-height: 56px;
     -fx-spacing: 8;
     -fx-alignment: center-left;
-    -fx-padding: 4 12 4 12;
-    -fx-max-height: 32px;
-    -fx-background-color: -dc-surface;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 999;
+}
+
+.view-tabs {
+    -fx-spacing: 4;
+    -fx-alignment: center-left;
+}
+
+/* The one bold element: a small cyanotype plate that slides under the current view. */
+.view-plate {
+    -fx-background-color: -dc-ink;
+    -fx-background-radius: 8;
+}
+
+.nav-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-text-fill: -dc-text-secondary;
+    -fx-padding: 0 14 0 12;
+    -fx-pref-height: 34px;
+    -fx-min-height: 34px;
+    -fx-alignment: center;
+    -fx-graphic-text-gap: 8px;
+    -fx-cursor: hand;
+}
+
+.nav-item .icon {
+    -fx-stroke: -dc-text-secondary;
+}
+
+.nav-item:hover {
+    -fx-background-color: -dc-fill;
+    -fx-text-fill: -dc-text;
+}
+
+.nav-item:selected {
+    -fx-background-color: transparent;
+    -fx-text-fill: -dc-on-ink;
+}
+
+.nav-item:selected .icon {
+    -fx-stroke: -dc-on-ink;
+}
+
+/* How many things need attention, beside the word 监控. */
+.nav-badge,
+.count-badge {
+    -fx-background-color: -dc-badge;
     -fx-background-radius: 999;
+    -fx-text-fill: -dc-on-badge;
+    -fx-font-family: "Barlow SemiBold";
+    -fx-font-size: 12px;
+    -fx-padding: 0 6 0 6;
+    -fx-min-width: 20px;
+    -fx-min-height: 20px;
+    -fx-max-height: 20px;
+    -fx-alignment: center;
 }
 
-.root:high-contrast .backend-status {
-    -fx-border-color: -dc-text-secondary;
+.count-badge.quiet-badge {
+    -fx-background-color: -dc-fill;
+    -fx-text-fill: -dc-text-secondary;
 }
 
-.backend-status .latency {
-    -fx-min-width: 52px;
-    -fx-alignment: center-right;
-}
-
-/* ---------- content ---------- */
+/* ---------- pages and sheets ---------- */
 
 .view-content {
-    -fx-padding: 24;
+    -fx-padding: 8 24 24 24;
+}
+
+/* A line of controls as tall as a field, so that a switch stands level with the field beside it. */
+.control-row {
+    -fx-min-height: 34px;
+}
+
+/* A list beside what is selected in it: each scrolls by itself, to the window's lower edge. */
+.master-detail {
+    -fx-padding: 8 24 0 24;
+}
+
+.job-detail {
+    -fx-padding: 0 24 24 0;
+}
+
+/* One height with and without a button in it, so that every section keeps the same rhythm. */
+.heading {
+    -fx-min-height: 34px;
+}
+
+/* A filled button is heavier than words: it stands a little further off the sheet. */
+.heading.main-action {
+    -fx-padding: 0 0 4 0;
+}
+
+/* Words in place of rows stand where the rows' own words would. */
+.note {
+    -fx-min-height: 44px;
+    -fx-padding: 0 12 0 12;
+    -fx-text-fill: -dc-text-secondary;
+}
+
+.sheet.roomy > .note {
+    -fx-min-height: 34px;
+    -fx-padding: 0;
+}
+
+.strip-box {
+    -fx-padding: 8 12 8 12;
+}
+
+.detail-bar {
+    -fx-min-height: 44px;
+    -fx-padding: 4 4 0 12;
+}
+
+.sheet {
+    -fx-background-color: -dc-surface;
+    -fx-background-radius: 12;
+    -fx-padding: 8;
+}
+
+.sheet.roomy {
+    -fx-padding: 16 20 16 20;
+}
+
+/* The graph brings 12 px of its own on every side, for the focus ring of its cards. */
+.sheet.graph-sheet {
+    -fx-padding: 4 8 4 8;
 }
 
 .scroll-pane,
@@ -245,153 +219,191 @@
     -fx-padding: 0;
 }
 
-.panel {
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 10;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 10;
-    -fx-border-width: 1;
-}
-
-.detail-bar {
-    -fx-padding: 12 16 12 16;
-}
-
-.rule {
-    -fx-background-color: -dc-line;
-    -fx-pref-height: 1px;
-    -fx-min-height: 1px;
-    -fx-max-height: 1px;
-}
-
-.notice {
-    -fx-background-color: -dc-warning-wash;
-    -fx-background-radius: 6;
-    -fx-padding: 8 12 8 12;
-    -fx-text-fill: -dc-warning-text;
-}
-
-.notice.failed {
-    -fx-background-color: -dc-failed-wash;
-    -fx-text-fill: -dc-failed-text;
-}
-
-.notice .label {
-    -fx-text-fill: inherit;
-}
-
 /* ---------- buttons ---------- */
 
 .button,
 .toggle-button,
 .menu-button {
-    -fx-background-color: linear-gradient(to bottom, -dc-glass-top, -dc-glass-bottom);
-    -fx-background-radius: 6;
-    -fx-border-color: -dc-line-strong;
-    -fx-border-radius: 6;
-    -fx-border-width: 1;
-    -fx-text-fill: -dc-text;
-    -fx-padding: 6 14 6 14;
-    -fx-cursor: hand;
+    -fx-background-color: -dc-fill;
+    -fx-background-radius: 8;
     -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-text-fill: -dc-text;
+    -fx-padding: 0 14 0 14;
+    -fx-pref-height: 34px;
+    -fx-min-height: 34px;
+    -fx-graphic-text-gap: 8px;
+    -fx-cursor: hand;
 }
 
 .button:hover,
 .toggle-button:hover,
 .menu-button:hover {
-    -fx-background-color: -dc-surface-hover;
+    -fx-background-color: -dc-fill-hover;
 }
 
-.button:focused,
-.toggle-button:focused,
-.menu-button:focused {
-    -fx-border-color: -dc-focus;
-}
-
-.button.primary {
-    -fx-background-color: linear-gradient(to bottom, -dc-accent-fill-top, -dc-accent-fill-bottom);
-    -fx-border-color: transparent;
-    -fx-text-fill: -dc-on-accent;
-    -fx-font-weight: 600;
-}
-
-.button.primary:hover {
-    -fx-background-color: linear-gradient(to bottom, -dc-accent-hover-top, -dc-accent-hover-bottom);
-}
-
-.button.primary:focused {
-    -fx-border-color: -dc-focus;
-}
-
-.button.quiet {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-padding: 6 8 6 8;
-}
-
-.button.quiet:hover {
-    -fx-background-color: -dc-surface-hover;
-}
-
-.button.danger {
-    -fx-text-fill: -dc-failed-text;
-}
-
-.button .icon {
+.button .icon,
+.toggle-button .icon,
+.menu-button .icon {
     -fx-stroke: -dc-text-secondary;
 }
 
-.button.primary .icon {
-    -fx-stroke: -dc-on-accent;
+/* The one main action of a page or panel. */
+.button.primary {
+    -fx-background-color: -dc-ink;
+    -fx-text-fill: -dc-on-ink;
 }
 
-/* a toggle that stands alone, such as "JSON" in the trigger panel */
+.button.primary:hover {
+    -fx-background-color: -dc-ink-hover;
+}
+
+.button.primary .icon {
+    -fx-stroke: -dc-on-ink;
+}
+
+/* An action that belongs to a row or a heading: no fill until it is pointed at. */
+.button.quiet {
+    -fx-background-color: transparent;
+    -fx-padding: 0 10 0 10;
+}
+
+.button.quiet:hover {
+    -fx-background-color: -dc-fill;
+}
+
+.button.icon-button {
+    -fx-padding: 0;
+    -fx-min-width: 34px;
+    -fx-pref-width: 34px;
+    -fx-alignment: center;
+}
+
+.button.danger {
+    -fx-background-color: transparent;
+    -fx-text-fill: -dc-failed-text;
+}
+
+.button.danger .icon {
+    -fx-stroke: -dc-failed;
+}
+
+.button.danger:hover {
+    -fx-background-color: -dc-failed-wash;
+}
+
+/* A toggle that stands alone, such as "JSON" in the trigger panel. */
 .toggle-button:selected {
     -fx-background-color: -dc-surface-selected;
-    -fx-border-color: -dc-accent;
     -fx-text-fill: -dc-accent-text;
 }
 
-/* segmented choice (theme, refresh, filters) */
+.toggle-button:selected .icon {
+    -fx-stroke: -dc-accent-text;
+}
+
+/* The label and the chevron share the control's height; both keep its side padding. */
+.menu-button {
+    -fx-padding: 0;
+}
+
+.menu-button > .label {
+    -fx-padding: 0 4 0 14;
+}
+
+.menu-button > .arrow-button {
+    -fx-padding: 0 14 0 4;
+}
+
+.menu-button > .arrow-button > .arrow,
+.combo-box > .arrow-button > .arrow {
+    -fx-shape: "M1 0 L6 4.6 L11 0 L12 1.1 L6 6 L0 1.1 Z";
+    -fx-background-color: -dc-text-secondary;
+    -fx-background-insets: 0;
+    -fx-padding: 2 4 2 4;
+}
+
+.menu-button.quiet {
+    -fx-background-color: transparent;
+}
+
+.menu-button.quiet:hover {
+    -fx-background-color: -dc-fill;
+}
+
+/* A word pressed for its reason or details, on the wash of its tone. */
+.button.notice {
+    -fx-background-color: -dc-warning-wash;
+    -fx-text-fill: -dc-warning-text;
+}
+
+.button.notice .icon {
+    -fx-stroke: -dc-warning;
+}
+
+/* Something still to do, which is no fault. */
+.button.notice.hint {
+    -fx-background-color: -dc-fill;
+    -fx-text-fill: -dc-text-secondary;
+}
+
+.button.notice.hint .icon {
+    -fx-stroke: -dc-text-secondary;
+}
+
+.button.notice.failed {
+    -fx-background-color: -dc-failed-wash;
+    -fx-text-fill: -dc-failed-text;
+}
+
+.button.notice.failed .icon {
+    -fx-stroke: -dc-failed;
+}
+
+/* A segmented choice: a filled track, the chosen part raised in it. */
 .segmented {
-    -fx-spacing: 0;
+    -fx-background-color: -dc-fill;
+    -fx-background-radius: 8;
+    -fx-padding: 2;
+    -fx-spacing: 2;
+    -fx-min-height: 34px;
+    -fx-max-height: 34px;
 }
 
 .segmented > .toggle-button {
-    -fx-background-radius: 0;
-    -fx-border-radius: 0;
-    -fx-border-width: 1 0 1 1;
-    -fx-padding: 6 14 6 14;
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-text-fill: -dc-text-secondary;
+    -fx-padding: 0 12 0 12;
+    -fx-min-height: 30px;
+    -fx-pref-height: 30px;
 }
 
-.segmented > .toggle-button.first {
-    -fx-background-radius: 6 0 0 6;
-    -fx-border-radius: 6 0 0 6;
-}
-
-.segmented > .toggle-button.last {
-    -fx-background-radius: 0 6 6 0;
-    -fx-border-radius: 0 6 6 0;
-    -fx-border-width: 1;
+.segmented > .toggle-button:hover {
+    -fx-text-fill: -dc-text;
 }
 
 .segmented > .toggle-button:selected {
-    -fx-background-color: -dc-surface-selected;
-    -fx-border-color: -dc-line-strong;
-    -fx-text-fill: -dc-accent-text;
-    -fx-font-weight: 600;
+    -fx-background-color: -dc-thumb;
+    -fx-text-fill: -dc-text;
 }
 
-/* the pause switch */
+.segmented > .toggle-button:selected .icon {
+    -fx-stroke: -dc-accent;
+}
+
 .switch {
-    -fx-background-color: -dc-none;
+    -fx-background-color: -dc-line-strong;
     -fx-background-radius: 999;
+    -fx-background-insets: 0;
     -fx-border-color: transparent;
-    -fx-pref-width: 34px;
-    -fx-pref-height: 18px;
-    -fx-min-width: 34px;
-    -fx-min-height: 18px;
-    -fx-max-height: 18px;
+    -fx-border-width: 0;
+    -fx-pref-width: 36px;
+    -fx-min-width: 36px;
+    -fx-pref-height: 20px;
+    -fx-min-height: 20px;
+    -fx-max-height: 20px;
     -fx-padding: 0;
     -fx-cursor: hand;
 }
@@ -404,27 +416,35 @@
     -fx-fill: #FFFFFF;
 }
 
-/* ---------- inputs ---------- */
+/* ---------- inputs: the only controls with a line ---------- */
 
 .text-field,
 .password-field,
 .text-area,
 .combo-box,
 .spinner {
-    -fx-background-color: -dc-input;
-    -fx-background-radius: 6;
-    -fx-border-color: -dc-line-strong;
-    -fx-border-radius: 6;
-    -fx-border-width: 1;
+    -fx-background-color: -dc-surface;
+    -fx-background-radius: 8;
     -fx-background-insets: 0;
+    -fx-border-color: -dc-line-strong;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
     -fx-text-fill: -dc-text;
     -fx-highlight-fill: -dc-surface-selected;
     -fx-highlight-text-fill: -dc-text;
 }
 
 .text-field,
+.password-field,
+.combo-box,
+.spinner {
+    -fx-pref-height: 34px;
+    -fx-min-height: 34px;
+}
+
+.text-field,
 .password-field {
-    -fx-padding: 6 10 6 10;
+    -fx-padding: 0 10 0 10;
 }
 
 /* Stock text inputs derive their placeholder colour from the field; use the theme's instead. */
@@ -432,20 +452,23 @@
     -fx-prompt-text-fill: -dc-prompt;
 }
 
-/* One height for every single-line input, so a form's rows line up. */
-.text-field,
-.password-field,
-.combo-box {
-    -fx-pref-height: 32px;
-    -fx-min-height: 32px;
+.text-field:hover,
+.password-field:hover,
+.text-area:hover,
+.combo-box:hover,
+.spinner:hover {
+    -fx-border-color: -dc-text-secondary;
 }
 
+/* The wider line grows outwards, so the text does not move. */
 .text-field:focused,
 .password-field:focused,
 .text-area:focused,
 .combo-box:focused,
 .spinner:focused {
     -fx-border-color: -dc-accent;
+    -fx-border-width: 2;
+    -fx-border-insets: -1;
 }
 
 .text-field.invalid,
@@ -453,10 +476,25 @@
     -fx-border-color: -dc-failed;
 }
 
+/* What only shows a value does not look like a place to write. */
+.text-field:readonly,
+.text-area:readonly {
+    -fx-background-color: -dc-fill;
+    -fx-border-color: transparent;
+}
+
+.text-field:readonly:focused,
+.text-area:readonly:focused {
+    -fx-border-color: -dc-accent;
+}
+
+.text-area {
+    -fx-padding: 0;
+}
+
 .text-area .content {
-    -fx-background-color: -dc-input;
-    -fx-background-radius: 6;
-    -fx-padding: 8;
+    -fx-background-color: transparent;
+    -fx-padding: 8 10 8 10;
 }
 
 .combo-box {
@@ -466,46 +504,63 @@
 .combo-box > .list-cell {
     -fx-text-fill: -dc-text;
     -fx-background-color: transparent;
-    -fx-border-width: 0;
-    -fx-border-color: transparent;
     -fx-padding: 0 10 0 10;
 }
 
 .combo-box > .arrow-button {
     -fx-background-color: transparent;
-    -fx-padding: 0 10 0 6;
+    -fx-padding: 0 12 0 6;
 }
 
-.combo-box > .arrow-button > .arrow {
-    -fx-background-color: -dc-text-secondary;
+.spinner {
+    -fx-padding: 0;
 }
 
-.combo-box-popup .list-view,
-.context-menu {
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 6;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 6;
-    -fx-effect: dropshadow(gaussian, -dc-shadow, 18, 0, 0, 6);
-    -fx-padding: 4;
-}
-
-.combo-box-popup .list-cell,
-.context-menu .menu-item {
+.spinner > .text-field,
+.spinner > .text-field:hover,
+.spinner > .text-field:focused {
     -fx-background-color: transparent;
-    -fx-text-fill: -dc-text;
-    -fx-padding: 6 10 6 10;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-min-height: 30px;
+    -fx-pref-height: 30px;
 }
 
-.combo-box-popup .list-cell:hover,
-.combo-box-popup .list-cell:selected,
-.context-menu .menu-item:focused {
-    -fx-background-color: -dc-surface-selected;
-    -fx-background-radius: 4;
+.spinner > .increment-arrow-button,
+.spinner > .decrement-arrow-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-background-insets: 0;
+    -fx-padding: 4 10 4 10;
 }
 
-.context-menu .menu-item .label {
-    -fx-text-fill: -dc-text;
+.spinner > .increment-arrow-button:hover,
+.spinner > .decrement-arrow-button:hover {
+    -fx-background-color: -dc-fill;
+}
+
+.spinner > .increment-arrow-button > .increment-arrow,
+.spinner > .decrement-arrow-button > .decrement-arrow {
+    -fx-background-color: -dc-text-secondary;
+    -fx-background-insets: 0;
+    -fx-padding: 2 4 2 4;
+}
+
+.spinner > .increment-arrow-button > .increment-arrow {
+    -fx-shape: "M1 6 L6 1.4 L11 6 L12 4.9 L6 0 L0 4.9 Z";
+}
+
+.spinner > .decrement-arrow-button > .decrement-arrow {
+    -fx-shape: "M1 0 L6 4.6 L11 0 L12 1.1 L6 6 L0 1.1 Z";
+}
+
+/* A magnifier stands where the text of the search field begins. */
+.search-field {
+    -fx-padding: 0 10 0 32;
+}
+
+.search-glyph {
+    -fx-padding: 0 0 0 10;
 }
 
 .check-box {
@@ -513,10 +568,11 @@
 }
 
 .check-box > .box {
-    -fx-background-color: -dc-input;
+    -fx-background-color: -dc-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
     -fx-border-color: -dc-line-strong;
     -fx-border-radius: 4;
-    -fx-background-radius: 4;
 }
 
 .check-box:selected > .box {
@@ -525,45 +581,88 @@
 }
 
 .check-box:selected > .box > .mark {
-    -fx-background-color: -dc-on-accent;
+    -fx-background-color: -dc-surface;
 }
 
 .field-label {
     -fx-text-fill: -dc-text-secondary;
-    -fx-font-size: 12px;
 }
 
 .required-mark {
     -fx-text-fill: -dc-failed-text;
 }
 
-/* ---------- lists: flat, fixed rows, no rounded corners ---------- */
+/* ---------- menus ---------- */
+
+.combo-box-popup .list-view,
+.context-menu {
+    -fx-background-color: -dc-surface;
+    -fx-background-radius: 8;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-effect: dropshadow(gaussian, -dc-shadow, 20, 0, 0, 6);
+    -fx-padding: 4;
+}
+
+/* As high as the entries of a menu, which it is. */
+.combo-box-popup .list-view {
+    -fx-fixed-cell-size: 34px;
+}
+
+.combo-box-popup .list-cell,
+.context-menu .menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-background-insets: 0;
+    -fx-text-fill: -dc-text;
+    -fx-padding: 8 12 8 10;
+}
+
+.combo-box-popup .list-cell:hover,
+.combo-box-popup .list-cell:filled:hover,
+.context-menu .menu-item:focused {
+    -fx-background-color: -dc-surface-hover;
+}
+
+.combo-box-popup .list-cell:selected,
+.combo-box-popup .list-cell:filled:selected {
+    -fx-background-color: -dc-surface-selected;
+}
+
+.context-menu .menu-item .label {
+    -fx-text-fill: -dc-text;
+}
+
+.context-menu .separator .line {
+    -fx-border-color: -dc-line transparent transparent transparent;
+    -fx-border-insets: 0;
+}
+
+/* ---------- lists: fixed rows, no lines between them ---------- */
 
 .list-view {
     -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-padding: 0;
     -fx-background-insets: 0;
-    -fx-fixed-cell-size: 36px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-fixed-cell-size: 44px;
     -fx-selection-bar: -dc-surface-selected;
     -fx-selection-bar-non-focused: -dc-surface-selected;
 }
 
 .list-view:focused {
+    -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-background-color: transparent;
 }
 
 .list-cell {
     -fx-background-color: transparent;
-    -fx-border-color: transparent transparent -dc-line transparent;
-    -fx-border-width: 0 0 1 0;
+    -fx-background-radius: 8;
+    -fx-background-insets: 1 0 1 0;
     -fx-text-fill: -dc-text;
-    -fx-padding: 0;
-}
-
-.list-cell {
-    -fx-padding: 0 8 0 8;
+    -fx-padding: 0 12 0 12;
 }
 
 .list-cell:filled:hover {
@@ -575,7 +674,6 @@
 }
 
 .list-cell:empty {
-    -fx-border-color: transparent;
     -fx-background-color: transparent;
 }
 
@@ -584,34 +682,13 @@
     -fx-text-fill: -dc-text;
 }
 
-.list-view .placeholder .label {
+.list-cell:selected .caption,
+.list-cell:selected .secondary {
     -fx-text-fill: -dc-text-secondary;
 }
 
-/* job list: a glyph and a name per row; the summary is the tooltip */
-.job-filters {
-    -fx-padding: 12;
-}
-
-.job-list {
-    -fx-fixed-cell-size: 44px;
-}
-
-.job-cell {
-    -fx-padding: 0 12 0 12;
-}
-
-.job-cell .name {
-    -fx-font-weight: 600;
-}
-
-.job-list .list-cell:filled:selected {
-    -fx-border-color: transparent transparent -dc-line -dc-accent;
-    -fx-border-width: 0 0 1 3;
-}
-
-.activity-list {
-    -fx-fixed-cell-size: 40px;
+.list-view .placeholder .label {
+    -fx-text-fill: -dc-text-secondary;
 }
 
 /* ---------- scroll bars: thin, quiet ---------- */
@@ -626,7 +703,7 @@
 }
 
 .scroll-bar:horizontal {
-    -fx-pref-height: 10px;
+    -fx-padding: 2;
 }
 
 .scroll-bar .thumb {
@@ -641,9 +718,8 @@
 
 .scroll-bar .increment-button,
 .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
     -fx-padding: 0;
-    -fx-pref-height: 0;
-    -fx-pref-width: 0;
 }
 
 .scroll-bar .increment-arrow,
@@ -652,21 +728,18 @@
     -fx-padding: 0;
 }
 
+.scroll-bar:vertical .increment-arrow,
+.scroll-bar:vertical .decrement-arrow {
+    -fx-padding: 0 2 0 4;
+}
+
+.scroll-bar:horizontal .increment-arrow,
+.scroll-bar:horizontal .decrement-arrow {
+    -fx-padding: 2 0 4 0;
+}
+
 .corner {
     -fx-background-color: transparent;
-}
-
-/* ---------- split panes ---------- */
-
-.split-pane {
-    -fx-background-color: transparent;
-    -fx-padding: 0;
-    -fx-background-insets: 0;
-}
-
-.split-pane > .split-pane-divider {
-    -fx-background-color: -dc-line;
-    -fx-padding: 0 0 0 1;
 }
 
 /* ---------- status: rings, bars, marks ---------- */
@@ -689,13 +762,13 @@
 .ring-arc.none { -fx-stroke: -dc-none; }
 
 .status-ring .glyph .icon {
-    -fx-stroke: -dc-accent;
+    -fx-stroke: -dc-text-secondary;
 }
 
-/* run bars: colour is the outcome, height the duration */
+/* Run bars: colour is the outcome, height the duration. */
 .run-bar {
-    -fx-arc-width: 3;
-    -fx-arc-height: 3;
+    -fx-arc-width: 4;
+    -fx-arc-height: 4;
 }
 
 .run-bar.success { -fx-fill: -dc-success; }
@@ -717,28 +790,22 @@
 
 .busy-arc {
     -fx-fill: transparent;
-    -fx-stroke: -dc-on-accent;
+    -fx-stroke: -dc-on-ink;
     -fx-stroke-width: 2.2;
     -fx-stroke-line-cap: round;
 }
 
 .mark-circle {
-    -fx-stroke-width: 2.4;
+    -fx-stroke-width: 2;
+    -fx-stroke: transparent;
 }
 
-.run-mark.success .mark-circle {
-    -fx-fill: -dc-success-wash;
-    -fx-stroke: -dc-success;
-}
-
-.run-mark.failed .mark-circle {
-    -fx-fill: -dc-failed-wash;
-    -fx-stroke: -dc-failed;
-}
+.run-mark.success .mark-circle { -fx-fill: -dc-success-wash; }
+.run-mark.failed .mark-circle { -fx-fill: -dc-failed-wash; }
 
 .mark-path {
     -fx-fill: transparent;
-    -fx-stroke-width: 3;
+    -fx-stroke-width: 2.6;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
 }
@@ -746,69 +813,38 @@
 .run-mark.success .mark-path { -fx-stroke: -dc-success; }
 .run-mark.failed .mark-path { -fx-stroke: -dc-failed; }
 
-/* ---------- figures ---------- */
+/* ---------- rows: pipelines, recent runs, tasks, pools ---------- */
 
-.figure-small {
-    -fx-font-family: "Barlow";
-    -fx-font-size: 18px;
-    -fx-font-weight: 600;
+.lane,
+.recent-row,
+.monitor-row {
+    -fx-min-height: 44px;
+    -fx-padding: 0 12 0 12;
+    -fx-background-radius: 8;
+    -fx-alignment: center-left;
 }
 
-.tile-figure {
-    -fx-font-family: "Barlow";
-    -fx-font-size: 24px;
-    -fx-font-weight: 600;
+/* The rows of a sheet lie edge to edge: a detail among them does not need its own height. */
+.component-row {
+    -fx-min-height: 24px;
+    -fx-spacing: 10;
+    -fx-alignment: center-left;
 }
 
-.donut-figure {
-    -fx-font-family: "Barlow";
-    -fx-font-size: 15px;
-    -fx-font-weight: 600;
-}
-
-/* ---------- tiles: the overview's three facts, its only cards ---------- */
-
-.tile {
-    -fx-background-color: linear-gradient(to bottom right, -dc-surface, -dc-tile-tint);
-    -fx-background-radius: 12;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 12;
-    -fx-padding: 16 20 16 16;
-    -fx-min-height: 96px;
-}
-
-.tile .figure {
-    -fx-font-size: 24px;
-}
-
-.tile-title {
-    -fx-text-fill: -dc-text-secondary;
-}
-
-.heading .icon {
-    -fx-stroke: -dc-accent;
-}
-
-/* ---------- lanes: one row per pipeline ---------- */
-
-.lane {
-    -fx-padding: 8 12 8 12;
-    -fx-background-radius: 10;
-    -fx-min-height: 48px;
+.lane,
+.recent-row.clickable,
+.monitor-row.clickable {
     -fx-cursor: hand;
 }
 
-.lane:hover {
+.lane:hover,
+.recent-row.clickable:hover,
+.monitor-row.clickable:hover {
     -fx-background-color: -dc-surface-hover;
 }
 
 .lane.selected {
-    -fx-background-color: -dc-accent, -dc-surface-selected;
-    -fx-background-insets: 0, 0 0 0 4;
-}
-
-.lane.selected .name {
-    -fx-font-weight: 600;
+    -fx-background-color: -dc-surface-selected;
 }
 
 .lane.paused .name {
@@ -819,61 +855,64 @@
     -fx-opacity: 0.55;
 }
 
-.lane-glyph .icon {
-    -fx-stroke: -dc-accent;
+.monitor-row.exhausted .label {
+    -fx-text-fill: -dc-warning-text;
 }
 
 /* Graphics that act as buttons show a focus ring when reached by keyboard, not after a click. */
 .lane:focus-visible,
+.recent-row.clickable:focus-visible,
+.monitor-row.clickable:focus-visible,
 .task-card:focus-visible,
 .run-bars:focus-visible {
     -fx-border-color: -dc-focus;
     -fx-border-width: 2;
-    -fx-border-radius: 10;
+    -fx-border-radius: 8;
 }
 
 .lane:focus-visible {
     -fx-border-insets: -2;
 }
 
-.recent-row {
-    -fx-min-height: 32px;
-    -fx-padding: 0 12 0 12;
-    -fx-background-radius: 8;
+/* ---------- tiles ---------- */
+
+.tile-title {
+    -fx-text-fill: -dc-text-secondary;
 }
 
-.recent-row.clickable {
-    -fx-cursor: hand;
-}
-
-.recent-row.clickable:hover {
-    -fx-background-color: -dc-surface-hover;
-}
-
-.recent-row.clickable:focus-visible {
-    -fx-border-color: -dc-focus;
-    -fx-border-width: 2;
-    -fx-border-radius: 8;
+.metric-box {
+    -fx-spacing: 0;
+    -fx-min-width: 48px;
 }
 
 /* ---------- chips and hover help ---------- */
 
 .chip {
-    -fx-background-color: -dc-chip;
+    -fx-background-color: -dc-fill;
     -fx-background-radius: 999;
-    -fx-padding: 4 10 4 8;
+    -fx-padding: 0 10 0 10;
+    -fx-min-height: 24px;
+    -fx-max-height: 24px;
     -fx-graphic-text-gap: 6;
     -fx-text-fill: -dc-text-secondary;
     -fx-font-size: 12px;
 }
 
-/* the time of a run is a chip that opens its details */
-.button.chip {
-    -fx-border-radius: 999;
-}
-
 .chip .icon {
     -fx-stroke: -dc-text-secondary;
+}
+
+/* The time of a run is a chip that opens its details. */
+.button.chip {
+    -fx-padding: 0 10 0 8;
+    -fx-pref-height: 24px;
+    -fx-min-height: 24px;
+    -fx-border-radius: 999;
+    -fx-text-fill: -dc-text;
+}
+
+.button.chip:hover {
+    -fx-background-color: -dc-fill-hover;
 }
 
 .info {
@@ -913,9 +952,9 @@
 
 .task-scope {
     -fx-font-size: 12px;
-    -fx-font-weight: 600;
-    -fx-padding: 4 10 4 10;
-    -fx-background-color: -dc-chip;
+    -fx-padding: 0 10 0 10;
+    -fx-min-height: 24px;
+    -fx-background-color: -dc-fill;
     -fx-background-radius: 999;
     -fx-text-fill: -dc-text-secondary;
     -fx-alignment: center;
@@ -926,30 +965,21 @@
     -fx-text-fill: -dc-warning-text;
 }
 
-.graph-scroll {
-    -fx-background-color: linear-gradient(to bottom right, -dc-tile-tint, -dc-surface);
-    -fx-background-radius: 12;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 12;
-    -fx-border-width: 1;
-}
-
+/* The ring in the card tells the state; only what runs or failed colours the outline too. */
 .task-card {
     -fx-background-color: -dc-surface;
-    -fx-background-radius: 10;
+    -fx-background-radius: 8;
     -fx-border-color: -dc-line-strong;
-    -fx-border-radius: 10;
+    -fx-border-radius: 8;
     -fx-border-width: 1;
     -fx-padding: 8 12 8 12;
     -fx-spacing: 10;
     -fx-alignment: center-left;
 }
 
-.task-card.success { -fx-border-color: -dc-success; }
-.task-card.running { -fx-border-color: -dc-running; -fx-border-width: 1.5; }
-.task-card.waiting { -fx-border-color: -dc-waiting; }
+.task-card.running { -fx-border-color: -dc-running; }
 .task-card.failed { -fx-border-color: -dc-failed; -fx-background-color: -dc-failed-wash; }
-.task-card.none { -fx-border-color: -dc-line-strong; -fx-border-style: segments(4, 4); }
+.task-card.none { -fx-border-style: segments(4, 4); }
 
 .task-card.openable {
     -fx-cursor: hand;
@@ -957,11 +987,10 @@
 
 .task-card.openable:hover {
     -fx-background-color: -dc-surface-hover;
-    -fx-effect: dropshadow(gaussian, -dc-shadow, 10, 0, 0, 3);
 }
 
-.task-name {
-    -fx-font-weight: 600;
+.task-card.failed .caption {
+    -fx-text-fill: -dc-failed-text;
 }
 
 .graph-edge {
@@ -987,92 +1016,59 @@
     -fx-border-width: 2;
 }
 
-.task-card.failed .caption {
-    -fx-text-fill: -dc-failed-text;
-}
+/* ---------- jobs: where a job runs has a colour of its own ---------- */
 
-/* ---------- jobs: kind glyphs, the run button, results ---------- */
+.job-glyph.jvm .icon { -fx-stroke: -dc-kind-jvm; }
+.job-glyph.spark .icon { -fx-stroke: -dc-kind-spark; }
+.job-glyph.built-in .icon { -fx-stroke: -dc-kind-builtin; }
+.job-glyph.other .icon { -fx-stroke: -dc-text-secondary; }
 
-.job-glyph.jvm .icon, .job-disc.jvm .icon { -fx-stroke: -dc-kind-jvm; }
-.job-glyph.spark .icon, .job-disc.spark .icon { -fx-stroke: -dc-kind-spark; }
-.job-glyph.built-in .icon, .job-disc.built-in .icon { -fx-stroke: -dc-kind-builtin; }
-.job-glyph.other .icon, .job-disc.other .icon { -fx-stroke: -dc-text-secondary; }
-
-.job-disc {
-    -fx-background-radius: 999;
-    -fx-min-width: 52px;
-    -fx-min-height: 52px;
-    -fx-max-width: 52px;
-    -fx-max-height: 52px;
-    -fx-background-color: -dc-chip;
-}
-
-.job-disc.jvm { -fx-background-color: -dc-kind-jvm-wash; }
-.job-disc.spark { -fx-background-color: -dc-kind-spark-wash; }
-.job-disc.built-in { -fx-background-color: -dc-kind-builtin-wash; }
-
-.button.run-button {
-    -fx-background-radius: 999;
-    -fx-border-radius: 999;
-    -fx-padding: 8 20 8 16;
-    -fx-font-size: 15px;
-    -fx-graphic-text-gap: 10;
-}
-
-.metric-tile {
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 10;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 10;
-    -fx-padding: 10 16 10 16;
-    -fx-min-width: 116px;
+.job-filters {
+    -fx-padding: 4 4 8 4;
 }
 
 /* ---------- settings ---------- */
 
 .theme-tile {
-    -fx-padding: 8 8 8 8;
-    -fx-background-radius: 10;
-    -fx-border-radius: 10;
-    -fx-graphic-text-gap: 8;
+    -fx-background-color: transparent;
+    -fx-min-height: -1;
+    -fx-pref-height: -1;
+    -fx-padding: 4 4 6 4;
+    -fx-graphic-text-gap: 6;
+    -fx-text-fill: -dc-text-secondary;
+}
+
+.theme-tile:hover {
+    -fx-background-color: -dc-fill;
 }
 
 .theme-tile:selected {
     -fx-background-color: -dc-surface-selected;
-    -fx-border-color: -dc-accent;
     -fx-text-fill: -dc-accent-text;
-    -fx-font-weight: 600;
 }
 
-/* Each preview pictures its theme, so its colours are the themes' own and fixed. */
+/* Each preview pictures its theme in small: the paper, the plate of the current view, a sheet. Its
+   colours are the themes' own and fixed. */
 .theme-preview {
-    -fx-min-width: 88px;
-    -fx-min-height: 56px;
-    -fx-pref-width: 88px;
-    -fx-pref-height: 56px;
-    -fx-background-radius: 6;
+    -fx-background-radius: 6, 4, 4;
+    -fx-background-insets: 0, 8 72 48 8, 20 8 8 8;
+    -fx-border-color: rgba(21, 69, 106, 0.18);
     -fx-border-radius: 6;
-    -fx-border-color: rgba(18, 48, 74, 0.25);
 }
 
 .theme-preview.light {
-    -fx-background-color: linear-gradient(to right, #12304A 0%, #0E4D5E 28%, #EDF2F6 28%, #E6EDF3 100%);
+    -fx-background-color: #F3F6F9, #15456A, #FFFFFF;
 }
 
 .theme-preview.dark {
-    -fx-background-color: linear-gradient(to right, #0A1F30 0%, #08303A 28%, #0E1822 28%, #0B141C 100%);
+    -fx-background-color: #0F1821, #2A6B9B, #17232F;
 }
 
 .theme-preview.system {
-    -fx-background-color: linear-gradient(to bottom right, #EDF2F6 0%, #E6EDF3 50%, #0E1822 50%, #0B141C 100%);
-}
-
-.test-tile {
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 10;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 10;
-    -fx-padding: 8 14 8 10;
+    -fx-background-color:
+        linear-gradient(to bottom right, #F3F6F9 50%, #0F1821 50%),
+        #15456A,
+        linear-gradient(to bottom right, #FFFFFF 50%, #17232F 50%);
 }
 
 /* ---------- activity and notifications: a glyph in the entry's tone ---------- */
@@ -1082,129 +1078,36 @@
 .activity-glyph.warning .icon, .toast-glyph.warning .icon { -fx-stroke: -dc-warning; }
 .activity-glyph.failed .icon, .toast-glyph.failed .icon { -fx-stroke: -dc-failed; }
 
-.placeholder-art .icon {
-    -fx-stroke: -dc-line-strong;
-}
-
 /* ---------- icons ---------- */
 
 .icon {
     -fx-fill: transparent;
     -fx-stroke: -dc-text-secondary;
-    -fx-stroke-width: 1.6;
+    -fx-stroke-width: 1.5;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
 }
 
 /* ---------- empty state ---------- */
 
-.profile-list {
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 10;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 10;
-    -fx-padding: 4;
-}
-
-.profile-list .list-cell {
-    -fx-background-radius: 6;
-    -fx-border-color: transparent;
-}
-
 .empty-state {
-    -fx-spacing: 12;
+    -fx-spacing: 16;
     -fx-alignment: center;
     -fx-padding: 48;
 }
 
-.empty-state .label {
+.empty-state > .label {
     -fx-text-fill: -dc-text-secondary;
     -fx-text-alignment: center;
     -fx-font-size: 15px;
 }
 
-.empty-art {
-    -fx-background-color: -dc-surface-selected;
-    -fx-background-radius: 999;
-    -fx-min-width: 88px;
-    -fx-min-height: 88px;
-    -fx-max-width: 88px;
-    -fx-max-height: 88px;
+.empty-art .icon,
+.placeholder-art .icon {
+    -fx-stroke: -dc-line-strong;
 }
 
-.empty-art .icon {
-    -fx-stroke: -dc-accent;
-}
-
-/* ---------- monitor: alerts, live tiles, latency lines, meters ---------- */
-
-.tile-grid {
-    -fx-hgap: 16;
-    -fx-vgap: 16;
-}
-
-.button.tile-details {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-padding: 4;
-    -fx-background-radius: 999;
-}
-
-.button.tile-details:hover {
-    -fx-background-color: -dc-surface-hover;
-}
-
-.button.tile-details .icon {
-    -fx-stroke: -dc-prompt;
-}
-
-.button.tile-details:hover .icon {
-    -fx-stroke: -dc-accent;
-}
-
-.monitor-tile {
-    -fx-padding: 16 20 16 20;
-    -fx-spacing: 14;
-}
-
-/* One height with and without a button at its end, so the titles of two tiles line up. */
-.tile-head {
-    -fx-min-height: 32px;
-}
-
-.tile-head .icon {
-    -fx-stroke: -dc-accent;
-}
-
-.metric-figure {
-    -fx-font-family: "Barlow";
-    -fx-font-size: 18px;
-    -fx-font-weight: 600;
-}
-
-.metric-box {
-    -fx-spacing: 0;
-    -fx-min-width: 48px;
-}
-
-.component-row {
-    -fx-min-height: 24px;
-    -fx-spacing: 10;
-    -fx-alignment: center-left;
-}
-
-.latency-row {
-    -fx-padding: 8 12 8 12;
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 10;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 10;
-    -fx-alignment: center-left;
-}
-
-.latency-row .icon {
-    -fx-stroke: -dc-accent;
-}
+/* ---------- monitor: alerts, latency lines, meters ---------- */
 
 .spark-line {
     -fx-fill: transparent;
@@ -1239,128 +1142,37 @@
 .meter-cell.waiting { -fx-fill: -dc-waiting; }
 .meter-cell.deferred { -fx-fill: -dc-deferred; }
 
-.monitor-row {
-    -fx-min-height: 40px;
-    -fx-padding: 0 12 0 12;
-    -fx-background-radius: 8;
-    -fx-alignment: center-left;
-}
-
-.monitor-row.clickable {
-    -fx-cursor: hand;
-}
-
-.monitor-row.clickable:hover {
-    -fx-background-color: -dc-surface-hover;
-}
-
-.monitor-row.clickable:focus-visible {
-    -fx-border-color: -dc-focus;
-    -fx-border-width: 2;
-    -fx-border-radius: 8;
-}
-
-.monitor-row.exhausted .label {
-    -fx-text-fill: -dc-warning-text;
-}
-
-.alert-row {
-    -fx-padding: 10 12 10 12;
-    -fx-background-radius: 10;
-    -fx-alignment: center-left;
-    -fx-min-height: 52px;
-}
-
-.alert-row.failed {
-    -fx-background-color: -dc-failed-wash;
-}
-
-.alert-row.warning {
-    -fx-background-color: -dc-warning-wash;
-}
-
-.alert-title {
-    -fx-font-weight: 600;
-}
-
-.alert-row.failed .alert-title { -fx-text-fill: -dc-failed-text; }
-.alert-row.warning .alert-title { -fx-text-fill: -dc-warning-text; }
-.alert-row.failed .icon { -fx-stroke: -dc-failed; }
-.alert-row.warning .icon { -fx-stroke: -dc-warning; }
+/* The glyph carries the tone; the words stay in the colour of text. */
+.alert-row.failed .alert-mark .icon { -fx-stroke: -dc-failed; }
+.alert-row.warning .alert-mark .icon { -fx-stroke: -dc-warning; }
 
 .alert-mark,
 .status-mark {
     -fx-background-radius: 999;
-    -fx-min-width: 28px;
-    -fx-min-height: 28px;
-    -fx-max-width: 28px;
-    -fx-max-height: 28px;
-    -fx-background-color: -dc-surface;
-}
-
-.status-mark {
     -fx-min-width: 24px;
-    -fx-min-height: 24px;
     -fx-max-width: 24px;
+    -fx-min-height: 24px;
     -fx-max-height: 24px;
 }
 
+.alert-row.failed .alert-mark,
+.status-mark.failed { -fx-background-color: -dc-failed-wash; }
+.alert-row.warning .alert-mark { -fx-background-color: -dc-warning-wash; }
 .status-mark.success { -fx-background-color: -dc-success-wash; }
 .status-mark.success .icon { -fx-stroke: -dc-success; }
-.status-mark.failed { -fx-background-color: -dc-failed-wash; }
 .status-mark.failed .icon { -fx-stroke: -dc-failed; }
 
-.all-clear {
-    -fx-padding: 12 16 12 16;
-    -fx-background-color: -dc-success-wash;
-    -fx-background-radius: 10;
-    -fx-alignment: center-left;
-}
-
-.calm-title {
-    -fx-font-weight: 600;
-    -fx-text-fill: -dc-success-text;
-}
-
-.count-badge {
-    -fx-background-color: -dc-badge;
-    -fx-background-radius: 999;
-    -fx-text-fill: -dc-on-badge;
-    -fx-font-size: 12px;
-    -fx-font-weight: 600;
-    -fx-padding: 0 8 0 8;
-    -fx-min-height: 20px;
-    -fx-alignment: center;
-}
-
-.count-badge.quiet-badge {
-    -fx-background-color: -dc-chip;
-    -fx-text-fill: -dc-text-secondary;
-}
-
-/* ---------- about ---------- */
-.about-name {
-    -fx-font-size: 18px;
-    -fx-font-weight: 600;
-}
-
-/* ---------- overlays: toasts and the drawer, the only places with shadows ---------- */
+/* ---------- floating layers: the only shadows ---------- */
 
 .toast {
     -fx-background-color: -dc-surface;
-    -fx-background-radius: 8;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 8;
-    -fx-padding: 10 12 10 14;
+    -fx-background-radius: 12;
+    -fx-padding: 8 8 8 14;
     -fx-spacing: 10;
     -fx-alignment: center-left;
-    -fx-effect: dropshadow(gaussian, -dc-shadow, 18, 0, 0, 6);
+    -fx-effect: dropshadow(gaussian, -dc-shadow, 20, 0, 0, 6);
     -fx-max-width: 380px;
     -fx-pref-width: 380px;
-}
-
-.toast .text {
-    -fx-wrap-text: true;
 }
 
 .drawer-scrim {
@@ -1369,15 +1181,13 @@
 
 .drawer-shadow {
     -fx-background-color: -dc-surface;
-    -fx-effect: dropshadow(gaussian, -dc-shadow, 18, 0, -6, 0);
+    -fx-effect: dropshadow(gaussian, -dc-shadow, 20, 0, -6, 0);
 }
 
 .drawer {
-    -fx-background-color: linear-gradient(to bottom, -dc-glass-top, -dc-surface 28%, -dc-surface);
-    -fx-border-color: transparent transparent transparent -dc-glass-rim;
-    -fx-border-width: 0 0 0 1;
-    -fx-padding: 20 24 20 24;
-    -fx-spacing: 16;
+    -fx-background-color: -dc-surface;
+    -fx-padding: 12 24 24 24;
+    -fx-spacing: 12;
 }
 
 .log-view {
@@ -1387,28 +1197,28 @@
 .log-view .list-cell {
     -fx-font-family: "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
     -fx-font-size: 12px;
-    -fx-border-color: transparent;
+    -fx-background-radius: 0;
+    -fx-background-insets: 0;
     -fx-padding: 0 8 0 8;
 }
 
-.log-view .list-cell:filled:selected {
-    -fx-background-color: -dc-surface-selected;
+.log-view .list-cell:warning {
+    -fx-text-fill: -dc-warning-text;
 }
 
-/* ---------- tooltips ---------- */
+.log-view .list-cell:failed {
+    -fx-text-fill: -dc-failed-text;
+}
 
+/* Inverted, so that a hint never looks like a part of the page. */
 .tooltip {
-    -fx-background-color: -dc-surface;
-    -fx-background-radius: 6;
-    -fx-border-color: -dc-line;
-    -fx-border-radius: 6;
-    -fx-text-fill: -dc-text;
+    -fx-background-color: -dc-text;
+    -fx-background-radius: 8;
+    -fx-text-fill: -dc-surface;
     -fx-font-size: 12px;
     -fx-padding: 6 10 6 10;
-    -fx-effect: dropshadow(gaussian, -dc-shadow, 18, 0, 0, 6);
+    -fx-effect: dropshadow(gaussian, -dc-shadow, 20, 0, 0, 6);
 }
-
-/* ---------- dialogs ---------- */
 
 .dialog-pane {
     -fx-background-color: -dc-surface;
@@ -1423,12 +1233,22 @@
     -fx-padding: 8 16 16 16;
 }
 
+/* In a dialog the action stands among filled buttons, so it has a fill of its own. */
+.dialog-pane .button.danger {
+    -fx-background-color: -dc-failed-wash;
+}
+
+.dialog-pane .button.danger:hover {
+    -fx-background-color: derive(-dc-failed-wash, -4%);
+}
+
 .dialog-pane .header-panel {
     -fx-background-color: transparent;
 }
 
 /* ---------- press feedback ---------- */
-/* Paint only: no translated hit area, layout change, or animation per allocated table row. */
+/* Paint only: the fill darkens and draws in by a pixel; the target neither moves nor resizes. */
+
 .button:pressed,
 .button:armed,
 .button.quiet:pressed,
@@ -1437,45 +1257,40 @@
 .toggle-button:armed,
 .menu-button:pressed,
 .menu-button:showing,
-.combo-box-base:pressed,
-.combo-box-base:showing {
-    -fx-background-color: linear-gradient(to bottom, -dc-pressed-top, -dc-pressed-bottom);
-    -fx-background-insets: 1 1 0 1;
+.nav-item:pressed,
+.nav-item:armed {
+    -fx-background-color: -dc-fill-pressed;
+    -fx-background-insets: 1;
 }
 
 .button.primary:pressed,
 .button.primary:armed {
-    -fx-background-color: linear-gradient(to bottom, -dc-accent-pressed-top, -dc-accent-pressed-bottom);
+    -fx-background-color: -dc-ink-pressed;
 }
 
-.sidebar .nav-item:pressed,
-.sidebar .nav-item:armed,
-.sidebar .profile-switch:pressed,
-.sidebar .profile-switch:showing {
-    -fx-background-color: derive(-dc-side-active, -8%);
-    -fx-background-insets: 1 1 0 1;
+.button.danger:pressed,
+.button.danger:armed {
+    -fx-background-color: -dc-fill-pressed;
 }
 
 .switch:pressed,
 .switch:armed {
-    -fx-background-color: derive(-dc-none, -12%);
-    -fx-background-insets: 1 1 0 1;
+    -fx-background-color: derive(-dc-line-strong, -12%);
+    -fx-background-insets: 1;
 }
 
 .switch:selected:pressed,
 .switch:selected:armed {
     -fx-background-color: derive(-dc-accent, -12%);
-    -fx-background-insets: 1 1 0 1;
+    -fx-background-insets: 1;
 }
 
 .check-box:pressed > .box,
 .check-box:armed > .box,
-.radio-button:pressed > .radio,
-.radio-button:armed > .radio,
 .spinner > .increment-arrow-button:pressed,
 .spinner > .decrement-arrow-button:pressed {
-    -fx-background-color: -dc-surface-selected;
-    -fx-background-insets: 1 1 0 1;
+    -fx-background-color: -dc-fill-pressed;
+    -fx-background-insets: 1;
 }
 
 .check-box:selected:pressed > .box,
@@ -1483,29 +1298,43 @@
     -fx-background-color: derive(-dc-accent, -12%);
 }
 
-/* Do not fade the entire control: its label remains readable when an action is unavailable. */
+.lane:pressed,
+.task-card.openable:pressed,
+.monitor-row.clickable:pressed,
+.recent-row.clickable:pressed {
+    -fx-background-color: -dc-surface-selected;
+}
+
+/* ---------- unavailable ---------- */
+/* Never faded as a whole: the words of an unavailable action stay readable. */
+
 .button:disabled,
 .button.primary:disabled,
+.button.danger:disabled,
 .segmented > .toggle-button:disabled,
 .menu-button:disabled {
     -fx-opacity: 1;
-    -fx-background-color: -dc-surface;
-    -fx-border-color: -dc-line;
+    -fx-background-color: -dc-surface-hover;
     -fx-text-fill: -dc-text-secondary;
     -fx-cursor: default;
 }
 
+.button.quiet:disabled {
+    -fx-background-color: transparent;
+}
+
 .button:disabled .icon,
-.button.primary:disabled .icon {
-    -fx-stroke: -dc-text-secondary;
+.button.primary:disabled .icon,
+.button.danger:disabled .icon {
+    -fx-stroke: -dc-line-strong;
 }
 
 .menu-button:disabled > .label {
+    -fx-opacity: 1;
     -fx-text-fill: -dc-text-secondary;
 }
 
 .check-box:disabled,
-.radio-button:disabled,
 .context-menu .menu-item:disabled {
     -fx-opacity: 1;
     -fx-text-fill: -dc-text-secondary;
@@ -1515,40 +1344,72 @@
     -fx-text-fill: -dc-text-secondary;
 }
 
-/* Graph cards and data rows keep their status strokes; only the fill edge moves. */
-.lane:pressed,
-.task-card.openable:pressed,
-.monitor-row.clickable:pressed,
-.recent-row.clickable:pressed {
-    -fx-background-insets: 1 1 0 1;
+/* ---------- keyboard focus ---------- */
+/* A ring with a pixel of air around the control; it takes no space from the words. */
+
+.root .button:focus-visible,
+.root .button.quiet:focus-visible,
+.root .button.primary:focus-visible,
+.root .toggle-button:focus-visible,
+.root .menu-button:focus-visible,
+.root .nav-item:focus-visible,
+.root .switch:focus-visible {
+    -fx-border-color: -dc-focus;
+    -fx-border-radius: 8;
+    -fx-border-width: 2;
+    -fx-border-insets: -3;
 }
 
-.monitor-row.clickable:pressed,
-.recent-row.clickable:pressed {
-    -fx-background-color: -dc-surface-selected;
+.root .check-box:focus-visible > .box {
+    -fx-border-color: -dc-focus;
+    -fx-border-width: 2;
+    -fx-border-insets: -1;
 }
 
-/* Keep action edges distinct when the system requests higher contrast. */
+.root .segmented > .toggle-button:focus-visible {
+    -fx-border-radius: 6;
+    -fx-border-insets: 0;
+}
+
+.root .switch:focus-visible,
+.root .button.chip:focus-visible {
+    -fx-border-radius: 999;
+}
+
+/* ---------- high contrast: solid fills and clear edges ---------- */
+
 .root:high-contrast .button,
 .root:high-contrast .toggle-button,
-.root:high-contrast .menu-button {
+.root:high-contrast .menu-button,
+.root:high-contrast .nav-item {
     -fx-background-color: -dc-surface;
     -fx-border-color: -dc-text;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+}
+
+.root:high-contrast .sheet {
+    -fx-border-color: -dc-text-secondary;
+    -fx-border-radius: 12;
 }
 
 .root:high-contrast .button.primary,
-.root:high-contrast .toggle-button:selected {
+.root:high-contrast .toggle-button:selected,
+.root:high-contrast .nav-item:selected {
     -fx-background-color: -dc-text;
     -fx-text-fill: -dc-surface;
 }
 
-.root:high-contrast .button.primary .icon {
+.root:high-contrast .button.primary .icon,
+.root:high-contrast .toggle-button:selected .icon,
+.root:high-contrast .nav-item:selected .icon {
     -fx-stroke: -dc-surface;
 }
 
 .root:high-contrast .button:hover,
 .root:high-contrast .toggle-button:hover,
-.root:high-contrast .menu-button:hover {
+.root:high-contrast .menu-button:hover,
+.root:high-contrast .nav-item:hover {
     -fx-border-color: -dc-focus;
 }
 
@@ -1557,8 +1418,10 @@
 .root:high-contrast .toggle-button:pressed,
 .root:high-contrast .toggle-button:armed,
 .root:high-contrast .menu-button:pressed,
-.root:high-contrast .menu-button:showing {
-    -fx-background-color: -dc-pressed-top;
+.root:high-contrast .menu-button:showing,
+.root:high-contrast .nav-item:pressed,
+.root:high-contrast .nav-item:armed {
+    -fx-background-color: -dc-fill-pressed;
     -fx-text-fill: -dc-text;
 }
 
@@ -1577,31 +1440,11 @@
     -fx-border-style: dashed;
 }
 
-.root:high-contrast .button:disabled .icon {
-    -fx-stroke: -dc-text-secondary;
-}
-
-/* Outset the stroke by the added width. Keyboard focus never takes space from the label. */
-.root .button:focus-visible,
-.root .button.quiet:focus-visible,
-.root .button.primary:focus-visible,
-.root .toggle-button:focus-visible,
-.root .menu-button:focus-visible,
-.root .switch:focus-visible,
-.root .check-box:focus-visible > .box,
-.root .radio-button:focus-visible > .radio {
+.root:high-contrast .button:focus-visible,
+.root:high-contrast .button.primary:focus-visible,
+.root:high-contrast .toggle-button:focus-visible,
+.root:high-contrast .menu-button:focus-visible,
+.root:high-contrast .nav-item:focus-visible {
     -fx-border-color: -dc-focus;
     -fx-border-width: 2;
-    -fx-border-insets: -1;
-}
-
-.root .switch:focus-visible {
-    -fx-border-radius: 999;
-    -fx-border-insets: -2;
-}
-
-.sidebar .nav-item:focus-visible {
-    -fx-border-color: -dc-side-text-active;
-    -fx-border-width: 2 2 2 3;
-    -fx-border-insets: -2 -2 -2 0;
 }

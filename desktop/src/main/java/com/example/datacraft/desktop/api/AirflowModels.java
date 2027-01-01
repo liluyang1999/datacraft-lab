@@ -24,13 +24,18 @@ public final class AirflowModels {
     public boolean healthy() {
       return metadatabase.healthy()
           && scheduler.healthy()
-          && triggerer.healthy()
+          && (!triggerer.present() || triggerer.healthy())
           && dagProcessor.map(Component::healthy).orElse(true);
     }
   }
 
   /** One health component; the heartbeat is absent for the metadatabase. */
   public record Component(String status, Optional<Instant> heartbeat) {
+    /** Airflow has seen this component at least once; one that never ran has no status. */
+    public boolean present() {
+      return !status.isEmpty();
+    }
+
     public boolean healthy() {
       return "healthy".equalsIgnoreCase(status);
     }
@@ -129,7 +134,14 @@ public final class AirflowModels {
    * counts each state's slots; {@code open} is what is left.
    */
   public record Pool(
-      String name, int slots, int running, int queued, int scheduled, int deferred, int open) {
+      String name,
+      int slots,
+      int running,
+      int queued,
+      int scheduled,
+      int deferred,
+      int open,
+      boolean includesDeferred) {
 
     public boolean unlimited() {
       return slots < 0;
@@ -137,6 +149,11 @@ public final class AirflowModels {
 
     public long waiting() {
       return (long) queued + scheduled;
+    }
+
+    /** Deferred tasks that hold a slot; most pools let them go without one. */
+    public int deferredInSlots() {
+      return includesDeferred ? deferred : 0;
     }
 
     /** Tasks are waiting while no slot is free. */

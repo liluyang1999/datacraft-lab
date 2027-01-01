@@ -28,7 +28,7 @@ import com.example.datacraft.desktop.ui.component.TimeStrip;
 import com.example.datacraft.desktop.ui.shell.Drawer;
 import com.example.datacraft.desktop.ui.shell.MainWindow;
 import com.example.datacraft.desktop.ui.shell.Navigator.Destination;
-import com.example.datacraft.desktop.ui.shell.Sidebar;
+import com.example.datacraft.desktop.ui.shell.ViewTabs;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +43,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.robot.Robot;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -176,7 +177,7 @@ class MainWindowTest {
     Drawer drawer = openFirstTrigger();
     fireButton(drawer, "触发运行");
     waitUntil("pending receipt", () -> shows(drawer, "核对运行") && shows(drawer, "另建运行"));
-    assertTrue(onFx(() -> shows(drawer, "尚未查到该运行，请稍后核对。")));
+    assertTrue(onFx(() -> shows(drawer, "还没有查到这次运行。稍后再核对。")));
     settle();
     snapshot(scene(), "pending-trigger-light");
     onFx(drawer::close);
@@ -274,6 +275,38 @@ class MainWindowTest {
               .fire();
           assertEquals("取消", defaultAction.get());
         });
+  }
+
+  @Test
+  void aRefusalThatArrivesAfterThePanelWasClosedIsStillReported() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    backends.airflow.on(
+        "POST /api/v2/dags/datacraft_engine_jobs/dagRuns",
+        request -> {
+          entered.countDown();
+          try {
+            release.await(10, TimeUnit.SECONDS);
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+          }
+          return StubServer.Answer.json(422, "{}");
+        });
+    Drawer drawer = openFirstTrigger();
+    try {
+      fireButton(drawer, "触发运行");
+      assertTrue(entered.await(10, TimeUnit.SECONDS), "the trigger request reached Airflow");
+      onFx(drawer::close);
+      release.countDown();
+      Parent root = root();
+      waitUntil(
+          "the refusal is shown",
+          () ->
+              find(root, Label.class).stream()
+                  .anyMatch(label -> label.getText().endsWith("未触发。Airflow 拒绝了请求。检查配置和参数。")));
+    } finally {
+      release.countDown();
+    }
   }
 
   @Test
@@ -400,10 +433,10 @@ class MainWindowTest {
     go(Destination.MONITOR);
     waitUntil(
         "both sections flag partial coverage",
-        () -> showsPrefix(root, "资源池覆盖不完整") && showsPrefix(root, "导入错误覆盖不完整"));
+        () -> showsPrefix(root, "仅部分资源池") && showsPrefix(root, "仅部分文件"));
     onFx(
         () -> {
-          assertFalse(shows(root, "所有 DAG 文件都能解析"));
+          assertFalse(shows(root, "全部可解析"));
           assertFalse(shows(root, "没有资源池"));
           assertFalse(shows(root, "一切正常"));
         });
@@ -413,17 +446,37 @@ class MainWindowTest {
     waitUntil(
         "pool recovery independent of failed import errors",
         () -> shows(root, "没有资源池") && showsPrefix(root, "导入错误未更新"));
-    onFx(() -> assertFalse(shows(root, "所有 DAG 文件都能解析")));
+    onFx(() -> assertFalse(shows(root, "全部可解析")));
     backends.airflow.on(errors, 200, "{\"import_errors\":[],\"total_entries\":0}");
     refreshView(root);
-    waitUntil("no errors confirmed", () -> shows(root, "所有 DAG 文件都能解析") && shows(root, "一切正常"));
+    waitUntil("no errors confirmed", () -> shows(root, "全部可解析") && shows(root, "一切正常"));
+  }
+
+  @Test
+  void anEngineThatNeverAnsweredLeavesNoBlankSheet() {
+    var nowhere = java.net.URI.create("http://127.0.0.1:1");
+    context
+        .profiles()
+        .saveAndActivate(
+            new Profile(Profile.NEW, "引擎停机", nowhere, backends.airflow.uri(), "admin", true),
+            new Profile.Secrets(
+                Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+        .join();
+    Parent root = root();
+    go(Destination.MONITOR);
+    waitUntil("the problem is named", () -> showsPrefix(root, "引擎状态未更新"));
+    onFx(
+        () -> {
+          assertTrue(shows(root, "暂无数据"));
+          assertFalse(shows(root, "正在读取"));
+        });
   }
 
   @Test
   void windowIconsUseBytePixelsAcceptedByTheNativeStage() {
     onFx(
         () -> {
-          window.loadIcons();
+          window.finishFrame();
           var icons = stage.getIcons();
           assertTrue(icons.stream().anyMatch(image -> image.getWidth() == 32));
           assertTrue(icons.stream().anyMatch(image -> image.getWidth() == 128));
@@ -674,7 +727,7 @@ class MainWindowTest {
     waitUntil(
         "access loss clears the task and its drawer",
         () ->
-            shows(root, "无可用数据")
+            shows(root, "暂无数据")
                 && card(root, "load").isEmpty()
                 && !find(root, Drawer.class).getFirst().isOpen());
   }
@@ -685,7 +738,7 @@ class MainWindowTest {
     backends.airflow.on(route, 200, FakeBackends.activeTaskPage(50, "51"));
     Parent root = root();
     go(Destination.MONITOR);
-    waitUntil("coverage is visible", () -> shows(root, "50 / 51") && shows(root, "任务覆盖不完整"));
+    waitUntil("coverage is visible", () -> shows(root, "50 / 51") && shows(root, "仅部分任务"));
     onFx(
         () -> {
           assertFalse(shows(root, "一切正常"));
@@ -705,7 +758,7 @@ class MainWindowTest {
     refreshView(root);
     waitUntil(
         "the last page remains with a failure warning",
-        () -> shows(root, "50 / 51") && showsPrefix(root, "任务状态未更新"));
+        () -> shows(root, "50 / 51") && showsPrefix(root, "任务未更新"));
     onFx(() -> assertFalse(shows(root, "一切正常")));
 
     backends.airflow.on(route, 200, FakeBackends.activeTaskPage(49, "49"));
@@ -742,13 +795,13 @@ class MainWindowTest {
     // 14 successes and 3 failures among the finished runs on screen.
     waitUntil("the donut shows the success share", () -> shows(root, "82%"));
     waitUntil(
-        "the recent runs are dots on the time line, the newest four named below it",
+        "the recent runs are dots on the time line, the newest three named below it",
         () ->
             find(root, TimeStrip.class).stream().anyMatch(strip -> strip.count() == 8)
                 && find(root, javafx.scene.layout.HBox.class).stream()
                         .filter(row -> row.getStyleClass().contains("recent-row"))
                         .count()
-                    == 4);
+                    == 3);
     waitUntil(
         "each lane draws its runs as bars",
         () ->
@@ -866,24 +919,7 @@ class MainWindowTest {
         () -> find(root, TextField.class).stream().anyMatch(f -> "本机部署".equals(f.getText())));
     settle();
     waitUntil("About shows the connected engine version", () -> shows(root, "1.4.2"));
-    Sidebar sidebar = onFx(() -> find(root, Sidebar.class).getFirst());
-    Button toggle =
-        onFx(
-            () ->
-                find(root, Button.class).stream()
-                    .filter(FxTesting::visible)
-                    .filter(item -> "收起或展开侧栏".equals(item.getAccessibleText()))
-                    .findFirst()
-                    .orElseThrow());
-    // Narrow work areas start folded. Exercise both states, then restore the snapshot layout.
-    boolean folded = onFx(() -> sidebar.collapsed());
-    onFx(() -> assertBuildIdentity(root, sidebar, folded));
-    onFx(toggle::fire);
-    settle();
-    onFx(() -> assertBuildIdentity(root, sidebar, !folded));
-    onFx(toggle::fire);
-    settle();
-    onFx(() -> assertBuildIdentity(root, sidebar, folded));
+    onFx(() -> assertBuildIdentity(root));
     snapshot(scene(), "settings-light");
 
     Scene scene = scene();
@@ -910,17 +946,22 @@ class MainWindowTest {
     assertEquals(List.of(), FxTesting.javafxWarnings(), "JavaFX logged warnings (CSS or layout)");
   }
 
-  private static void assertBuildIdentity(Parent root, Sidebar sidebar, boolean folded) {
-    String version = BuildInfo.version();
-    assertEquals(folded, sidebar.collapsed());
-    assertEquals(!folded, shows(sidebar, "v" + version), "sidebar version caption");
-    assertTrue(
-        find(sidebar, javafx.scene.layout.HBox.class).stream()
-            .filter(FxTesting::visible)
-            .anyMatch(row -> (BuildInfo.PRODUCT + " " + version).equals(row.getAccessibleText())),
-        "the wordmark identifies the build even when its caption is folded");
-    assertTrue(shows(root, "版本 " + version), "About shows the local build");
-    assertTrue(shows(root, "1.4.2"), "About shows the separate engine version");
+  /** The icon and the name stand in the window's frame and nowhere else; the page has versions. */
+  private void assertBuildIdentity(Parent root) {
+    assertEquals(BuildInfo.PRODUCT, stage.getTitle());
+    assertEquals(
+        List.of(),
+        find(root, Label.class).stream()
+            .map(Label::getText)
+            .filter(text -> text != null && text.contains(BuildInfo.PRODUCT))
+            .toList(),
+        "the name is not repeated inside the window");
+    assertEquals(
+        0,
+        find(root, javafx.scene.image.ImageView.class).size(),
+        "the icon is not repeated inside the window");
+    assertTrue(shows(root, BuildInfo.version()), "the settings show this build's version");
+    assertTrue(shows(root, "1.4.2"), "the settings show the engine's own version");
   }
 
   private static javafx.scene.input.MouseEvent click() {
@@ -1239,7 +1280,12 @@ class MainWindowTest {
                     .findFirst()
                     .orElseThrow());
     waitUntil("the run button is enabled", () -> !run.isDisabled());
-    onFx(run::fire);
+    // The button becomes "停止等待" at once: the second half of a double click must not press that.
+    onFx(
+        () -> {
+          click(run, 1);
+          click(run, 2);
+        });
     waitUntil("the button offers to stop waiting", () -> "停止等待".equals(run.getText()));
     waitUntil(
         "the button holds the ring",
@@ -1264,6 +1310,36 @@ class MainWindowTest {
                     .anyMatch(mark -> "failed".equals(mark.tone()) && FxTesting.visible(mark)));
   }
 
+  /** One press and release of the left button, the {@code count}-th in quick succession. */
+  private static void click(Button button, int count) {
+    for (var type :
+        List.of(
+            javafx.scene.input.MouseEvent.MOUSE_PRESSED,
+            javafx.scene.input.MouseEvent.MOUSE_RELEASED)) {
+      boolean pressed = type == javafx.scene.input.MouseEvent.MOUSE_PRESSED;
+      button.fireEvent(
+          new javafx.scene.input.MouseEvent(
+              type,
+              5,
+              5,
+              5,
+              5,
+              javafx.scene.input.MouseButton.PRIMARY,
+              count,
+              false,
+              false,
+              false,
+              false,
+              pressed,
+              false,
+              false,
+              false,
+              false,
+              true,
+              null));
+    }
+  }
+
   @Test
   void maximizingDoesNotReplaceTheSavedNormalWindowSize() {
     settle();
@@ -1280,6 +1356,42 @@ class MainWindowTest {
     var saved = context.preferences().window().orElseThrow();
     assertEquals(1100, saved.width());
     assertEquals(720, saved.height());
+  }
+
+  @Test
+  void aConnectionThatCannotBeRestoredSaysWhy() {
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var change =
+                  connection.prepareStatement("UPDATE profiles SET airflow_password = ?")) {
+                change.setBytes(1, new byte[] {1, 2, 3});
+                return change.executeUpdate();
+              }
+            })
+        .join();
+    Parent root = root();
+    onFx(window::startBackground);
+    waitUntil("the reason is shown", () -> shows(root, "保存的口令无法解密：在设置里重新输入。"));
+  }
+
+  @Test
+  void aWindowClosedWhileMinimisedKeepsItsLastPlace() {
+    settle();
+    onFx(
+        () -> {
+          stage.setWidth(1100);
+          stage.setHeight(720);
+        });
+    settle();
+    onFx(() -> stage.setIconified(true));
+    waitUntil("the window is minimised", stage::isIconified);
+    settle();
+    onFx(window::saveBounds);
+    var saved = context.preferences().window().orElseThrow();
+    assertEquals(List.of(1100.0, 720.0), List.of(saved.width(), saved.height()));
+    assertTrue(saved.x() > -1000 && saved.y() > -1000, "not where Windows parks icons: " + saved);
   }
 
   @Test
@@ -1302,9 +1414,15 @@ class MainWindowTest {
           stage.setWidth(853);
           stage.setHeight(560);
         });
-    assertTrue(
-        onFx(() -> find(root, Sidebar.class).getFirst().collapsed()),
-        "compact windows reserve space for page actions");
+    settle();
+    onFx(
+        () -> {
+          var tabs = find(root, ViewTabs.class).getFirst();
+          for (ToggleButton item : find(tabs, ToggleButton.class)) {
+            assertTrue(
+                item.getWidth() >= item.prefWidth(-1) - 0.5, item.getText() + " is not shortened");
+          }
+        });
     for (Destination destination : Destination.values()) {
       go(destination);
       settle();

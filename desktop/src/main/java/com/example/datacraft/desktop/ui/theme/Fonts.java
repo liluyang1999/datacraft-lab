@@ -9,7 +9,8 @@ import javafx.scene.text.Font;
 
 /**
  * The type of the app: the system's CJK UI font for all text, and the bundled Barlow (SIL OFL) for
- * Latin-only figures and the wordmark. Fonts are loaded once, before the first scene.
+ * figures and Latin names. Fonts are loaded once, before the first scene. JavaFX knows each bundled
+ * weight as a family of its own ("Barlow Medium"); plain "Barlow" is none and falls back silently.
  */
 public final class Fonts {
 

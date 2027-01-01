@@ -44,6 +44,9 @@ public final class HttpTransport implements AutoCloseable {
   /** A received answer: status, body bytes, and how long the round trip took. */
   public record Response(int status, byte[] body, Duration latency) {}
 
+  /** What one answer may hold: a task's log can be far larger than the memory of the app. */
+  static final int MAX_ANSWER_BYTES = 16 * 1024 * 1024;
+
   public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
   public static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
   static final String USER_AGENT = "datacraft-desktop/" + BuildInfo.version();
@@ -87,6 +90,12 @@ public final class HttpTransport implements AutoCloseable {
                 created.shutdownNow();
               }
             } catch (Throwable failure) {
+              synchronized (this) {
+                // The cause may pass, such as a full disk: the next request starts afresh.
+                if (client == pending) {
+                  client = null;
+                }
+              }
               pending.completeExceptionally(failure);
             }
           });
@@ -139,7 +148,11 @@ public final class HttpTransport implements AutoCloseable {
                 return;
               }
               try {
-                var sent = ready.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+                var sent =
+                    ready.sendAsync(
+                        request,
+                        HttpResponse.BodyHandlers.limiting(
+                            HttpResponse.BodyHandlers.ofByteArray(), MAX_ANSWER_BYTES));
                 linked(sent, exchange);
                 sent.whenComplete(
                     (response, error) -> {
@@ -205,6 +218,18 @@ public final class HttpTransport implements AutoCloseable {
     return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
   }
 
+  /** The JDK reports a body over the limit as a plain IOException with this text. */
+  private static boolean tooLarge(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof IOException
+          && cause.getMessage() != null
+          && cause.getMessage().contains("body exceeds capacity")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** The request never left this computer, so nothing can have happened at the other end. */
   private static ApiException notSent(Throwable failure) {
     return new ApiException(ApiError.UNREACHABLE, 0, "请求未能发出", failure);
@@ -217,6 +242,9 @@ public final class HttpTransport implements AutoCloseable {
             : failure;
     if (cause instanceof ApiException known) {
       return known;
+    }
+    if (tooLarge(cause)) {
+      return new ApiException(ApiError.TOO_LARGE, 0, "", cause);
     }
     String where = uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
     String reason;

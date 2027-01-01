@@ -7,7 +7,7 @@
       "params": [
         { "key": "input", "required": true, "hint": "CSV 文件在服务端的路径，位于数据根目录下" },
         { "key": "header", "default": "true", "choices": ["true", "false"], "hint": "首行是否为表头，不计入数据质量指标" },
-        { "key": "delimiter", "default": ",", "hint": "分隔符，一个字符" },
+        { "key": "delimiter", "default": ",", "hint": "分隔符，一个字符；制表符写作 \\t" },
         { "key": "minRows", "default": "1", "hint": "最少数据行数，允许 0" },
         { "key": "maxBlankCells", "default": "0", "hint": "允许的空白单元格数量，空字符串与纯空白均计入" },
         { "key": "maxDuplicateRows", "default": "0", "hint": "允许的重复行数量，按完整解析后字段精确比较" },
@@ -21,7 +21,7 @@
       "params": [
         { "key": "input", "required": true, "hint": "CSV 文件在服务端的路径，位于数据根目录下" },
         { "key": "header", "default": "true", "choices": ["true", "false"], "hint": "首行是否为表头" },
-        { "key": "delimiter", "default": ",", "hint": "分隔符，一个字符" },
+        { "key": "delimiter", "default": ",", "hint": "分隔符，一个字符；制表符写作 \\t" },
         { "key": "expectedRows", "hint": "期望的数据行数，不一致时运行失败" },
         { "key": "maxBytes", "default": "67108864", "hint": "允许读取的最大字节数，更大的文件用 row-count" }
       ]
@@ -44,7 +44,7 @@
         { "key": "output", "required": true, "hint": "Parquet 输出目录" },
         { "key": "mode", "default": "overwrite", "choices": ["overwrite", "append", "ignore", "error", "errorifexists"], "hint": "输出已存在时的处理方式" },
         { "key": "header", "default": "true", "choices": ["true", "false"], "hint": "首行是否为表头" },
-        { "key": "delimiter", "default": ",", "hint": "分隔符" },
+        { "key": "delimiter", "default": ",", "hint": "分隔符；制表符写作 \\t" },
         { "key": "schema", "hint": "DDL 形式的结构，例如 id STRING, amount DECIMAL(22,4)" },
         { "key": "inferSchema", "default": "true", "choices": ["true", "false"], "hint": "没有给出结构时是否推断类型" },
         { "key": "multiLine", "default": "true", "choices": ["true", "false"], "hint": "引号内的字段可以跨行" },
@@ -97,7 +97,7 @@
         { "key": "input", "default": "/opt/datacraft/data/input.csv", "hint": "要转换的 CSV 文件，位于数据根目录下" },
         { "key": "output", "default": "/opt/datacraft/data/output.parquet", "hint": "要覆盖写入的 Parquet 目录" },
         { "key": "header", "default": "true", "choices": ["true", "false"], "hint": "首行是否为表头" },
-        { "key": "delimiter", "default": ",", "hint": "分隔符" },
+        { "key": "delimiter", "default": ",", "hint": "分隔符；制表符写作 \\t" },
         { "key": "schema", "default": "", "hint": "DDL 形式的结构，可不填" },
         { "key": "inferSchema", "default": "true", "choices": ["true", "false"], "hint": "没有给出结构时是否推断类型" },
         { "key": "multiLine", "default": "true", "choices": ["true", "false"], "hint": "引号内的字段可以跨行" },
@@ -112,7 +112,7 @@
         { "key": "local_path", "default": "/opt/datacraft/data/ingest/input.csv", "hint": "下载到的位置，位于数据根目录下" },
         { "key": "output", "default": "/opt/datacraft/data/ingest/output.parquet", "hint": "要覆盖写入的 Parquet 目录" },
         { "key": "header", "default": "true", "choices": ["true", "false"], "hint": "首行是否为表头" },
-        { "key": "delimiter", "default": ",", "hint": "分隔符" },
+        { "key": "delimiter", "default": ",", "hint": "分隔符；制表符写作 \\t" },
         { "key": "schema", "default": "", "hint": "DDL 形式的结构，可不填" },
         { "key": "inferSchema", "default": "true", "choices": ["true", "false"], "hint": "没有给出结构时是否推断类型" },
         { "key": "multiLine", "default": "true", "choices": ["true", "false"], "hint": "引号内的字段可以跨行" },

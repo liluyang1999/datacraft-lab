@@ -6,6 +6,7 @@ import com.example.datacraft.desktop.ui.component.Donut;
 import com.example.datacraft.desktop.ui.component.EmptyState;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.component.Icons.Glyph;
+import com.example.datacraft.desktop.ui.component.Page;
 import com.example.datacraft.desktop.ui.component.Rows;
 import com.example.datacraft.desktop.ui.component.RunBars;
 import com.example.datacraft.desktop.ui.component.StatusRing;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -47,7 +49,7 @@ import javafx.scene.layout.VBox;
 public final class OverviewView implements View {
 
   /** How many of the recent runs are also listed by name under the time strip. */
-  static final int NAMED = 4;
+  static final int NAMED = 3;
 
   private final OverviewModel model;
   private final Clock clock;
@@ -68,8 +70,7 @@ public final class OverviewView implements View {
     this.dialogs = dialogs;
 
     // Three equal columns that share the width, so the facts line up with the lanes below.
-    GridPane tiles = new GridPane();
-    tiles.getStyleClass().add("tile-grid");
+    GridPane tiles = new GridPane(Page.GUTTER, Page.GUTTER);
     for (int column = 0; column < 3; column++) {
       ColumnConstraints share = new ColumnConstraints();
       share.setPercentWidth(100.0 / 3);
@@ -99,24 +100,23 @@ public final class OverviewView implements View {
             model.problem(),
             model.staleSince(),
             model.dags());
-    Button problem =
-        Controls.details("流水线数据未更新", "流水线状态", problemText, dialogs::details, "text-warning");
+    Button problem = Controls.details("流水线未更新", "流水线状态", problemText, dialogs::details, "notice");
 
-    VBox lanes = new VBox(4);
+    VBox lanes = new VBox();
     var laneRows =
         Rows.bind(lanes, model.dags(), () -> lane(openPipeline, triggerPipeline), this::updateLane);
-    Label noDags = Controls.label("还没有流水线", "secondary");
-    noDags
-        .visibleProperty()
-        .bind(Bindings.isEmpty(model.dags()).and(model.loaded()).and(model.problem().isEmpty()));
-    noDags.managedProperty().bind(noDags.visibleProperty());
     Button coverage =
-        Controls.details("仅显示部分流水线", "流水线覆盖", model.coverage(), dialogs::details, "text-warning");
+        Controls.details("仅部分流水线", "流水线范围", model.coverage(), dialogs::details, "notice");
     VBox pipelines =
-        new VBox(10, heading(Glyph.PIPELINES, "流水线"), problem, coverage, lanes, noDags);
+        Page.section(
+            Page.heading("流水线", problem, coverage),
+            Page.sheet(
+                lanes,
+                Page.missing(
+                    "还没有流水线", Bindings.isEmpty(model.dags()), model.loaded(), model.problem())));
 
     TimeStrip strip =
-        new TimeStrip(Icons.of(Glyph.PIPELINES, 16), Icons.of(Glyph.JOBS, 16))
+        new TimeStrip(Icons.of(Glyph.PIPELINES, 18), Icons.of(Glyph.JOBS, 18))
             .onPick(
                 mark -> {
                   if (mark.lane() == 0) {
@@ -126,7 +126,7 @@ public final class OverviewView implements View {
                   }
                 });
     // The strip shows every recent run; by name, only the newest few.
-    VBox recentRows = new VBox(2);
+    VBox recentRows = new VBox();
     javafx.collections.ObservableList<RecentItem> newest =
         javafx.collections.FXCollections.observableArrayList();
     var rows =
@@ -148,26 +148,24 @@ public final class OverviewView implements View {
               rows.refresh();
               showStrip.run();
             });
-    Label noRuns = Controls.label("还没有运行", "secondary");
-    noRuns
-        .visibleProperty()
-        .bind(
-            Bindings.isEmpty(model.recent())
-                .and(model.loaded())
-                .and(model.recentProblem().isEmpty()));
-    noRuns.managedProperty().bind(noRuns.visibleProperty());
-    strip.visibleProperty().bind(Bindings.isNotEmpty(model.recent()));
-    strip.managedProperty().bind(strip.visibleProperty());
+    StackPane stripBox = Page.collapsing(new StackPane(strip));
+    stripBox.getStyleClass().add("strip-box");
+    stripBox.visibleProperty().bind(Bindings.isNotEmpty(model.recent()));
     Button recentProblem =
-        Controls.details(
-            "运行记录未更新", "本机运行记录", model.recentProblem(), dialogs::details, "text-warning");
+        Controls.details("运行记录未更新", "本机运行记录", model.recentProblem(), dialogs::details, "notice");
     VBox recent =
-        new VBox(10, heading(Glyph.ACTIVITY, "最近运行"), recentProblem, strip, recentRows, noRuns);
+        Page.section(
+            Page.heading("最近运行", recentProblem),
+            Page.sheet(
+                stripBox,
+                recentRows,
+                Page.missing(
+                    "还没有运行",
+                    Bindings.isEmpty(model.recent()),
+                    model.loaded(),
+                    model.recentProblem())));
 
-    VBox page = new VBox(28, tiles, pipelines, recent);
-    page.getStyleClass().add("view-content");
-    ScrollPane scroll = new ScrollPane(page);
-    scroll.setFitToWidth(true);
+    ScrollPane scroll = Page.scrolling(tiles, pipelines, recent);
 
     EmptyState empty = new EmptyState().set(Glyph.LINK, "先连接你的引擎与 Airflow", "添加连接", openSettings);
     root.getChildren().addAll(scroll, empty);
@@ -176,30 +174,19 @@ public final class OverviewView implements View {
     scroll.visibleProperty().bind(connected);
   }
 
-  static HBox heading(Glyph glyph, String title) {
-    HBox heading = Controls.row(8, Icons.of(glyph, 18), Controls.label(title, "section-title"));
-    heading.getStyleClass().add("heading");
-    return heading;
-  }
-
   private Node backendTile(String name, Glyph glyph, ObservableValue<BackendStatus> value) {
-    StatusRing ring = new StatusRing(60, 4, Icons.of(glyph, 26));
+    StatusRing ring = new StatusRing(56, 4, Icons.of(glyph, 24));
     Label title = Controls.label(name, "tile-title");
     Label latency = Controls.label("", "figure");
     Label state = Controls.compactLabel("", "caption");
     var detail = Bindings.createStringBinding(() -> value.getValue().summary(), value);
-    // A quiet glyph in the corner: the tile stays a figure, the words are one click away.
-    Button details = Controls.details("连接详情", name, detail, dialogs::details, "tile-details");
+    // A quiet glyph at the end: the tile stays a figure, the words are one click away.
+    Button details =
+        Controls.details("连接详情", name, detail, dialogs::details, "quiet", "icon-button");
     details.setContentDisplay(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY);
     details.setAccessibleText("连接详情");
-    VBox text = new VBox(2, title, latency, state);
-    text.setMinWidth(0);
-    HBox.setHgrow(text, Priority.ALWAYS);
-    VBox corner = new VBox(details);
-    HBox tile = Controls.row(16, ring, text, corner);
-    tile.setPrefHeight(112);
-    tile.setMaxWidth(Double.MAX_VALUE);
-    tile.getStyleClass().add("tile");
+    HBox tile = tile(ring, new VBox(title, latency, state));
+    tile.getChildren().add(details);
     Runnable show =
         () -> {
           BackendStatus status = value.getValue();
@@ -214,29 +201,23 @@ public final class OverviewView implements View {
   }
 
   private Node mixTile() {
-    Label share = Controls.label("—", "donut-figure");
-    Donut donut = new Donut(60, 7, List.of("success", "failed", "running", "waiting"), share);
-    Label title = Controls.label("近期成功率", "tile-title");
-    FlowPane legend = new FlowPane(12, 6);
-    legend.setPrefWrapLength(140);
-    Label[] counts = new Label[4];
     String[] tones = {"success", "failed", "running", "waiting"};
     String[] words = {"成功", "失败", "运行中", "等待"};
+    Donut donut = new Donut(56, 4, List.of(tones), Icons.of(Glyph.ACTIVITY, 24));
+    Label title = Controls.label("近期成功率", "tile-title");
+    Label share = Controls.label("—", "figure");
+    FlowPane legend = new FlowPane(12, 0);
+    Label[] counts = new Label[4];
     for (int index = 0; index < 4; index++) {
       StatusRing dot = StatusRing.dot();
       dot.set(tones[index], words[index]);
-      counts[index] = Controls.label("0", "latin");
-      HBox entry = Controls.row(6, dot, counts[index]);
+      counts[index] = Controls.label("0", "caption");
+      HBox entry = Page.collapsing(Controls.row(4, dot, counts[index]));
       Tooltip.install(entry, new Tooltip(words[index]));
       legend.getChildren().add(entry);
     }
-    VBox text = new VBox(6, title, legend);
-    text.setMinWidth(0);
-    HBox.setHgrow(text, Priority.ALWAYS);
-    HBox tile = Controls.row(16, donut, text);
-    tile.setPrefHeight(112);
-    tile.setMaxWidth(Double.MAX_VALUE);
-    tile.getStyleClass().add("tile");
+    Label none = Page.collapsing(Controls.label("还没有运行", "caption"));
+    legend.getChildren().add(none);
     Runnable show =
         () -> {
           Mix mix = model.mix().get();
@@ -245,21 +226,30 @@ public final class OverviewView implements View {
           for (int index = 0; index < 4; index++) {
             counts[index].setText(String.valueOf(values.get(index)));
             // A tone with no run says nothing: leave it out of the legend.
-            Node entry = counts[index].getParent();
-            entry.setVisible(values.get(index) > 0);
-            entry.setManaged(values.get(index) > 0);
+            counts[index].getParent().setVisible(values.get(index) > 0);
           }
+          none.setVisible(values.stream().allMatch(count -> count == 0));
           double rate = mix.successShare();
           share.setText(rate < 0 ? "—" : Math.round(rate * 100) + "%");
         };
     model.mix().addListener((property, before, now) -> show.run());
     show.run();
+    return tile(donut, new VBox(title, share, legend));
+  }
+
+  /** A sheet that answers one question: the drawing on the left, its words beside it. */
+  private static HBox tile(Node drawing, VBox text) {
+    text.setMinWidth(0);
+    text.setAlignment(Pos.CENTER_LEFT);
+    HBox.setHgrow(text, Priority.ALWAYS);
+    HBox tile = Controls.row(16, drawing, text);
+    tile.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+    tile.getStyleClass().addAll("sheet", "roomy", "tile");
     return tile;
   }
 
   private HBox lane(Consumer<String> openPipeline, Consumer<String> triggerPipeline) {
     StackPane schedule = new StackPane();
-    schedule.getStyleClass().add("lane-glyph");
     Tooltip scheduleTip = new Tooltip();
     Tooltip.install(schedule, scheduleTip);
     schedule.setUserData(scheduleTip);
@@ -343,18 +333,16 @@ public final class OverviewView implements View {
 
   private HBox recentRow(Consumer<String> openPipeline, Consumer<String> openJob) {
     StackPane kind = new StackPane();
-    kind.getStyleClass().add("lane-glyph");
-    Label name = Controls.compactLabel("", "name", "latin");
-    name.setPrefWidth(220);
-    name.setMaxWidth(220);
-    HBox.setHgrow(name, Priority.ALWAYS);
     StatusRing state = StatusRing.dot();
+    Label name = Controls.compactLabel("", "name", "latin");
+    HBox.setHgrow(name, Priority.ALWAYS);
+    Label duration = Controls.compactLabel("", "secondary", "latin");
+    duration.setMinWidth(96);
+    duration.setAlignment(Pos.CENTER_RIGHT);
     Label time = Controls.label("", "secondary");
     time.setMinWidth(96);
-    Label duration = Controls.compactLabel("", "secondary", "latin");
-    duration.setPrefWidth(100);
-    duration.setMaxWidth(120);
-    HBox row = Controls.row(14, kind, name, state, time, duration);
+    time.setAlignment(Pos.CENTER_RIGHT);
+    HBox row = Controls.row(14, kind, name, duration, time, state);
     row.getStyleClass().addAll("recent-row", "clickable");
     Controls.activatable(
         row,
@@ -370,20 +358,17 @@ public final class OverviewView implements View {
     var children = row.getChildren();
     ((StackPane) children.get(0))
         .getChildren()
-        .setAll(Icons.of(item.pipeline() ? Glyph.PIPELINES : Glyph.JOBS, 16));
+        .setAll(Icons.of(item.pipeline() ? Glyph.PIPELINES : Glyph.JOBS, 18));
     ((Label) children.get(1)).setText(item.name());
-    ((StatusRing) children.get(2)).set(Tones.of(item.tone()), item.state());
-    ((Label) children.get(3))
-        .setText(
-            item.startedAt()
-                .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
-                .orElse(
-                    item.tone() == com.example.datacraft.desktop.api.RunTone.WAITING
-                        ? "未开始"
-                        : "开始未知"));
-    ((Label) children.get(4)).setText(item.duration().map(Formats::duration).orElse(""));
-    row.setAccessibleText(
-        item.name() + " " + item.state() + " " + ((Label) children.get(3)).getText());
+    ((Label) children.get(2)).setText(item.duration().map(Formats::duration).orElse(""));
+    Label time = (Label) children.get(3);
+    time.setText(
+        item.startedAt()
+            .map(at -> Formats.when(at, clock.instant(), ZoneId.systemDefault()))
+            .orElse(
+                item.tone() == com.example.datacraft.desktop.api.RunTone.WAITING ? "未开始" : "开始未知"));
+    ((StatusRing) children.get(4)).set(Tones.of(item.tone()), item.state());
+    row.setAccessibleText(item.name() + " " + item.state() + " " + time.getText());
   }
 
   @Override

@@ -8,13 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
+import com.example.datacraft.desktop.service.BackendStatus;
 import com.example.datacraft.desktop.store.Profile;
+import com.example.datacraft.desktop.ui.shell.ConnectionSwitch;
 import com.example.datacraft.desktop.ui.shell.Drawer;
 import com.example.datacraft.desktop.ui.shell.Navigator.Destination;
-import com.example.datacraft.desktop.ui.shell.Sidebar;
 import com.example.datacraft.desktop.ui.shell.Toasts;
+import com.example.datacraft.desktop.ui.shell.ViewTabs;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import com.example.datacraft.desktop.util.Fx;
+import com.example.datacraft.desktop.viewmodel.StatusModel;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -43,44 +46,167 @@ class ShellContentTest {
   }
 
   @Test
-  void theSidebarListsEveryViewInOrderAndBadgesTheMonitorWithoutLosingAnItem() {
-    try (AppContext context = AppContext.open(new AppPaths(home))) {
+  void theTabsListEveryViewInOrderAndBadgeTheMonitorWithoutMovingAnItem() {
+    onFx(
+        () -> {
+          ViewTabs tabs = new ViewTabs(ignored -> {});
+          javafx.beans.property.SimpleIntegerProperty alerts =
+              new javafx.beans.property.SimpleIntegerProperty(0);
+          tabs.badge(Destination.MONITOR, alerts);
+          tabs.select(Destination.OVERVIEW);
+          lay(tabs);
+          List<ToggleButton> items = find(tabs, ToggleButton.class);
+          assertEquals(
+              java.util.Arrays.stream(Destination.values()).map(Destination::title).toList(),
+              items.stream().map(ToggleButton::getText).toList());
+          for (int index = 0; index < items.size(); index++) {
+            assertEquals(
+                items.get(index).getText() + "（Ctrl+" + (index + 1) + "）",
+                items.get(index).getTooltip().getText());
+          }
+          Label pill = badge(tabs);
+          assertFalse(pill.isVisible());
+          List<Double> before = items.stream().map(Node::getLayoutX).toList();
+          alerts.set(3);
+          tabs.layout();
+          assertTrue(pill.isVisible());
+          assertEquals("3", pill.getText());
+          ToggleButton monitor = items.get(Destination.MONITOR.ordinal());
+          assertEquals("监控，3 项需要关注", monitor.getAccessibleText());
+          alerts.set(120);
+          tabs.layout();
+          assertEquals("99+", pill.getText());
+          assertEquals(
+              before,
+              items.stream().map(Node::getLayoutX).toList(),
+              "an alert does not move the views away from the pointer");
+          assertTrue(
+              pill.getLayoutX() >= monitor.getLayoutX() + monitor.getWidth() - 14.5,
+              "the count stays clear of the word");
+        });
+    FxTesting.assertHealthy();
+  }
+
+  @Test
+  void thePlateLiesUnderTheCurrentViewAndJumpsWithReducedMotion() {
+    onFx(
+        () -> {
+          boolean reduced = Motion.reduced();
+          Motion.reduced(true);
+          try {
+            ViewTabs tabs = new ViewTabs(ignored -> {});
+            tabs.select(Destination.OVERVIEW);
+            lay(tabs);
+            Region plate = (Region) tabs.lookup(".view-plate");
+            assertPlate(tabs, plate, Destination.OVERVIEW);
+            tabs.select(Destination.PIPELINES);
+            tabs.layout();
+            assertPlate(tabs, plate, Destination.PIPELINES);
+          } finally {
+            Motion.reduced(reduced);
+          }
+        });
+    FxTesting.assertHealthy();
+  }
+
+  @Test
+  void thePlateSlidesAndEndsUnderTheLastOfSeveralQuickChoices() {
+    Stage stage = onFx(() -> new Stage());
+    boolean reduced = onFx(() -> Motion.reduced());
+    try {
+      ViewTabs tabs =
+          onFx(
+              () -> {
+                Motion.reduced(false);
+                ViewTabs strip = new ViewTabs(ignored -> {});
+                strip.select(Destination.OVERVIEW);
+                stage.setScene(styled(strip));
+                stage.show();
+                return strip;
+              });
+      Region plate = onFx(() -> (Region) tabs.lookup(".view-plate"));
+      FxTesting.waitUntil("the plate is placed", () -> plate.getWidth() > 0);
       onFx(
           () -> {
-            Sidebar sidebar =
-                new Sidebar(
-                    ignored -> {},
-                    context.profiles(),
-                    context.session(),
-                    Runnable::run,
-                    ignored -> {});
-            javafx.beans.property.SimpleIntegerProperty alerts =
-                new javafx.beans.property.SimpleIntegerProperty(0);
-            sidebar.badge(Destination.MONITOR, alerts);
-            List<String> titles =
-                find(sidebar, ToggleButton.class).stream().map(ToggleButton::getText).toList();
-            assertEquals(
-                java.util.Arrays.stream(Destination.values()).map(Destination::title).toList(),
-                titles);
-            Label pill =
-                find(sidebar, Label.class).stream()
-                    .filter(label -> label.getStyleClass().contains("nav-badge"))
-                    .findFirst()
-                    .orElseThrow();
-            assertFalse(pill.isVisible());
-            alerts.set(3);
-            assertTrue(pill.isVisible());
-            assertEquals("3", pill.getText());
-            ToggleButton monitor =
-                find(sidebar, ToggleButton.class).stream()
-                    .filter(item -> "监控".equals(item.getText()))
-                    .findFirst()
-                    .orElseThrow();
-            assertEquals("监控，3 项需要关注", monitor.getAccessibleText());
-            alerts.set(120);
-            assertEquals("99+", pill.getText());
+            double start = plate.getLayoutX();
+            tabs.select(Destination.SETTINGS);
+            tabs.layout();
+            assertEquals(start, plate.getLayoutX(), "it slides instead of jumping");
+            tabs.select(Destination.JOBS);
+          });
+      ToggleButton jobs =
+          onFx(() -> find(tabs, ToggleButton.class).get(Destination.JOBS.ordinal()));
+      FxTesting.waitUntil(
+          "the plate arrives",
+          () -> plate.getLayoutX() == jobs.getLayoutX() && plate.getWidth() == jobs.getWidth());
+    } finally {
+      onFx(
+          () -> {
+            stage.close();
+            Motion.reduced(reduced);
           });
     }
+    FxTesting.assertHealthy();
+  }
+
+  @Test
+  void theArrowKeysReallyOpenTheViewTheyMark() {
+    onFx(
+        () -> {
+          List<Destination> opened = new java.util.ArrayList<>();
+          ViewTabs tabs = new ViewTabs(opened::add);
+          tabs.select(Destination.OVERVIEW);
+          lay(tabs);
+          assertEquals(List.of(), opened, "marking the current view opens nothing");
+          List<ToggleButton> items = find(tabs, ToggleButton.class);
+          items.getFirst().requestFocus();
+          items.getFirst().fireEvent(key(KeyCode.RIGHT));
+          assertEquals(List.of(Destination.JOBS), opened);
+          assertTrue(items.get(1).isSelected());
+          items.get(1).fire();
+          assertTrue(items.get(1).isSelected(), "the current view stays marked");
+          items.get(4).fire();
+          assertEquals(Destination.ACTIVITY, opened.getLast());
+        });
+    FxTesting.assertHealthy();
+  }
+
+  private static void assertPlate(ViewTabs tabs, Region plate, Destination destination) {
+    ToggleButton item = find(tabs, ToggleButton.class).get(destination.ordinal());
+    assertTrue(plate.getWidth() > 0);
+    assertEquals(item.getBoundsInParent(), plate.getBoundsInParent());
+  }
+
+  private static Label badge(ViewTabs tabs) {
+    return find(tabs, Label.class).stream()
+        .filter(label -> label.getStyleClass().contains("nav-badge"))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static Scene styled(javafx.scene.Parent content) {
+    StackPane root = new StackPane(content);
+    Scene scene = new Scene(root, 960, 200);
+    for (String file : List.of("base.css", "light.css", "dark.css", "press-motion.css")) {
+      scene
+          .getStylesheets()
+          .add(
+              java.util.Objects.requireNonNull(
+                      ShellContentTest.class.getResource(
+                          "/com/example/datacraft/desktop/theme/" + file))
+                  .toExternalForm());
+    }
+    return scene;
+  }
+
+  private static void lay(javafx.scene.Parent content) {
+    Scene scene = styled(content);
+    scene.getRoot().applyCss();
+    scene.getRoot().layout();
+  }
+
+  private static KeyEvent key(KeyCode code) {
+    return new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false);
   }
 
   @Test
@@ -168,10 +294,7 @@ class ShellContentTest {
       MenuButton menu =
           onFx(
               () -> {
-                Sidebar sidebar =
-                    new Sidebar(
-                        ignored -> {}, context.profiles(), context.session(), Fx.UI, ignored -> {});
-                MenuButton connections = find(sidebar, MenuButton.class).getFirst();
+                MenuButton connections = connections(context);
                 // Still in the task that built it, so no answer from the store can have come in.
                 assertFalse(connections.getItems().isEmpty(), "the first click opens the menu");
                 return connections;
@@ -188,6 +311,143 @@ class ShellContentTest {
       assertEquals(name, onFx(menu::getText));
     }
     FxTesting.assertHealthy();
+  }
+
+  @Test
+  void theConnectionSaysOnlyWhatIsWrongAndTheHoverTextSaysTheRest() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      onFx(
+          () -> {
+            MenuButton menu = connections(context);
+            assertEquals("未连接", menu.getText());
+            assertEquals(2, menu.getTooltip().getText().lines().skip(1).count());
+            assertTrue(menu.getAccessibleText().startsWith("未连接，引擎 "));
+          });
+    }
+    java.time.Instant now = java.time.Instant.EPOCH;
+    BackendStatus up = BackendStatus.up(java.time.Duration.ofMillis(3), "11 个作业", now);
+    BackendStatus down = status(BackendStatus.State.DOWN);
+    BackendStatus degraded = status(BackendStatus.State.DEGRADED);
+    BackendStatus refused = status(BackendStatus.State.UNAUTHORIZED);
+    assertEquals("", ConnectionSwitch.trouble(up, up));
+    assertEquals("", ConnectionSwitch.trouble(BackendStatus.connecting(now), up));
+    assertEquals("", ConnectionSwitch.trouble(up, status(BackendStatus.State.NOT_CONFIGURED)));
+    assertEquals("引擎不可达", ConnectionSwitch.trouble(down, up));
+    assertEquals("Airflow 认证失败", ConnectionSwitch.trouble(up, refused));
+    assertEquals("均不可达", ConnectionSwitch.trouble(down, down));
+    assertEquals("均异常", ConnectionSwitch.trouble(down, degraded));
+    FxTesting.assertHealthy();
+  }
+
+  @Test
+  void aNewNameOfTheActiveConnectionIsShownAtOnce() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      var address = java.net.URI.create("http://127.0.0.1:1");
+      var saved =
+          context
+              .profiles()
+              .saveAndActivate(
+                  new com.example.datacraft.desktop.store.Profile(
+                      com.example.datacraft.desktop.store.Profile.NEW,
+                      "旧名称",
+                      address,
+                      address,
+                      "admin",
+                      true),
+                  com.example.datacraft.desktop.store.Profile.Secrets.NONE)
+              .join();
+      MenuButton shown = onFx(() -> connections(context));
+      assertEquals("旧名称", onFx(() -> shown.getText()));
+      context
+          .profiles()
+          .save(
+              new com.example.datacraft.desktop.store.Profile(
+                  saved.id(), "新名称", address, address, "admin", true),
+              com.example.datacraft.desktop.store.Profile.Secrets.NONE)
+          .join();
+      FxTesting.waitUntil("the new name is shown", () -> "新名称".equals(shown.getText()));
+    }
+  }
+
+  @Test
+  void choosingTheActiveConnectionAgainAsksItOnceMoreAndKeepsItsDrafts() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      context.profiles().saveAndActivate(Profile.localDefaults(), Profile.Secrets.NONE).join();
+      var connection = context.session().current().orElseThrow();
+      java.util.concurrent.atomic.AtomicInteger refreshed =
+          new java.util.concurrent.atomic.AtomicInteger();
+      MenuButton menu = onFx(() -> connections(context, refreshed::incrementAndGet));
+      FxTesting.waitUntil(
+          "the menu marks the active connection",
+          () -> menu.getItems().stream().anyMatch(item -> item.getGraphic() != null));
+      onFx(
+          () ->
+              menu.getItems().stream()
+                  .filter(item -> item.getGraphic() != null)
+                  .findFirst()
+                  .orElseThrow()
+                  .fire());
+      assertEquals(1, refreshed.get());
+      org.junit.jupiter.api.Assertions.assertSame(
+          connection, context.session().current().orElseThrow());
+    }
+    FxTesting.assertHealthy();
+  }
+
+  @Test
+  void namesWithUnderscoresAreShownAsTheyAre() {
+    try (AppContext context = AppContext.open(new AppPaths(home))) {
+      var address = java.net.URI.create("http://127.0.0.1:1");
+      context
+          .profiles()
+          .saveAndActivate(
+              new Profile(Profile.NEW, "dev_eu_1", address, address, "admin", true),
+              Profile.Secrets.NONE)
+          .join();
+      String reason = "参数名称重复：local_path";
+      MenuButton menu = onFx(() -> connections(context));
+      FxTesting.waitUntil("the connections are listed", () -> menu.getItems().size() == 3);
+      onFx(
+          () -> {
+            var root =
+                new javafx.scene.layout.VBox(
+                    menu,
+                    com.example.datacraft.desktop.ui.component.Controls.reason(
+                        "参数检查",
+                        new javafx.beans.property.SimpleStringProperty(reason),
+                        (title, text) -> {}));
+            lay(root);
+            List<String> drawn =
+                FxTesting.find(root, javafx.scene.text.Text.class).stream()
+                    .map(javafx.scene.text.Text::getText)
+                    .toList();
+            assertTrue(drawn.contains("dev_eu_1"), drawn.toString());
+            assertTrue(drawn.contains(reason), drawn.toString());
+            assertTrue(
+                menu.getItems().stream()
+                    .noneMatch(item -> item.isMnemonicParsing() && item.getText() != null));
+          });
+    }
+    FxTesting.assertHealthy();
+  }
+
+  private static BackendStatus status(BackendStatus.State state) {
+    return new BackendStatus(state, java.util.Optional.empty(), "原因", java.time.Instant.EPOCH);
+  }
+
+  private static MenuButton connections(AppContext context) {
+    return connections(context, () -> {});
+  }
+
+  private static MenuButton connections(AppContext context, Runnable refresh) {
+    return new ConnectionSwitch(
+        context.profiles(),
+        context.session(),
+        new StatusModel(context.monitor(), Fx.UI),
+        Fx.UI,
+        () -> {},
+        refresh,
+        ignored -> {});
   }
 
   @Test

@@ -271,4 +271,66 @@ class ConnectionMonitorTest {
                     && s.airflow().state() == State.NOT_CONFIGURED);
     assertEquals("还没有连接配置", snapshot.engine().summary());
   }
+
+  @Test
+  void anAirflowThatNeverHadATriggererIsNotIll() throws InterruptedException {
+    String now = java.time.Instant.now().toString();
+    backends.airflow.on(
+        "GET /api/v2/monitor/health",
+        200,
+        "{\"metadatabase\":{\"status\":\"healthy\"},"
+            + "\"scheduler\":{\"status\":\"healthy\",\"latest_scheduler_heartbeat\":\""
+            + now
+            + "\"},\"triggerer\":{\"status\":null,\"latest_triggerer_heartbeat\":null}}");
+    connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
+    Snapshot checked =
+        await(s -> s.airflow().state() == State.UP || s.airflow().state() == State.DEGRADED);
+    assertEquals(State.UP, checked.airflow().state(), checked.airflow().summary());
+  }
+
+  @Test
+  void onlyACheckTheUserAskedForSendsRefusedCredentialsAgainBeforeThePauseEnds()
+      throws InterruptedException {
+    connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "wrong");
+    awaitPending(INTERVAL);
+    assertEquals(1, signIns());
+    monitor.refresh();
+    ticker.advance(Duration.ZERO);
+    awaitPending(INTERVAL);
+    assertEquals(1, signIns(), "the pause protects the account from the app's own polling");
+    monitor.retry();
+    ticker.advance(Duration.ZERO);
+    awaitPending(INTERVAL);
+    assertEquals(2, signIns(), "the account may have been corrected on the server");
+  }
+
+  @Test
+  void aTokenIsCheckedAgainAfterAnOutageAndWhenTheUserAsks() throws InterruptedException {
+    connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
+    await(s -> s.engine().state() == State.UP);
+    awaitPending(INTERVAL);
+    // Redeployed with another token: the health check, which needs none, answers as before.
+    backends.engine.on("GET /health", request -> StubServer.Answer.disconnect());
+    ticker.advance(INTERVAL);
+    await(s -> s.engine().state() == State.DOWN);
+    backends.engine.on("GET /health", 200, "{\"status\":\"UP\",\"service\":\"datacraft-api\"}");
+    backends.engine.on("GET /jobs", 401, "{\"error\":\"unauthorized\"}");
+    awaitPending(INTERVAL);
+    ticker.advance(INTERVAL);
+    await(s -> s.engine().state() == State.UNAUTHORIZED);
+
+    backends.engine.on("GET /jobs", 200, "{\"jobs\":[]}");
+    monitor.retry();
+    ticker.advance(Duration.ZERO);
+    await(s -> s.engine().state() == State.UP);
+    awaitPending(INTERVAL);
+    backends.engine.on("GET /jobs", 401, "{\"error\":\"unauthorized\"}");
+    monitor.retry();
+    ticker.advance(Duration.ZERO);
+    await(s -> s.engine().state() == State.UNAUTHORIZED);
+  }
+
+  private long signIns() {
+    return backends.airflow.requests().stream().filter(r -> r.path().equals("/auth/token")).count();
+  }
 }

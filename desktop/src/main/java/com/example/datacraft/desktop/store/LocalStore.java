@@ -25,6 +25,20 @@ public final class LocalStore implements AutoCloseable {
     T run(Connection connection) throws SQLException;
   }
 
+  /** The database was written by a newer app, whose data this one must leave alone. */
+  public static final class NewerSchema extends SQLException {
+    private static final long serialVersionUID = 1L;
+
+    NewerSchema(int version) {
+      super(
+          "The local store has schema version "
+              + version
+              + "; this app knows "
+              + SCHEMA_VERSION
+              + ". Use a newer app or another DATACRAFT_DESKTOP_HOME.");
+    }
+  }
+
   /** Schema steps; step {@code n} brings the database from version {@code n} to {@code n + 1}. */
   static final List<List<String>> MIGRATIONS =
       List.of(
@@ -103,12 +117,7 @@ public final class LocalStore implements AutoCloseable {
   static void migrate(Connection connection) throws SQLException {
     int version = userVersion(connection);
     if (version > SCHEMA_VERSION) {
-      throw new SQLException(
-          "The local store has schema version "
-              + version
-              + "; this app knows "
-              + SCHEMA_VERSION
-              + ". Use a newer app or another DATACRAFT_DESKTOP_HOME.");
+      throw new NewerSchema(version);
     }
     boolean autoCommit = connection.getAutoCommit();
     connection.setAutoCommit(false);
@@ -173,7 +182,13 @@ public final class LocalStore implements AutoCloseable {
               connection.rollback();
               settled = true;
             } catch (SQLException rollbackFailure) {
-              exception.addSuppressed(rollbackFailure);
+              if (alreadyRolledBack(rollbackFailure)) {
+                // The driver still believes in a transaction; give it one to end.
+                begin(connection);
+                settled = true;
+              } else {
+                exception.addSuppressed(rollbackFailure);
+              }
             }
             throw exception;
           } finally {
@@ -200,6 +215,21 @@ public final class LocalStore implements AutoCloseable {
           committed.run();
           return result;
         });
+  }
+
+  /**
+   * A full disk or an I/O error makes SQLite roll the whole transaction back by itself, and the
+   * rollback that follows finds none. Nothing was written and the connection is sound.
+   */
+  private static boolean alreadyRolledBack(SQLException rollbackFailure) {
+    String message = rollbackFailure.getMessage();
+    return message != null && message.contains("no transaction is active");
+  }
+
+  private static void begin(Connection connection) throws SQLException {
+    try (Statement statement = connection.createStatement()) {
+      statement.execute("BEGIN");
+    }
   }
 
   public LocalCache cache() {

@@ -11,14 +11,14 @@ import java.util.Optional;
  * same figures.
  *
  * @param checks samples considered, at most {@code ConnectionMonitor.HISTORY}
- * @param reachable samples where the backend answered (healthy or degraded)
+ * @param answered samples where the backend answered, whatever it said
  * @param latest the newest answered latency
  * @param median the median of the answered latencies
  * @param worst the largest answered latency
  */
 public record LatencyStats(
     int checks,
-    int reachable,
+    int answered,
     Optional<Duration> latest,
     Optional<Duration> median,
     Optional<Duration> worst) {
@@ -30,28 +30,28 @@ public record LatencyStats(
     if (samples.isEmpty()) {
       return NONE;
     }
-    List<Duration> answered =
+    List<Duration> latencies =
         samples.stream().flatMap(sample -> sample.latency().stream()).toList();
-    int reachable = (int) samples.stream().filter(Sample::reachable).count();
-    if (answered.isEmpty()) {
+    int answered = (int) samples.stream().filter(Sample::answered).count();
+    if (latencies.isEmpty()) {
       return new LatencyStats(
-          samples.size(), reachable, Optional.empty(), Optional.empty(), Optional.empty());
+          samples.size(), answered, Optional.empty(), Optional.empty(), Optional.empty());
     }
-    List<Duration> sorted = answered.stream().sorted().toList();
+    List<Duration> sorted = latencies.stream().sorted().toList();
     Duration median =
         sorted.size() % 2 == 1
             ? sorted.get(sorted.size() / 2)
             : sorted.get(sorted.size() / 2 - 1).plus(sorted.get(sorted.size() / 2)).dividedBy(2);
     return new LatencyStats(
         samples.size(),
-        reachable,
-        Optional.of(answered.getLast()),
+        answered,
+        Optional.of(latencies.getLast()),
         Optional.of(median),
         Optional.of(sorted.getLast()));
   }
 
   /** The share of checks the backend answered, 0 to 1, or -1 when there was none. */
   public double availability() {
-    return checks == 0 ? -1 : (double) reachable / checks;
+    return checks == 0 ? -1 : (double) answered / checks;
   }
 }

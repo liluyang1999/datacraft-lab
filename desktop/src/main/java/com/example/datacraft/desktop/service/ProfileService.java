@@ -113,6 +113,10 @@ public final class ProfileService {
             });
   }
 
+  /**
+   * Deletes the profile. If it was the active one nothing goes on with it: the next profile takes
+   * over, or none when that one cannot be opened; the deletion itself has succeeded either way.
+   */
   public CompletableFuture<Void> delete(Profile profile) {
     long selection = currentSelection();
     return repository
@@ -124,9 +128,22 @@ public final class ProfileService {
               synchronized (this) {
                 boolean active =
                     session.current().map(c -> c.profile().id() == profile.id()).orElse(false);
-                return active && selection == selectionGeneration
-                    ? restore(beginSelection()).thenApply(chosen -> null)
-                    : CompletableFuture.completedFuture(null);
+                if (!active || selection != selectionGeneration) {
+                  return CompletableFuture.completedFuture(null);
+                }
+                session.clear();
+                return restore(beginSelection())
+                    .handle(
+                        (chosen, failure) -> {
+                          if (failure != null) {
+                            activity.record(
+                                Level.WARNING,
+                                Source.APP,
+                                "没有切换到其他连接",
+                                Messages.of("切换连接", failure));
+                          }
+                          return null;
+                        });
               }
             });
   }

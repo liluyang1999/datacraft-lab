@@ -663,4 +663,242 @@ class PipelinesModelTest {
       held.countDown();
     }
   }
+
+  @Test
+  void aConfigurationBeyondTheReadersLimitsIsRefusedWithASentence() {
+    for (String text :
+        List.of(
+            "{\"a\":" + "[".repeat(1500) + "]".repeat(1500) + "}",
+            "{\"a\":" + "1".repeat(1200) + "}")) {
+      var result = model.parseConf(text);
+      assertTrue(result.value().isEmpty());
+      assertTrue(result.error().startsWith("JSON 无法解析"), result.error());
+    }
+  }
+
+  @Test
+  void aGraphThatCouldNotBeReadIsReadAgain() throws Exception {
+    String route = "GET /api/v2/dags/" + ETL + "/tasks";
+    backends.airflow.on(route, 503, "{}");
+    etlRuns();
+    ui.until(
+        "the graph was refused",
+        () ->
+            backends.airflow.requests().stream().anyMatch(r -> ("GET " + r.path()).equals(route)));
+    backends.airflow.on(
+        route,
+        200,
+        "{\"tasks\":[{\"task_id\":\"back\",\"task_display_name\":\"back\","
+            + "\"downstream_task_ids\":[],\"operator_name\":\"x\"}],\"total_entries\":1}");
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (model.structure().isEmpty() && System.nanoTime() < deadline) {
+      ticker.advance(PipelinesModel.IDLE);
+      Thread.sleep(20);
+      ui.drain();
+    }
+    assertEquals(List.of("back"), model.structure().stream().map(task -> task.taskId()).toList());
+  }
+
+  @Test
+  void aSelectedRunThatLeavesTheRecentPageKeepsItsDetailsAndIsNotPolledForEver() throws Exception {
+    List<DagRun> runs = etlRuns();
+    DagRun failed = runs.get(1);
+    model.selectRun(failed.runId());
+    model.applyRuns(new PipelinesModel.DagRuns(ETL, List.of(runs.getFirst())));
+    assertEquals(Optional.of(failed), model.selected(), "what is known about it stays");
+    ticker.advance(Duration.ZERO);
+    ui.until("its tasks are listed", () -> model.tasks().size() == 2);
+    long asked = taskPolls(failed);
+    for (int poll = 0; poll < 3; poll++) {
+      ticker.advance(PipelinesModel.ACTIVE);
+      Thread.sleep(100);
+      ui.drain();
+    }
+    assertEquals(asked, taskPolls(failed), "a finished run does not change any more");
+  }
+
+  private long taskPolls(DagRun run) {
+    return backends.airflow.requests().stream()
+        .filter(r -> r.path().equals(runPath(run) + "/taskInstances"))
+        .count();
+  }
+
+  @Test
+  void comingBackToThePageDoesNotPollWhileAPauseIsOnItsWay() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    backends.airflow.on(
+        "PATCH /api/v2/dags/" + ETL,
+        request -> {
+          try {
+            release.await(10, TimeUnit.SECONDS);
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+          }
+          return StubServer.Answer.json(200, "{}");
+        });
+    var change = model.setPaused(ETL, true);
+    try {
+      long before = dagPolls();
+      model.hidden();
+      model.shown();
+      ticker.advance(Duration.ZERO);
+      Thread.sleep(200);
+      ui.drain();
+      assertEquals(before, dagPolls(), "the list would still show the old state");
+      assertTrue(etlPaused());
+    } finally {
+      release.countDown();
+    }
+    change.join();
+  }
+
+  @Test
+  void aLogLineLongerThanTheLimitIsStillShown() throws Exception {
+    List<DagRun> runs = etlRuns();
+    ticker.advance(Duration.ZERO);
+    ui.until("the tasks are listed", () -> model.tasks().size() == 2);
+    backends.airflow.on(
+        "GET " + runPath(runs.getFirst()) + "/taskInstances/csv_to_parquet/logs/1",
+        200,
+        "{\"content\":[\"first\",\""
+            + "x".repeat(PipelinesModel.LOG_LIMIT_CHARS + 1)
+            + "\"],\"continuation_token\":null}");
+    model.openLog(model.tasks().getFirst());
+    ui.until("the log is read", () -> !model.logLoading().get());
+    assertEquals(1, model.logLines().size(), "the newest line is always kept");
+    assertEquals(1, model.logDropped().get(), "and the reader learns what is missing");
+    model.closeLog();
+    assertEquals(0, model.logDropped().get());
+  }
+
+  @Test
+  void aLogThatIsTakenAwayTakesItsCountOfMissingLinesAlong() throws Exception {
+    List<DagRun> runs = etlRuns();
+    ticker.advance(Duration.ZERO);
+    ui.until("the tasks are listed", () -> model.tasks().size() == 2);
+    AtomicBoolean allowed = new AtomicBoolean(true);
+    backends.airflow.on(
+        "GET " + runPath(runs.getFirst()) + "/taskInstances/csv_to_parquet/logs/1",
+        request ->
+            allowed.getAndSet(false)
+                ? StubServer.Answer.json(
+                    200,
+                    "{\"content\":[\"first\",\""
+                        + "x".repeat(PipelinesModel.LOG_LIMIT_CHARS + 1)
+                        + "\"],\"continuation_token\":\"more\"}")
+                : StubServer.Answer.json(403, "{\"detail\":\"Forbidden\"}"));
+    model.openLog(model.tasks().getFirst());
+    ui.until("the log is read", () -> !model.logLoading().get());
+    assertEquals(1, model.logDropped().get());
+    // What a view sees at the moment the lines go.
+    AtomicInteger missing = new AtomicInteger(-1);
+    model
+        .logLines()
+        .addListener(
+            (javafx.collections.ListChangeListener<String>)
+                change -> missing.set(model.logDropped().get()));
+    model.loadMoreLog();
+    ui.until("the refusal is shown", () -> !model.logProblem().get().isEmpty());
+    assertTrue(model.logLines().isEmpty());
+    assertEquals(0, missing.get());
+  }
+
+  /** The ETL DAG's runs are answered without its newest, active one, which is selected. */
+  private DagRun activeRunBeyondTheRecentOnes() throws Exception {
+    DagRun active = etlRuns().getFirst();
+    assertTrue(active.tone().active());
+    assertEquals(active.runId(), model.selectedRun().get());
+    backends.airflow.on(
+        "GET /api/v2/dags/" + ETL + "/dagRuns",
+        200,
+        "{\"dag_runs\":[" + run("manual__newer", "success") + "],\"total_entries\":30}");
+    return active;
+  }
+
+  private static String run(String id, String state) {
+    return "{\"dag_run_id\":\""
+        + id
+        + "\",\"dag_id\":\""
+        + ETL
+        + "\",\"state\":\""
+        + state
+        + "\",\"run_type\":\"manual\",\"run_after\":\"2026-12-31T08:00:00Z\",\"conf\":{}}";
+  }
+
+  @Test
+  void anActiveRunBeyondTheRecentOnesIsFollowedToItsEnd() throws Exception {
+    DagRun active = activeRunBeyondTheRecentOnes();
+    AtomicReference<String> state = new AtomicReference<>("running");
+    backends.airflow.on(
+        "GET " + runPath(active),
+        request -> StubServer.Answer.json(200, run(active.runId(), state.get())));
+    pollRuns();
+    assertEquals(active.runId(), model.selected().orElseThrow().runId());
+    pollRuns();
+    assertTrue(model.selected().orElseThrow().tone().active());
+    state.set("success");
+    ui.until(
+        "the end of the run is seen",
+        () -> {
+          ticker.advance(PipelinesModel.ACTIVE);
+          return "success".equals(model.selected().orElseThrow().state());
+        });
+    assertEquals(active.runId(), model.selectedRun().get(), "it stays the selected one");
+    assertEquals("success", model.lastSeen().get().state(), "views are told");
+    long asked = reads(active);
+    pollRuns();
+    assertEquals(asked, reads(active), "a finished run does not change any more");
+  }
+
+  @Test
+  void anActiveRunIsPolledAtTheFasterRateFromItsFirstSightOn() throws Exception {
+    DagRun newest = etlRuns().getFirst();
+    assertTrue(newest.tone().active());
+    String path = "/api/v2/dags/" + ETL + "/dagRuns";
+    java.util.function.LongSupplier polls =
+        () -> backends.airflow.requests().stream().filter(r -> r.path().equals(path)).count();
+    long before = polls.getAsLong();
+    ticker.advance(PipelinesModel.ACTIVE);
+    ui.until("the runs are read again", () -> polls.getAsLong() > before);
+  }
+
+  @Test
+  void aSelectedRunThatWasDeletedGivesWayToTheNewestOne() throws Exception {
+    DagRun active = activeRunBeyondTheRecentOnes();
+    backends.airflow.on("GET " + runPath(active), 404, "{\"detail\":\"not found\"}");
+    ui.until(
+        "the newest run is selected",
+        () -> {
+          ticker.advance(PipelinesModel.ACTIVE);
+          return "manual__newer".equals(model.selectedRun().get());
+        });
+  }
+
+  @Test
+  void aDagWhoseRunsWereAllDeletedHasNoneSelected() throws Exception {
+    etlRuns();
+    model.applyRuns(new PipelinesModel.DagRuns(ETL, List.of()));
+    assertEquals(Optional.empty(), model.selected());
+    assertTrue(model.runs().isEmpty());
+  }
+
+  private long reads(DagRun run) {
+    return backends.airflow.requests().stream().filter(r -> r.path().equals(runPath(run))).count();
+  }
+
+  /** One more poll of the runs of the ETL DAG, up to its answer. */
+  private void pollRuns() throws Exception {
+    String path = "/api/v2/dags/" + ETL + "/dagRuns";
+    java.util.function.LongSupplier polls =
+        () -> backends.airflow.requests().stream().filter(r -> r.path().equals(path)).count();
+    long before = polls.getAsLong();
+    ui.until(
+        "the runs are read again",
+        () -> {
+          ticker.advance(PipelinesModel.IDLE);
+          return polls.getAsLong() > before;
+        });
+    Thread.sleep(100);
+    ui.drain();
+  }
 }

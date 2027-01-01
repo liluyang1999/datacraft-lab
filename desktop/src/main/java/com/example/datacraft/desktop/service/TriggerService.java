@@ -7,6 +7,7 @@ import com.example.datacraft.desktop.api.ApiException;
 import com.example.datacraft.desktop.service.Session.Connection;
 import com.example.datacraft.desktop.store.ActivityRepository.Level;
 import com.example.datacraft.desktop.store.ActivityRepository.Source;
+import com.example.datacraft.desktop.store.Profile;
 import com.example.datacraft.desktop.store.TriggerRepository;
 import java.util.HashSet;
 import java.util.Map;
@@ -81,14 +82,21 @@ public final class TriggerService {
     }
     if (failure instanceof AirflowClient.TriggerNotSent
         || failure.getCause() instanceof AirflowClient.TriggerNotSent) {
-      return new Rejected("登录失败或连接已切换，请重新连接。");
+      return new Rejected("登录失败或连接已切换。刷新后再试。");
+    }
+    ApiError error = ApiException.of(failure).map(ApiException::error).orElse(null);
+    if (error == ApiError.UNREACHABLE) {
+      return new Rejected("没有连上 Airflow，未触发。确认服务已启动后再试。");
+    }
+    if (error == ApiError.THROTTLED) {
+      return new Rejected("Airflow 暂时限制了请求次数，未触发。稍后再试。");
     }
     // Server validation details can echo the supplied configuration or note.
     return switch (status(failure)) {
-      case 400, 422 -> new Rejected("Airflow 拒绝了请求，请检查配置和流水线参数。");
-      case 401, 403 -> new Rejected("请核对 Airflow 登录信息和触发权限。");
-      case 404 -> new Rejected("未找到这条流水线，请刷新列表。");
-      default -> new Pending(id, "尚未收到有效回执。");
+      case 400, 422 -> new Rejected("Airflow 拒绝了请求。检查配置和参数。");
+      case 401, 403 -> new Rejected("核对 Airflow 登录信息和触发权限。");
+      case 404 -> new Rejected("没有这条流水线。刷新列表后再试。");
+      default -> new Pending(id, "没有收到有效回执。");
     };
   }
 
@@ -101,7 +109,7 @@ public final class TriggerService {
                 .thenCompose(
                     found -> {
                       if (found.filter(id::equals).isEmpty()) {
-                        return CompletableFuture.failedFuture(new Declined("提交记录已变更，请重新打开。"));
+                        return CompletableFuture.failedFuture(new Declined("提交记录已变更。重新打开后再试。"));
                       }
                       return lookup(connection, dagId, id)
                           .thenCompose(result -> finish(connection, dagId, id, result));
@@ -131,7 +139,7 @@ public final class TriggerService {
 
   private CompletableFuture<Result> lookup(Connection connection, String dagId, String id) {
     if (!active(connection)) {
-      return CompletableFuture.completedFuture(new Pending(id, "请回到原连接核对。"));
+      return CompletableFuture.completedFuture(new Pending(id, "回到原连接再核对。"));
     }
     return connection
         .airflow()
@@ -144,9 +152,9 @@ public final class TriggerService {
               return new Pending(
                   id,
                   switch (status(failure)) {
-                    case 401, 403 -> "当前账号无法读取该运行，请核对权限。";
-                    case 404 -> "尚未查到该运行，请稍后核对。";
-                    default -> "未取得匹配的运行信息，请稍后核对。";
+                    case 401, 403 -> "当前账号无法读取这次运行。核对权限。";
+                    case 404 -> "还没有查到这次运行。稍后再核对。";
+                    default -> "没有取得匹配的运行信息。稍后再核对。";
                   });
             });
   }
@@ -175,8 +183,16 @@ public final class TriggerService {
         .orElse(0);
   }
 
-  private static String detail(Connection connection, String id) {
-    return "连接 " + connection.profile().name() + "\n运行 ID " + id;
+  /** Names the connection as it is called now; a connection itself keeps its first name. */
+  private String detail(Connection connection, String id) {
+    Profile first = connection.profile();
+    String name =
+        session
+            .profile()
+            .filter(now -> now.id() == first.id())
+            .map(Profile::name)
+            .orElse(first.name());
+    return "连接 " + name + "\n运行 ID " + id;
   }
 
   private boolean active(Connection connection) {

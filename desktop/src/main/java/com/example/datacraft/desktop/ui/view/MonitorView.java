@@ -13,6 +13,7 @@ import com.example.datacraft.desktop.ui.component.EmptyState;
 import com.example.datacraft.desktop.ui.component.Icons;
 import com.example.datacraft.desktop.ui.component.Icons.Glyph;
 import com.example.datacraft.desktop.ui.component.Meter;
+import com.example.datacraft.desktop.ui.component.Page;
 import com.example.datacraft.desktop.ui.component.Rows;
 import com.example.datacraft.desktop.ui.component.Sparkline;
 import com.example.datacraft.desktop.ui.component.StatusRing;
@@ -81,10 +82,7 @@ public final class MonitorView implements View {
     this.openPipeline = openPipeline;
     this.openSettings = openSettings;
 
-    GridPane tiles = new GridPane();
-    tiles.getStyleClass().add("tile-grid");
-    tiles.setHgap(16);
-    tiles.setVgap(16);
+    GridPane tiles = new GridPane(Page.GUTTER, Page.GUTTER);
     for (int column = 0; column < 2; column++) {
       ColumnConstraints share = new ColumnConstraints();
       share.setPercentWidth(50);
@@ -94,10 +92,8 @@ public final class MonitorView implements View {
     tiles.add(engineTile(), 0, 0);
     tiles.add(airflowTile(status), 1, 0);
 
-    VBox page = new VBox(28, attention(status), tiles, latency(), tasks(), pools(), importErrors());
-    page.getStyleClass().add("view-content");
-    ScrollPane scroll = new ScrollPane(page);
-    scroll.setFitToWidth(true);
+    ScrollPane scroll =
+        Page.scrolling(attention(status), tiles, latency(), tasks(), pools(), importErrors());
 
     EmptyState empty = new EmptyState().set(Glyph.LINK, "先连接你的引擎与 Airflow", "添加连接", openSettings);
     root.getChildren().addAll(scroll, empty);
@@ -108,15 +104,13 @@ public final class MonitorView implements View {
   // ---------- 需要关注 ----------
 
   private Node attention(StatusModel status) {
-    VBox rows = new VBox(6);
+    VBox rows = new VBox();
     Rows.bind(rows, model.alerts(), this::alertRow, this::updateAlert);
-    Label calm = Controls.label("一切正常", "calm-title");
     Label checked = Controls.label("", "caption");
     checked.setGraphic(Icons.of(Glyph.CLOCK, 14));
     checked.setTooltip(Controls.tip("检查时间。这里只统计当前账号可见的运行、资源池与 DAG 文件。"));
     checked.visibleProperty().bind(model.updatedAt().isNotNull());
-    HBox allClear = Controls.row(10, mark(Glyph.CHECK, "success"), calm);
-    allClear.getStyleClass().add("all-clear");
+    HBox allClear = clean("一切正常");
     var healthy =
         Bindings.createBooleanBinding(
             () ->
@@ -126,12 +120,10 @@ public final class MonitorView implements View {
     allClear
         .visibleProperty()
         .bind(Bindings.isEmpty(model.alerts()).and(model.loaded()).and(healthy));
-    allClear.managedProperty().bind(allClear.visibleProperty());
-    Label pending = Controls.label("正在检查连接与运行状态…", "caption");
+    Label pending = Page.collapsing(Page.note("正在检查"));
     pending
         .visibleProperty()
         .bind(Bindings.isEmpty(model.alerts()).and(allClear.visibleProperty().not()));
-    pending.managedProperty().bind(pending.visibleProperty());
     checked
         .textProperty()
         .bind(
@@ -145,25 +137,23 @@ public final class MonitorView implements View {
     count.textProperty().bind(model.alertCount().asString());
     count.visibleProperty().bind(model.alertCount().greaterThan(0));
     count.managedProperty().bind(count.visibleProperty());
-    HBox heading = OverviewView.heading(Glyph.BELL, ATTENTION);
-    heading.getChildren().addAll(count, Controls.grow(), checked);
-    VBox section = new VBox(10, heading, pending, allClear, rows);
-    section.setAccessibleText(ATTENTION);
-    return section;
+    return Page.section(
+        Page.heading(ATTENTION, count, Controls.grow(), checked),
+        Page.sheet(pending, allClear, rows));
   }
 
   private HBox alertRow() {
     StackPane icon = new StackPane();
     icon.getStyleClass().add("alert-mark");
-    Label title = Controls.compactLabel("", "alert-title");
+    Label title = Controls.compactLabel("");
     Label detail = Controls.compactLabel("", "caption");
-    VBox text = new VBox(1, title, detail);
+    VBox text = new VBox(title, detail);
     text.setMinWidth(0);
     HBox.setHgrow(text, Priority.ALWAYS);
     Button details = Controls.button("详情", () -> {}, "quiet");
     Button action = Controls.button("", () -> {}, "quiet");
     HBox row = Controls.row(12, icon, text, details, action);
-    row.getStyleClass().add("alert-row");
+    row.getStyleClass().addAll("monitor-row", "alert-row");
     return row;
   }
 
@@ -205,7 +195,6 @@ public final class MonitorView implements View {
     Label version = Controls.compactLabel("", "chip", "latin");
     version.setMaxWidth(120);
     version.managedProperty().bind(version.visibleProperty());
-    HBox head = tileHead(Glyph.ENGINE, ConnectionMonitor.ENGINE, version);
     Button details =
         Controls.iconButton(
             Icons.of(Glyph.INFO, 16),
@@ -213,8 +202,7 @@ public final class MonitorView implements View {
             () -> dialogs.details("引擎运行详情", engineDetails(model.engine().get())));
     details.visibleProperty().bind(model.engine().isNotNull());
     details.managedProperty().bind(details.visibleProperty());
-    head.getChildren().add(details);
-    Label load = Controls.label("—", "figure", "latin");
+    Label load = Controls.label("—", "figure");
     Label limit = Controls.label("", "caption");
     Meter meter = new Meter(10);
     HBox.setHgrow(meter, Priority.ALWAYS);
@@ -226,22 +214,37 @@ public final class MonitorView implements View {
     Label rejected = metric();
     HBox counters =
         Controls.row(
-            20,
+            0,
             metricBox(started, "开始"),
             metricBox(succeeded, "成功"),
             metricBox(failed, "失败"),
             metricBox(rejected, "拒绝"));
     Label uptime = Controls.label("", "caption");
     Button problem = problem(model.engineProblem(), "引擎状态未更新");
-    Label unsupported = Controls.label("这个引擎版本不提供运行状态", "caption");
+    Label unsupported = Controls.label("此引擎版本不提供运行状态", "secondary");
     unsupported.visibleProperty().bind(model.engineUnsupported());
     unsupported.managedProperty().bind(unsupported.visibleProperty());
-    VBox body = new VBox(10, loadRow, meter, counters, uptime);
+    Label waiting = Page.collapsing(Controls.label("", "secondary"));
+    waiting
+        .textProperty()
+        .bind(Bindings.when(model.engineProblem().isEmpty()).then("正在读取").otherwise("暂无数据"));
+    waiting.visibleProperty().bind(model.engine().isNull().and(model.engineUnsupported().not()));
+    // One quarter each; the spare height of the taller neighbour goes between the three rows.
+    for (javafx.scene.Node counter : counters.getChildren()) {
+      HBox.setHgrow(counter, Priority.ALWAYS);
+      ((javafx.scene.layout.Region) counter).setPrefWidth(0);
+    }
+    VBox body = new VBox(loadRow, spare(), meter, spare(), counters);
+    VBox.setVgrow(body, Priority.ALWAYS);
     body.visibleProperty().bind(model.engine().isNotNull());
     body.managedProperty().bind(body.visibleProperty());
-    VBox tile = new VBox(14, head, body, unsupported, problem);
-    tile.getStyleClass().addAll("tile", "monitor-tile");
-    tile.setAccessibleText(ConnectionMonitor.ENGINE);
+    VBox tile =
+        tile(
+            Page.heading(
+                ConnectionMonitor.ENGINE, version, problem, Controls.grow(), uptime, details),
+            body,
+            unsupported,
+            waiting);
     Runnable show =
         () -> {
           Status status = model.engine().get();
@@ -315,25 +318,21 @@ public final class MonitorView implements View {
     version.textProperty().bind(model.airflowVersion().map(value -> "v" + value));
     version.visibleProperty().bind(model.airflowVersion().isNotEmpty());
     version.managedProperty().bind(version.visibleProperty());
-    HBox head = tileHead(Glyph.AIRFLOW, ConnectionMonitor.AIRFLOW, version);
     ComponentRow database = new ComponentRow("元数据库");
     ComponentRow scheduler = new ComponentRow("调度器");
     ComponentRow triggerer = new ComponentRow("触发器");
     ComponentRow processor = new ComponentRow("DAG 处理器");
-    VBox components = new VBox(8, database, scheduler, triggerer, processor);
+    VBox components = new VBox(12, database, scheduler, triggerer, processor);
     components.managedProperty().bind(components.visibleProperty());
-    Label missing = Controls.label("等待 Airflow 的健康检查", "caption");
+    Label missing = Controls.label("", "secondary");
     missing.visibleProperty().bind(components.visibleProperty().not());
     missing.managedProperty().bind(missing.visibleProperty());
-    VBox tile = new VBox(14, head, components, missing);
-    tile.getStyleClass().addAll("tile", "monitor-tile");
-    tile.setAccessibleText(ConnectionMonitor.AIRFLOW);
+    VBox tile = tile(Page.heading(ConnectionMonitor.AIRFLOW, version), components, missing);
     Runnable show =
         () -> {
           var snapshot = status.snapshot().get();
           components.setVisible(snapshot.airflowHealth().isPresent());
-          missing.setText(
-              snapshot.airflow().state() == State.CONNECTING ? "等待 Airflow 的健康检查" : "组件状态暂不可用");
+          missing.setText(snapshot.airflow().state() == State.CONNECTING ? "正在读取" : "暂无数据");
           snapshot
               .airflowHealth()
               .ifPresent(
@@ -341,6 +340,7 @@ public final class MonitorView implements View {
                     Instant checkedAt = snapshot.airflow().checkedAt();
                     database.showState(value.metadatabase(), "");
                     scheduler.update(value.scheduler(), checkedAt);
+                    triggerer.setVisible(value.triggerer().present());
                     triggerer.update(value.triggerer(), checkedAt);
                     processor.setVisible(value.dagProcessor().isPresent());
                     value
@@ -389,16 +389,22 @@ public final class MonitorView implements View {
     }
   }
 
-  private static HBox tileHead(Glyph glyph, String name, Label trailing) {
-    HBox head =
-        Controls.row(
-            10, Icons.of(glyph, 20), Controls.label(name, "tile-title"), Controls.grow(), trailing);
-    head.getStyleClass().add("tile-head");
-    return head;
+  /** One of the two sections that share a row; their sheets end at the same height. */
+  private static VBox tile(HBox heading, Node... content) {
+    VBox sheet = Page.roomySheet(12, content);
+    VBox.setVgrow(sheet, Priority.ALWAYS);
+    return Page.section(heading, sheet);
+  }
+
+  /** At least the usual gap, and its share of whatever height is left over. */
+  private static javafx.scene.layout.Region spare() {
+    javafx.scene.layout.Region gap = Controls.grow();
+    gap.setMinHeight(12);
+    return gap;
   }
 
   private static Label metric() {
-    return Controls.label("—", "metric-figure", "latin");
+    return Controls.label("—", "figure-small");
   }
 
   private static VBox metricBox(Label figure, String caption) {
@@ -410,10 +416,10 @@ public final class MonitorView implements View {
   // ---------- latency and availability ----------
 
   private Node latency() {
-    VBox section =
-        new VBox(
-            10,
-            OverviewView.heading(Glyph.PULSE, "延迟与可用性"),
+    return Page.section(
+        Page.heading("延迟"),
+        Page.roomySheet(
+            12,
             latencyRow(
                 ConnectionMonitor.ENGINE,
                 Glyph.ENGINE,
@@ -423,9 +429,7 @@ public final class MonitorView implements View {
                 ConnectionMonitor.AIRFLOW,
                 Glyph.AIRFLOW,
                 model.airflowSamples(),
-                model.airflowLatency()));
-    section.setAccessibleText("延迟与可用性");
-    return section;
+                model.airflowLatency())));
   }
 
   private Node latencyRow(
@@ -437,13 +441,13 @@ public final class MonitorView implements View {
     title.setMinWidth(88);
     Sparkline line = new Sparkline(ConnectionMonitor.HISTORY, 40);
     HBox.setHgrow(line, Priority.ALWAYS);
-    Label latest = Controls.label("—", "metric-figure", "latin");
+    Label latest = Controls.label("—", "figure-small");
     Tooltip spread = Controls.tip("");
     VBox figures = new VBox(0, latest, Controls.label("最近", "caption"));
     Tooltip.install(figures, spread);
     figures.setMinWidth(72);
     figures.setAlignment(Pos.CENTER_RIGHT);
-    Label availability = Controls.label("—", "metric-figure", "latin");
+    Label availability = Controls.label("—", "figure-small");
     VBox share = new VBox(0, availability, Controls.label("可用", "caption"));
     share.setMinWidth(64);
     share.setAlignment(Pos.CENTER_RIGHT);
@@ -488,29 +492,26 @@ public final class MonitorView implements View {
   // ---------- running tasks ----------
 
   private Node tasks() {
-    VBox rows = new VBox(2);
+    VBox rows = new VBox();
     Rows<ActiveTask, HBox> bound = Rows.bind(rows, model.tasks(), this::taskRow, this::updateTask);
     model.applied().addListener((property, before, now) -> bound.refresh());
     Label count = Controls.label("", "count-badge", "quiet-badge");
     count.textProperty().bind(model.taskCount());
     count.visibleProperty().bind(model.taskCount().isNotEmpty());
     count.managedProperty().bind(count.visibleProperty());
-    HBox heading = OverviewView.heading(Glyph.PLAY, TASKS);
-    heading.getChildren().add(count);
-    VBox section =
-        new VBox(
-            10,
-            heading,
-            problem(model.tasksProblem(), "任务状态未更新"),
-            problem(model.taskCoverage(), "任务覆盖不完整"),
+    return Page.section(
+        Page.heading(
+            TASKS,
+            count,
+            problem(model.tasksProblem(), "任务未更新"),
+            problem(model.taskCoverage(), "仅部分任务")),
+        Page.sheet(
             rows,
-            idle(
-                "当前账号下没有可见的运行或等待任务",
-                Bindings.isEmpty(model.tasks())
-                    .and(model.tasksProblem().isEmpty())
-                    .and(model.taskCoverage().isEmpty())));
-    section.setAccessibleText(TASKS);
-    return section;
+            Page.missing(
+                "没有运行或等待的任务",
+                Bindings.isEmpty(model.tasks()),
+                model.loaded(),
+                either(model.tasksProblem(), model.taskCoverage()))));
   }
 
   private HBox taskRow() {
@@ -565,22 +566,20 @@ public final class MonitorView implements View {
   // ---------- pools ----------
 
   private Node pools() {
-    VBox rows = new VBox(2);
+    VBox rows = new VBox();
     Rows.bind(rows, model.pools(), this::poolRow, this::updatePool);
-    VBox section =
-        new VBox(
-            10,
-            OverviewView.heading(Glyph.ALL, POOLS),
+    return Page.section(
+        Page.heading(
+            POOLS,
             problem(model.poolsProblem(), "资源池未更新"),
-            problem(model.poolCoverage(), "资源池覆盖不完整"),
+            problem(model.poolCoverage(), "仅部分资源池")),
+        Page.sheet(
             rows,
-            idle(
+            Page.missing(
                 "没有资源池",
-                Bindings.isEmpty(model.pools())
-                    .and(model.poolsProblem().isEmpty())
-                    .and(model.poolCoverage().isEmpty())));
-    section.setAccessibleText(POOLS);
-    return section;
+                Bindings.isEmpty(model.pools()),
+                model.loaded(),
+                either(model.poolsProblem(), model.poolCoverage()))));
   }
 
   private HBox poolRow() {
@@ -608,9 +607,10 @@ public final class MonitorView implements View {
         pool.slots(),
         List.of(
             new Meter.Part(pool.running(), "running"),
-            new Meter.Part(pool.waiting(), "waiting"),
-            new Meter.Part(pool.deferred(), "deferred")));
-    // The meter's colours show what runs and waits; the counts are in the details.
+            new Meter.Part(pool.queued(), "waiting"),
+            new Meter.Part(pool.deferredInSlots(), "deferred")));
+    // The meter shows what holds a slot, so its empty part is what the figure calls free. Tasks
+    // still without one, and all counts, are in the details.
     figures.setText(
         pool.unlimited()
             ? "不限"
@@ -644,7 +644,7 @@ public final class MonitorView implements View {
   // ---------- import errors ----------
 
   private Node importErrors() {
-    VBox rows = new VBox(2);
+    VBox rows = new VBox();
     Rows<ImportError, HBox> bound =
         Rows.bind(rows, model.importErrors(), this::errorRow, this::updateError);
     model.applied().addListener((property, before, now) -> bound.refresh());
@@ -652,28 +652,27 @@ public final class MonitorView implements View {
     count.textProperty().bind(Bindings.size(model.importErrors()).asString());
     count.visibleProperty().bind(Bindings.isNotEmpty(model.importErrors()));
     count.managedProperty().bind(count.visibleProperty());
-    HBox heading = OverviewView.heading(Glyph.LOG, IMPORT_ERRORS);
-    heading.getChildren().add(count);
-    HBox clean =
-        Controls.row(8, mark(Glyph.CHECK, "success"), Controls.label("所有 DAG 文件都能解析", "secondary"));
-    clean
-        .visibleProperty()
-        .bind(
-            Bindings.isEmpty(model.importErrors())
-                .and(model.loaded())
-                .and(model.importCoverage().isEmpty())
-                .and(model.importProblem().isEmpty()));
-    clean.managedProperty().bind(clean.visibleProperty());
-    VBox section =
-        new VBox(
-            10,
-            heading,
+    HBox clean = clean("全部可解析");
+    var fine =
+        Bindings.isEmpty(model.importErrors())
+            .and(model.loaded())
+            .and(model.importCoverage().isEmpty())
+            .and(model.importProblem().isEmpty());
+    clean.visibleProperty().bind(fine);
+    return Page.section(
+        Page.heading(
+            IMPORT_ERRORS,
+            count,
             problem(model.importProblem(), "导入错误未更新"),
-            problem(model.importCoverage(), "导入错误覆盖不完整"),
+            problem(model.importCoverage(), "仅部分文件")),
+        Page.sheet(
             rows,
-            clean);
-    section.setAccessibleText(IMPORT_ERRORS);
-    return section;
+            clean,
+            Page.missing(
+                "",
+                Bindings.isEmpty(model.importErrors()).and(fine.not()),
+                model.loaded(),
+                either(model.importProblem(), model.importCoverage()))));
   }
 
   private HBox errorRow() {
@@ -703,14 +702,22 @@ public final class MonitorView implements View {
   // ---------- shared ----------
 
   private Button problem(javafx.beans.value.ObservableStringValue problem, String text) {
-    return Controls.details(text, "监控", problem, dialogs::details, "text-warning");
+    return Controls.details(text, "监控", problem, dialogs::details, "notice");
   }
 
-  private Label idle(String text, javafx.beans.binding.BooleanBinding empty) {
-    Label label = Controls.label(text, "secondary");
-    label.visibleProperty().bind(empty.and(model.loaded()));
-    label.managedProperty().bind(label.visibleProperty());
-    return label;
+  /** The first of two reasons that is there. */
+  private static javafx.beans.binding.StringBinding either(
+      javafx.beans.value.ObservableStringValue first,
+      javafx.beans.value.ObservableStringValue second) {
+    return Bindings.createStringBinding(
+        () -> first.get().isEmpty() ? second.get() : first.get(), first, second);
+  }
+
+  /** The row that stands where nothing is wrong. */
+  private static HBox clean(String text) {
+    HBox row = Page.collapsing(Controls.row(12, mark(Glyph.CHECK, "success"), new Label(text)));
+    row.getStyleClass().add("monitor-row");
+    return row;
   }
 
   private static StackPane mark(Glyph glyph, String tone) {

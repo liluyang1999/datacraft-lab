@@ -16,8 +16,10 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -42,6 +44,7 @@ public final class JobService {
   private final ActivityLog activity;
   private final Clock clock;
   private final Supplier<Duration> runTimeout;
+  private final Set<CompletableFuture<JobResult>> waiting = ConcurrentHashMap.newKeySet();
 
   public JobService(
       Session session,
@@ -63,13 +66,13 @@ public final class JobService {
         .orElseGet(JobService::notConnected);
   }
 
-  /** Starts a run; blank values are left out so that the job's own defaults apply. */
+  /** Starts a run; empty values are left out so that the job's own defaults apply. */
   public Handle run(String jobName, Map<String, String> params) {
     Instant startedAt = clock.instant();
     Map<String, String> sent = new LinkedHashMap<>();
     params.forEach(
         (key, value) -> {
-          if (!key.isBlank() && value != null && !value.isBlank()) {
+          if (!key.isBlank() && JobCatalog.given(key.strip(), value)) {
             sent.put(key.strip(), value);
           }
         });
@@ -123,8 +126,15 @@ public final class JobService {
             return cancelled || isCancelled();
           }
         };
+    waiting.add(recorded);
+    recorded.whenComplete((value, failure) -> waiting.remove(recorded));
     request.whenComplete(recorded::finish);
     return new Handle(jobName, startedAt, recorded);
+  }
+
+  /** Gives up every wait, e.g. before the app quits: each leaves its line in the activity. */
+  public void stopWaiting() {
+    List.copyOf(waiting).forEach(run -> run.cancel(true));
   }
 
   /** The cached runs of the active profile, optionally of one job only, newest first. */
@@ -193,6 +203,14 @@ public final class JobService {
           Source.ENGINE,
           "作业 " + jobName + " 结果未知",
           "连接在返回结果前中断。作业可能仍在引擎上运行：先核对，再决定是否重新运行。");
+      return;
+    }
+    if (ApiException.of(failure).map(api -> api.error() == ApiError.TOO_LARGE).orElse(false)) {
+      activity.record(
+          Level.WARNING,
+          Source.ENGINE,
+          "作业 " + jobName + " 结果未知",
+          "作业已结束，但引擎的回答过大，没有读取。在引擎日志中核对结果。");
       return;
     }
     activity.record(

@@ -267,4 +267,50 @@ class LocalStoreTest {
       return result.getString(1);
     }
   }
+
+  @Test
+  void aFullDiskFailsOnlyTheWriteThatDidNotFit() {
+    SettingsRepository settings = new SettingsRepository(store);
+    settings.put("before", "kept").join();
+    limitPages(store.submit(c -> Integer.parseInt(pragma(c, "page_count"))).join() + 2);
+    assertThrows(
+        CompletionException.class,
+        () ->
+            store
+                .transaction(
+                    connection -> {
+                      try (Statement statement = connection.createStatement()) {
+                        statement.executeUpdate(
+                            "INSERT INTO settings VALUES ('big', '"
+                                + "x".repeat(500_000)
+                                + "', 0)");
+                      }
+                      return null;
+                    })
+                .join());
+    limitPages(1_000_000);
+    store
+        .transaction(
+            connection -> {
+              try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("INSERT INTO settings VALUES ('after', 'kept', 0)");
+              }
+              return null;
+            })
+        .join();
+    assertEquals(Map.of("before", "kept", "after", "kept"), settings.all().join());
+    assertTrue(store.submit(Connection::getAutoCommit).join());
+  }
+
+  private void limitPages(int pages) {
+    store
+        .submit(
+            connection -> {
+              try (Statement statement = connection.createStatement()) {
+                statement.execute("PRAGMA max_page_count=" + pages);
+              }
+              return null;
+            })
+        .join();
+  }
 }

@@ -65,12 +65,12 @@ public final class RunBars extends Region {
     setPrefSize(width, maxHeight);
     setMaxSize(width, maxHeight);
     tooltip.setShowDelay(javafx.util.Duration.millis(200));
-    tooltip.setText("尚无运行");
+    tooltip.setText("还没有运行");
     Tooltip.install(this, tooltip);
     setOnMouseMoved(
         event -> {
           Segment segment = segmentAt(slotAt(event.getX()));
-          tooltip.setText(segment == null ? "尚无运行" : segment.description());
+          tooltip.setText(segment == null ? "还没有运行" : segment.description());
         });
     setOnMouseClicked(
         event -> {

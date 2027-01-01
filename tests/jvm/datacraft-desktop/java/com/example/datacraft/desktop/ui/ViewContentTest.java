@@ -283,7 +283,7 @@ class ViewContentTest {
           assertTrue(model.visibleEntries().isEmpty());
           assertTrue(
               FxTesting.find(root, Label.class).stream()
-                  .anyMatch(label -> "没有这一来源的活动".equals(label.getText())),
+                  .anyMatch(label -> "没有匹配的活动".equals(label.getText())),
               "a filter that hides everything is not an empty record");
         });
   }
@@ -494,7 +494,7 @@ class ViewContentTest {
                   .toList();
           assertEquals(2, names.size());
           for (Label label : names) {
-            assertTrue(label.getWidth() <= 300, "long names cannot push status and actions away");
+            FxTesting.assertYields(label);
             assertEquals(name, label.getTooltip().getText());
           }
         });

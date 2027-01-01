@@ -314,7 +314,7 @@ class SettingsModelTest {
     model.edit(a);
     awaitStore();
     ui.drain();
-    assertEquals("保存的引擎令牌无法解密，请重新输入后保存。", model.formError().get());
+    assertEquals("保存的引擎令牌无法解密。重新输入后保存。", model.formError().get());
     assertEquals(FakeBackends.PASSWORD, model.airflowPassword().get(), "the other one is intact");
     assertFalse(model.dirty());
     assertTrue(model.save().isCompletedExceptionally());
@@ -398,7 +398,7 @@ class SettingsModelTest {
     model.newProfile();
     model.name().set(" A ");
     assertTrue(model.save().isCompletedExceptionally());
-    assertEquals("已有同名连接，请换一个名称。", model.formError().get());
+    assertEquals("已有同名连接，换一个名称。", model.formError().get());
   }
 
   @Test
@@ -571,5 +571,35 @@ class SettingsModelTest {
       ui.drain();
     }
     assertFalse(model.busy().get());
+  }
+
+  @Test
+  void deletingTheActiveConnectionNeverLeavesItInUseWhenTheNextOneCannotBeOpened()
+      throws Exception {
+    Profile b =
+        context
+            .profiles()
+            .save(
+                new Profile(
+                    Profile.NEW, "B", backends.engine.uri(), backends.airflow.uri(), "admin", true),
+                new Profile.Secrets(Optional.of("w".repeat(40)), Optional.of("pw")))
+            .join();
+    context
+        .store()
+        .submit(
+            connection -> {
+              try (var statement = connection.createStatement()) {
+                statement.execute("UPDATE profiles SET engine_token = x'00' WHERE id = " + b.id());
+              }
+              return null;
+            })
+        .join();
+    assertEquals(a.id(), context.session().current().orElseThrow().profile().id());
+    model.delete().join();
+    ui.until("the list is read again", () -> model.profiles().equals(List.of(b)));
+    assertTrue(context.session().current().isEmpty(), "a deleted connection is not used any more");
+    ui.until(
+        "B asks for the secret it lost",
+        () -> b.equals(model.editing().get()) && !model.formError().get().isEmpty());
   }
 }

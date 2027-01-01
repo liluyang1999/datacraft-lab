@@ -110,14 +110,16 @@ class JobServiceTest {
     Map<String, String> params = new LinkedHashMap<>();
     params.put("message", "你好 world");
     params.put("unused", " ");
+    params.put("delimiter", "\t");
     var result = jobs.run("echo", params).result().join();
     assertEquals(JobStatus.SUCCEEDED, result.status());
     assertEquals(
-        "message=%E4%BD%A0%E5%A5%BD%20world", backends.engine.requests().getLast().query());
+        "message=%E4%BD%A0%E5%A5%BD%20world&delimiter=%09",
+        backends.engine.requests().getLast().query());
 
     var cached = jobs.recent("echo", 10).join();
     assertEquals(1, cached.size());
-    assertEquals(Map.of("message", "你好 world"), cached.getFirst().params());
+    assertEquals(Map.of("message", "你好 world", "delimiter", "\t"), cached.getFirst().params());
     assertEquals(Duration.ofMillis(12), cached.getFirst().duration());
     assertEquals("SUCCEEDED", cached.getFirst().status());
     var entries = logged();
@@ -149,6 +151,17 @@ class JobServiceTest {
     Entry entry = logged().getFirst();
     assertEquals("作业 noop 的运行请求失败", entry.text());
     assertEquals("引擎的运行数已满，没有开始运行。稍后再试。", entry.detail());
+  }
+
+  @Test
+  void anAnswerTooLargeToReadLeavesTheOutcomeOpen() {
+    backends.engine.on("POST /jobs/noop/runs", 200, "\"" + "x".repeat(17 * 1024 * 1024) + "\"");
+    var handle = jobs.run("noop", Map.of());
+    assertThrows(Exception.class, () -> handle.result().join());
+    Entry entry = logged().getFirst();
+    assertEquals("作业 noop 结果未知", entry.text());
+    assertEquals(Level.WARNING, entry.level());
+    assertEquals("作业已结束，但引擎的回答过大，没有读取。在引擎日志中核对结果。", entry.detail());
   }
 
   @Test
@@ -201,6 +214,22 @@ class JobServiceTest {
     assertEquals("已停止等待作业 noop", observed.get().getFirst().text());
     assertEquals(2, logged().size(), "one start and one stop, even when cancelled twice");
     assertTrue(jobs.recent(null, 10).join().isEmpty());
+  }
+
+  @Test
+  void givingUpEveryWaitLeavesOneLineForEachRunThatHadNotEnded() {
+    long profile = session.current().orElseThrow().profile().id();
+    var ended = new CompletableFuture<JobResult>();
+    var open = new CompletableFuture<JobResult>();
+    jobs.track(profile, "ended", Map.of(), Instant.now(), ended);
+    jobs.track(profile, "open", Map.of(), Instant.now(), open);
+    ended.completeExceptionally(new IllegalStateException("synthetic"));
+    jobs.stopWaiting();
+    jobs.stopWaiting();
+    assertTrue(open.isCancelled());
+    assertEquals(
+        List.of("已停止等待作业 open"),
+        logged().stream().map(Entry::text).filter(text -> text.contains("停止等待")).toList());
   }
 
   @Test
