@@ -64,7 +64,8 @@ final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment(
       !(outputExists && Set("error", "errorifexists").contains(mode)),
       s"Output already exists: $output"
     )
-    val csv = CsvInput.read(spark, input, readOptions, CsvReadOptions.schema(parameters))
+    val schema = CsvReadOptions.schema(parameters)
+    val csv    = CsvInput.read(spark, input, readOptions, schema)
     if (outputExists && mode == "append")
       DataFrames.requireAppendable(spark, output, csv.frame.schema)
     // Materialize and validate every column before overwrite; count and write share this snapshot.
@@ -72,6 +73,7 @@ final class CsvToParquetJob(dataRoot: Option[String] = DataRoot.fromEnvironment(
     try {
       val rows = dataFrame.count()
       csv.requireOneLineEnding()
+      DataFrames.requireNotNull(dataFrame, schema, ParameterKeys.INPUT)
       DataFrames.write(dataFrame, "parquet", output, mode)
       Map("rows" -> rows.toString, "input" -> input, "output" -> output, "skipped" -> "false")
     } finally dataFrame.unpersist(blocking = true)
@@ -143,6 +145,7 @@ final class RowCountJob extends AbstractSparkDataJob {
         if (format.equalsIgnoreCase("json")) JsonText.check(spark, input, ParameterKeys.INPUT)
         DataFrames.read(spark, format, input, options, schema)
       }
+    DataFrames.requireNotNull(data, schema, ParameterKeys.INPUT)
     // count() can prune every column and bypass FAILFAST validation. Read complete rows here.
     val rows =
       if (RowCountJob.CompleteRecordFormats.contains(format.toLowerCase(java.util.Locale.ROOT)))

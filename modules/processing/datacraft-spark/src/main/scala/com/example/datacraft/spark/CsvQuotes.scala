@@ -6,8 +6,8 @@ package com.example.datacraft.spark
  * not quoted ends with its line, and `escape` in front of a quote makes it part of the value.
  *
  * It answers what the parser does not report, or not for every delimiter: whether the text ends
- * inside a quoted value, whether one has text behind its closing quote, and which line ending
- * stands between the records.
+ * inside a quoted value, whether one has text behind its closing quote, and which line endings
+ * stand between the records.
  */
 private[spark] final class CsvQuotes(delimiter: String, escape: Char) {
   import CsvQuotes._
@@ -16,8 +16,8 @@ private[spark] final class CsvQuotes(delimiter: String, escape: Char) {
   // How many characters of the delimiter the text shows right now.
   private var matched     = 0
   private var textBehind  = false
-  private val anywhere    = new FirstLineEnding
-  private val afterRecord = new FirstLineEnding
+  private val anywhere    = new LineEndings
+  private val afterRecord = new LineEndings
 
   def accept(character: Char): Unit = {
     anywhere.accept(character)
@@ -29,7 +29,7 @@ private[spark] final class CsvQuotes(delimiter: String, escape: Char) {
       case Escaped => state = Quoted
       case _       =>
         afterRecord.accept(character)
-        if (character == '\n' || character == '\r' && afterRecord.found == "\r") {
+        if (character == '\n' || character == '\r' && afterRecord.first == "\r") {
           if (state == Behind) textBehind = true
           startField()
         } else if (character == delimiter.charAt(matched)) {
@@ -70,13 +70,16 @@ private[spark] final class CsvQuotes(delimiter: String, escape: Char) {
   def malformed: Boolean = textBehind || state == Behind
 
   /** The line ending after the first record, or "" without one. */
-  def lineEnding: String = afterRecord.found
+  def lineEnding: String = afterRecord.first
+
+  /** Whether another kind of line ending than the first one stands outside quotes as well. */
+  def mixed: Boolean = afterRecord.mixed
 
   /**
    * Whether the first line break of the text is another one than that after the first record: it
    * stands in a quoted value then. Spark takes the first it sees for the one between records.
    */
-  def misleads: Boolean = lineEnding.nonEmpty && anywhere.found != lineEnding
+  def misleads: Boolean = lineEnding.nonEmpty && anywhere.first != lineEnding
 
   /** Starts over, for the next text. */
   def reset(): Unit = {
@@ -102,28 +105,33 @@ private object CsvQuotes {
   // Behind the first characters of a delimiter that follows a closing quote.
   private val Behind = 6
 
-  /** Finds the first of LF, CRLF and CR in the characters it is given. */
-  private final class FirstLineEnding {
-    private var ending = ""
-    private var known  = false
+  /**
+   * Finds LF, CRLF and CR in the characters it is given. A CR that ends the text, or has just been
+   * given, counts as one.
+   */
+  private final class LineEndings {
+    private var complete    = ""
+    private var afterReturn = false
+    private var differs     = false
 
-    def accept(character: Char): Unit =
-      if (!known) {
-        if (ending.nonEmpty) {
-          if (character == '\n') ending = "\r\n"
-          known = true
-        } else if (character == '\n') {
-          ending = "\n"
-          known = true
-        } else if (character == '\r') ending = "\r"
-      }
+    def accept(character: Char): Unit = {
+      if (character == '\n') add(if (afterReturn) "\r\n" else "\n")
+      else if (afterReturn) add("\r")
+      afterReturn = character == '\r'
+    }
 
-    /** What was found so far; a CR that ends the text, or has just been given, counts as one. */
-    def found: String = ending
+    private def add(ending: String): Unit =
+      if (complete.isEmpty) complete = ending
+      else if (complete != ending) differs = true
+
+    def first: String = if (complete.isEmpty && afterReturn) "\r" else complete
+
+    def mixed: Boolean = differs || afterReturn && first != "\r"
 
     def reset(): Unit = {
-      ending = ""
-      known = false
+      complete = ""
+      afterReturn = false
+      differs = false
     }
   }
 }

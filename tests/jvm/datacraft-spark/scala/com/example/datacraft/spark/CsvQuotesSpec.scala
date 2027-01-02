@@ -77,6 +77,38 @@ class CsvQuotesSpec extends AnyFunSuite {
     assert(!read("\"a\nb\",c").misleads, "a single record ends with the text")
   }
 
+  test("another line ending than the first is found outside quotes only") {
+    for (first <- Seq("\n", "\r\n", "\r"); other <- Seq("\n", "\r\n", "\r")) {
+      assert(read(s"a${first}b${other}c${first}d").mixed == (first != other))
+      assert(read(s"a${first}b$other").mixed == (first != other), "the text ends with it")
+      assert(!read(s"a$first\"b${other}c\"$first").mixed)
+    }
+    assert(!read("a\r\r\rb").mixed)
+    assert(!read("a\n\nb\n").mixed)
+  }
+
+  test("the parser finds every record of one column in a text with one line ending") {
+    val options = CsvReadOptions(Map("header" -> "false"), inferSchema = false)
+    val parser  =
+      new CsvParser(new CSVOptions(options, columnPruning = true, "UTC").asParserSettings)
+    // The jobs refuse an input without any text before the parser sees it, and the parser does not
+    // recognise a CR that ends a text of four characters or fewer.
+    val (mixed, sound) =
+      texts("ab\r\n", length = 7)
+        .filter(text => text.exists(_.isLetter) && (text.length > 4 || !text.endsWith("\r")))
+        .partition(read(_).mixed)
+    val misread = sound.filter { text =>
+      val records = parser.parseAll(new StringReader(text)).asScala.map(_.toSeq).toSeq
+      records != text.split("\r\n|\r|\n").filter(_.nonEmpty).map(Seq(_)).toSeq
+    }.toSeq
+    val shown = misread.map(_.replace("\r", "\\r").replace("\n", "\\n"))
+    assert(shown.isEmpty, shown.length)
+    // Some of the others are read in another way, which is why they are refused.
+    assert(mixed.exists { text =>
+      parser.parseAll(new StringReader(text)).asScala.exists(_.exists(_.contains('\n')))
+    })
+  }
+
   test("a carriage return ends a record only in a file without line feeds") {
     assert(read("a\r\"b").open)
     assert(read("a\r1\r\"b").open)

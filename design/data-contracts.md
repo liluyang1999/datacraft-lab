@@ -167,6 +167,15 @@ value". The last column is the last one of the files, not a partition column tak
 Most other types already fail as a malformed record. `DOUBLE` does not, because its parser ignores
 the character, so an inferred last column of that type is looked at as text.
 
+With `multiLine=true` the reader ends a record at that first kind of line ending alone. In a file of
+one column, where no delimiter stops it, it would take all lines up to the next one for one value:
+five identifiers joined from a Windows and a Linux list became three rows. Both jobs therefore fail
+when a file of one column has two kinds outside quotes: "requirement failed: input mixes line endings:
+<n> file(s) of one column, the first is <file URI>; write the file with one kind of line ending, and
+values that hold a line break in quotes". With more columns the joined lines have too many values and
+fail by themselves; `multiLine=false` ends a record at any of the three. The check reads files of one
+column once more.
+
 The line ending of a file is the first one outside quotes. Spark takes the first of all, also one
 inside a quoted header such as spreadsheets write, and would then keep a carriage return in every
 record or join several of them. Where the two differ the jobs name the right one to Spark, in which
@@ -218,8 +227,8 @@ whole column:
 - a timestamp with a digit other than zero after the sixth of its fraction, since `TIMESTAMP` holds
   microseconds.
 
-A column declared `TIMESTAMP` or `DOUBLE` in `schema` is read as Spark's
-cast reads it. The checks of inferred types cost one more pass over the input, and only when it has
+A column declared `DOUBLE` in `schema` is read as Spark's cast reads it, and so is the fraction of a
+second in one declared `TIMESTAMP`. The checks of inferred types cost one more pass over the input, and only when it has
 a `TIMESTAMP` or a `DOUBLE` column.
 
 A partition column that the files hold as well keeps its place in the files and takes its value from
@@ -239,11 +248,23 @@ includes `1,234`, which is one amount in Boston and another in Berlin. The check
 only for a schema with a `DECIMAL` column. Inferred types keep such a column as text.
 
 A declared `DATE` takes a date alone. Spark by itself drops whatever follows the day, so
-`2026-01-05 23:59` and `2026-01-05 n/a` would both be stored as the date and the job would succeed.
-Such a value fails before anything is written, with "requirement failed: input has more than a date in
-the DATE column <name>; declare it as TIMESTAMP or STRING, or write dates alone". Midnight, as exports
-of a date column often write it (`2026-01-05 00:00:00`), says nothing that would be lost and passes.
-The check shares its pass with the one of the `DECIMAL` columns.
+`2026-01-05 23:59` and `2026-01-05 n/a` would both be stored as the date, and it adds what is missing:
+`2026-01` would become the first of January and `45296`, the number by which a spreadsheet means
+2024-01-05, the first day of the year 45296. The job would succeed. Any such value fails before anything
+is written, with "requirement failed: input has a value that is not a date alone in the DATE column
+<name>; write dates as 2026-01-05, or declare the column as STRING, or as TIMESTAMP when it holds times
+of day". Midnight, as exports of a date column often write it (`2026-01-05 00:00:00`), says nothing that
+would be lost and passes. The check shares its pass with the one of the `DECIMAL` columns.
+
+A declared `TIMESTAMP` needs a full date. To a time alone, `08:30`, Spark adds the day of the run, so
+the same file would give another value tomorrow, and `2026-01` or `45296` become a first of January as
+above. Such a value fails with "requirement failed: input has a value without a full date in the
+TIMESTAMP column <name>; write times as 2026-01-05 08:30:00, or declare the column as STRING".
+
+A column declared `NOT NULL` needs a value in every row. Spark accepts the words and ignores them; the
+jobs fail instead, before anything is written, with "requirement failed: input has rows without a value
+in the NOT NULL column <name>". `row-count` checks this for every format in which it is given a
+`schema`. The words are not checked on a field inside a `STRUCT`.
 
 A file that does not fit its columns fails with "Cannot read <file>: a record does not fit the
 columns or their types"; the record itself is not quoted, because messages are stored and displayed.
@@ -293,7 +314,10 @@ callers must supply deduplication or transaction semantics if they choose append
 only to a dataset with the same columns, by name and type, in any order: Spark by itself adds the
 files, and a reader then misses columns or fails on a type. The job fails instead, with "requirement
 failed: Output <output> has other columns than the rows to append: <name> is <type> there and <type>
-here; set schema to the columns of the output". Inferred types follow the values of each file, `10` is
+here; set schema to the columns of the output". A dataset in partition directories takes no rows
+either: the new files would lie beside them, where no reader looks, so the job fails with "requirement
+failed: Output <output> is partitioned by <names>; rows appended beside its partitions are never read, so
+append to another output". Inferred types follow the values of each file, `10` is
 `INT` and `10.5` is `DOUBLE`, so a dataset that grows needs a declared `schema`. Spark output is
 not a general atomic transaction: disk/network failure during the write can leave partial output.
 What an interrupted write leaves is no dataset to keep: with `mode=ignore` a destination that holds no

@@ -2,7 +2,7 @@ package com.example.datacraft.spark
 
 import com.example.datacraft.engine.ParameterKeys
 import org.apache.spark.sql.{Column, DataFrame, SparkSession}
-import org.apache.spark.sql.functions.{bool_or, udf}
+import org.apache.spark.sql.functions.udf
 import org.apache.spark.sql.types.{
   DataType,
   DateType,
@@ -63,8 +63,7 @@ private[spark] object CsvInput {
     val partitions = text.partitions
     val options    = requested ++ text.lineEnding.map("lineSep" -> _)
     val typed      = DataFrames.read(spark, "csv", path, options, declared)
-    if (declared.nonEmpty) requireWhatTypesHold(spark, path, options, typed)
-    val header =
+    val header     =
       if (partitions.isEmpty || declared.nonEmpty) typed.columns.toSeq
       // What the files themselves hold: a partition column may be one of theirs, too.
       else
@@ -73,9 +72,11 @@ private[spark] object CsvInput {
           .columns
           .toSeq
     val fromDirectory = (name: String) => partitions(name.toLowerCase(Locale.ROOT))
-    val last          = header.reverseIterator
-      .dropWhile(name => declared.nonEmpty && fromDirectory(name))
-      .nextOption()
+    val inFiles       = header.filterNot(name => declared.nonEmpty && fromDirectory(name))
+    if (inFiles.length == 1 && requested("multiLine").toBoolean)
+      CsvText.requireOneLineEnding(spark, path, requested, ParameterKeys.INPUT)
+    if (declared.nonEmpty) requireWhatTypesHold(spark, path, options, typed)
+    val last = inFiles.lastOption
       .filterNot(fromDirectory)
       .map(typed.schema(_))
     val frame =
@@ -116,7 +117,7 @@ private[spark] object CsvInput {
     val double = last.filter(_.dataType == DoubleType)
     val checks = suspects.map { case (field, test) => test(column(text, field)) } ++
       double.map(field => column(text, field).endsWith("\r"))
-    val found = anyOf(text, checks)
+    val found = DataFrames.anyOf(text, checks)
 
     double.foreach(field => requireNoStrayReturn(field, found.last))
     val texts = suspects.zip(found).collect { case ((field, _), true) => field.name }.toSet
@@ -179,15 +180,18 @@ private[spark] object CsvInput {
   }
 
   /**
-   * What shows that Spark would drop a part of a value declared as `declared`, and the message that
-   * says so about a column; none for other types.
+   * What shows that Spark would store something else than a value declared as `declared` says, and
+   * the message that says so about a column; none for other types.
    *
    * It drops every comma before it reads a DECIMAL, so `19,99` would be stored as 1999 and the job
    * would succeed. A comma surely separates thousands when a point follows the groups, `1,234.50`,
    * or when there are several of them, `1,234,567`. Of a DATE it drops all that follows the day,
    * `2026-01-05 23:59` as well as `2026-01-05 n/a`; only midnight says nothing that would be lost.
+   * It also adds what a date lacks: `2026-01` is stored as the first of January, and `45296`, the
+   * number by which a spreadsheet means 2024-01-05, as the first day of the year 45296. To a
+   * TIMESTAMP that is a time alone, `08:30`, it adds the day of the run.
    */
-  private def dropped(declared: DataType): Option[(Column => Column, String => String)] =
+  private def altered(declared: DataType): Option[(Column => Column, String => String)] =
     declared match {
       case _: DecimalType =>
         Some(
@@ -202,16 +206,26 @@ private[spark] object CsvInput {
                 "the numbers with a point before the decimals"
           )
         )
+      case TimestampType | TimestampNTZType =>
+        Some(
+          (
+            value => value =!= "" && !value.rlike(Day),
+            name =>
+              s"a value without a full date in the TIMESTAMP column $name; write times as " +
+                "2026-01-05 08:30:00, or declare the column as STRING"
+          )
+        )
       case DateType =>
         Some(
           (
             value =>
-              value.rlike(s"$Day[ T]") && !value.rlike(
+              value =!= "" && !value.rlike(
                 s"$Day([ T]00?:00(:00([.]0+)?)?( ?(Z|[+-][0-9]{2}(:?[0-9]{2})?))?)?[\\s\\p{Cntrl}]*$$"
               ),
             name =>
-              s"more than a date in the DATE column $name; declare it as TIMESTAMP or STRING, or " +
-                "write dates alone"
+              s"a value that is not a date alone in the DATE column $name; write dates as " +
+                "2026-01-05, or declare the column as STRING, or as TIMESTAMP when it holds times " +
+                "of day"
           )
         )
       case _ => None
@@ -220,7 +234,7 @@ private[spark] object CsvInput {
   /** A date at the start of a value. */
   private val Day = "^[\\s\\p{Cntrl}]*[+-]?[0-9]{4,}-[0-9]{1,2}-[0-9]{1,2}"
 
-  /** Fails when a column holds a value that its declared type would cut; see [[dropped]]. */
+  /** Fails when a column holds a value that its declared type would change; see [[altered]]. */
   private def requireWhatTypesHold(
       spark: SparkSession,
       path: String,
@@ -228,25 +242,20 @@ private[spark] object CsvInput {
       typed: DataFrame
   ): Unit = {
     val fields   = typed.schema.fields.toSeq
-    val suspects = fields.flatMap(field => dropped(field.dataType).map(field -> _))
+    val suspects = fields.flatMap(field => altered(field.dataType).map(field -> _))
     if (suspects.nonEmpty) {
       val schema = StructType(fields.map(_.copy(dataType = StringType))).toDDL
       val text   = DataFrames.read(spark, "csv", path, options, Some(schema))
-      val found  =
-        anyOf(text, suspects.map { case (field, (test, _)) => test(column(text, field)) })
+      val found  = DataFrames.anyOf(
+        text,
+        suspects.map { case (field, (test, _)) => test(column(text, field)) }
+      )
       suspects.zip(found).collectFirst { case ((field, (_, message)), true) =>
         throw new IllegalArgumentException(
           s"requirement failed: ${ParameterKeys.INPUT} has ${message(field.name)}"
         )
       }
     }
-  }
-
-  /** Whether each of `checks` holds for any row; one pass over the input answers them all. */
-  private def anyOf(frame: DataFrame, checks: Seq[Column]): Seq[Boolean] = {
-    // Without a single value to look at, bool_or answers null.
-    val answer = frame.agg(bool_or(checks.head), checks.tail.map(bool_or): _*).head()
-    checks.indices.map(index => !answer.isNullAt(index) && answer.getBoolean(index))
   }
 
   private def asText(options: Map[String, String]): Map[String, String] =
@@ -266,5 +275,5 @@ private[spark] object CsvInput {
 
   /** The column of that field, with dots and backticks in its name taken literally. */
   private def column(frame: DataFrame, field: StructField): Column =
-    frame.col("`" + field.name.replace("`", "``") + "`")
+    DataFrames.column(frame, field.name)
 }

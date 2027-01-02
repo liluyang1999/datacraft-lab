@@ -179,8 +179,13 @@ public final class EngineHttpServer implements AutoCloseable {
    */
   @Override
   public void close() {
+    close(STOP_GRACE_SECONDS);
+  }
+
+  /** Closes like {@link #close()}, but waits up to {@code graceSeconds} for in-flight exchanges. */
+  void close(int graceSeconds) {
     closing = true;
-    server.stop(STOP_GRACE_SECONDS);
+    server.stop(graceSeconds);
     executorService.shutdown();
     try {
       if (!executorService.awaitTermination(1, TimeUnit.SECONDS)) {

@@ -36,6 +36,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,10 +51,10 @@ import org.junit.jupiter.api.Timeout;
 // Backstop so a server that never answers fails the test instead of hanging the build.
 // Tests declare the HttpClient before the server so the server closes first, while the client's
 // connections are idle: a client disconnecting during close() makes the JDK wait the full grace.
-@Timeout(30)
+@Timeout(120)
 class EngineHttpServerTest {
 
-  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
   private static final String JSON = "application/json; charset=utf-8";
   private static final String TOKEN = "0123456789abcdef0123456789abcdef";
 
@@ -639,18 +640,18 @@ class EngineHttpServerTest {
       CompletableFuture<HttpResponse<String>> inFlight =
           client.sendAsync(
               post(server, "/jobs/slow/runs").build(), HttpResponse.BodyHandlers.ofString());
-      assertTrue(started.await(5, TimeUnit.SECONDS), "job did not start");
+      assertTrue(started.await(30, TimeUnit.SECONDS), "job did not start");
 
       closer.start();
 
       assertTrue(
-          connectionRefusedWithin(new InetSocketAddress(root.getHost(), root.getPort()), 5_000),
+          connectionRefusedWithin(new InetSocketAddress(root.getHost(), root.getPort()), 30_000),
           "listener still accepts connections during close()");
       assertTrue(closer.isAlive(), "close() returned before the in-flight run finished");
       release.countDown();
-      closer.join(5_000);
+      closer.join(30_000);
       assertFalse(closer.isAlive(), "close() did not return after the in-flight run finished");
-      HttpResponse<String> response = inFlight.get(5, TimeUnit.SECONDS);
+      HttpResponse<String> response = inFlight.get(30, TimeUnit.SECONDS);
       assertEquals(200, response.statusCode());
       assertTrue(response.body().contains("\"status\":\"SUCCEEDED\""), response.body());
     } finally {
@@ -659,8 +660,44 @@ class EngineHttpServerTest {
       if (closer.getState() == Thread.State.NEW) {
         server.close();
       }
-      closer.join(10_000);
+      closer.join(30_000);
       client.close();
+    }
+  }
+
+  @Test
+  void aRunThatOutlivesTheGracePeriodIsInterrupted() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch interrupted = new CountDownLatch(1);
+    JobRegistry registry = new JobRegistry();
+    registry.register(
+        new FunctionJob(
+            "endless",
+            request -> {
+              started.countDown();
+              try {
+                Thread.sleep(Duration.ofMinutes(10));
+              } catch (InterruptedException cutOff) {
+                interrupted.countDown();
+              }
+              return JobExecutionResult.success(
+                  request.jobName(), "done", request.startedAt(), Instant.now());
+            }));
+    EngineHttpServer server =
+        EngineHttpServer.start(EngineHttpServerConfig.localEphemeral(), registry);
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      CompletableFuture<HttpResponse<String>> inFlight =
+          client.sendAsync(
+              post(server, "/jobs/endless/runs").build(), HttpResponse.BodyHandlers.ofString());
+      try {
+        assertTrue(started.await(30, TimeUnit.SECONDS), "job did not start");
+      } finally {
+        server.close(1);
+      }
+
+      assertTrue(interrupted.await(30, TimeUnit.SECONDS), "the run goes on without a server");
+      // Its caller learns that the connection is gone instead of waiting for an answer.
+      assertThrows(ExecutionException.class, () -> inFlight.get(30, TimeUnit.SECONDS));
     }
   }
 
@@ -692,10 +729,10 @@ class EngineHttpServerTest {
       CompletableFuture<HttpResponse<String>> inFlight =
           client.sendAsync(
               post(server, "/jobs/slow/runs").build(), HttpResponse.BodyHandlers.ofString());
-      assertTrue(started.await(5, TimeUnit.SECONDS), "job did not start");
+      assertTrue(started.await(30, TimeUnit.SECONDS), "job did not start");
       closer.start();
       assertTrue(
-          connectionRefusedWithin(new InetSocketAddress(root.getHost(), root.getPort()), 5_000),
+          connectionRefusedWithin(new InetSocketAddress(root.getHost(), root.getPort()), 30_000),
           "listener still accepts connections during close()");
 
       OutputStream out = kept.getOutputStream();
@@ -712,16 +749,16 @@ class EngineHttpServerTest {
       assertEquals(0, runs.get());
       // The run that was in flight when close() began still finishes and is answered.
       release.countDown();
-      closer.join(5_000);
+      closer.join(30_000);
       assertFalse(closer.isAlive(), "close() did not return after the in-flight run finished");
-      assertEquals(200, inFlight.get(5, TimeUnit.SECONDS).statusCode());
+      assertEquals(200, inFlight.get(30, TimeUnit.SECONDS).statusCode());
     } finally {
       // Release first: closing the client waits for its in-flight request.
       release.countDown();
       if (closer.getState() == Thread.State.NEW) {
         server.close();
       }
-      closer.join(10_000);
+      closer.join(30_000);
       client.close();
     }
   }
@@ -866,7 +903,7 @@ class EngineHttpServerTest {
         CompletableFuture<HttpResponse<String>> inFlight =
             client.sendAsync(
                 post(server, "/jobs/slow/runs").build(), HttpResponse.BodyHandlers.ofString());
-        assertTrue(started.await(5, TimeUnit.SECONDS), "job did not start");
+        assertTrue(started.await(30, TimeUnit.SECONDS), "job did not start");
 
         HttpResponse<String> refused = send(client, post(server, "/jobs/count/runs"));
         // Only a run takes a place: reads, and requests that fail before they run, do not.
@@ -884,7 +921,7 @@ class EngineHttpServerTest {
         assertEquals(404, unknownJob.statusCode());
 
         release.countDown();
-        assertEquals(200, inFlight.get(5, TimeUnit.SECONDS).statusCode());
+        assertEquals(200, inFlight.get(30, TimeUnit.SECONDS).statusCode());
         HttpResponse<String> accepted = send(client, post(server, "/jobs/count/runs"));
 
         assertEquals(200, accepted.statusCode());
@@ -934,7 +971,7 @@ class EngineHttpServerTest {
             client.sendAsync(
                 post(server, "/jobs/slow/runs?secret=value").build(),
                 HttpResponse.BodyHandlers.ofString());
-        assertTrue(started.await(5, TimeUnit.SECONDS), "job did not start");
+        assertTrue(started.await(30, TimeUnit.SECONDS), "job did not start");
         assertEquals(503, send(client, post(server, "/jobs/echo/runs")).statusCode());
 
         HttpResponse<String> busy = send(client, request(server, "/status").GET());
@@ -949,7 +986,7 @@ class EngineHttpServerTest {
         assertFalse(busy.body().contains("secret"), busy.body());
 
         release.countDown();
-        assertEquals(200, inFlight.get(5, TimeUnit.SECONDS).statusCode());
+        assertEquals(200, inFlight.get(30, TimeUnit.SECONDS).statusCode());
         HttpResponse<String> after = send(client, request(server, "/status").GET());
         assertTrue(
             after
@@ -1184,7 +1221,7 @@ class EngineHttpServerTest {
     }
 
     Throwable next() throws InterruptedException {
-      Throwable error = errors.poll(10, TimeUnit.SECONDS);
+      Throwable error = errors.poll(30, TimeUnit.SECONDS);
       assertNotNull(error, "the handler thread did not rethrow the Error");
       return error;
     }

@@ -2,8 +2,9 @@ package com.example.datacraft.spark
 
 import org.apache.hadoop.fs.Path
 import org.apache.hadoop.mapreduce.lib.output.FileOutputCommitter
+import org.apache.spark.sql.functions.bool_or
 import org.apache.spark.sql.types.{StringType, StructField, StructType}
-import org.apache.spark.sql.{DataFrame, SparkSession}
+import org.apache.spark.sql.{Column, DataFrame, SparkSession}
 
 import java.net.URI
 import java.util.Locale
@@ -111,9 +112,10 @@ object DataFrames {
    * Fails when rows of `schema` would not become part of the dataset at `path`.
    *
    * Spark appends files without a look at those that are there. Reading the dataset then takes the
-   * columns of one of them: others disappear, and a type that differs fails only then. A write that
-   * was killed leaves the files it had finished in `_temporary`; the commit of the next one would
-   * publish them as well, so its rows would be more than it reports.
+   * columns of one of them: others disappear, and a type that differs fails only then. Files beside
+   * the partition directories of a dataset are not read at all. A write that was killed leaves the
+   * files it had finished in `_temporary`; the commit of the next one would publish them as well,
+   * so its rows would be more than it reports.
    */
   def requireAppendable(spark: SparkSession, path: String, schema: StructType): Unit = {
     val pending = new Path(path, FileOutputCommitter.PENDING_DIR_NAME)
@@ -122,6 +124,12 @@ object DataFrames {
       s"Output holds what an interrupted write left: $pending; remove it before you append"
     )
     if (dataFiles(spark, path).nonEmpty) {
+      val partitions = lines(spark, path).columns.tail
+      require(
+        partitions.isEmpty,
+        s"Output $path is partitioned by ${partitions.mkString(", ")}; rows appended beside its " +
+          "partitions are never read, so append to another output"
+      )
       // Spark resolves the columns of a file by name, without regard to case or order.
       def types(of: StructType) =
         of.fields.map(field => field.name.toLowerCase(Locale.ROOT) -> field.dataType.sql).toMap
@@ -138,6 +146,39 @@ object DataFrames {
         }
     }
   }
+
+  /**
+   * Fails when a column that the `declared` schema calls NOT NULL has no value in some row. The
+   * readers of Spark accept the words and forget them, so nobody would learn that the rule is
+   * broken.
+   */
+  def requireNotNull(data: DataFrame, declared: Option[String], parameter: String): Unit = {
+    val names = declared.toSeq
+      .flatMap(StructType.fromDDL(_).fields)
+      .filterNot(_.nullable)
+      .map(_.name.toLowerCase(Locale.ROOT))
+      .toSet
+    val required = data.columns.toSeq.filter(name => names(name.toLowerCase(Locale.ROOT)))
+    if (required.nonEmpty)
+      required
+        .zip(anyOf(data, required.map(column(data, _).isNull)))
+        .collectFirst { case (name, true) =>
+          throw new IllegalArgumentException(
+            s"requirement failed: $parameter has rows without a value in the NOT NULL column $name"
+          )
+        }
+  }
+
+  /** Whether each of `checks` holds for any row; one pass over the data answers them all. */
+  private[spark] def anyOf(data: DataFrame, checks: Seq[Column]): Seq[Boolean] = {
+    // Without a single value to look at, bool_or answers null.
+    val answer = data.agg(bool_or(checks.head), checks.tail.map(bool_or): _*).head()
+    checks.indices.map(index => !answer.isNullAt(index) && answer.getBoolean(index))
+  }
+
+  /** The column of that name, with dots and backticks in it taken literally. */
+  private[spark] def column(data: DataFrame, name: String): Column =
+    data.col("`" + name.replace("`", "``") + "`")
 
   def write(
       dataFrame: DataFrame,

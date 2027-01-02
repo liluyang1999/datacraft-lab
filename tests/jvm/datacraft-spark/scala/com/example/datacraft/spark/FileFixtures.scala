@@ -4,6 +4,7 @@ import org.scalatest.{Assertions, Tag}
 
 import java.nio.file.{FileSystemException, Files, Path}
 import java.util.Comparator
+import scala.jdk.CollectionConverters._
 import scala.util.Using
 
 /**
@@ -22,6 +23,10 @@ object FileFixtures {
         paths.sorted(Comparator.reverseOrder[Path]()).forEach(entry => Files.deleteIfExists(entry))
       }
     }
+
+  /** Every file below `path`, hidden ones included. */
+  def filesUnder(path: Path): Set[Path] =
+    Using.resource(Files.walk(path))(_.iterator().asScala.filter(Files.isRegularFile(_)).toSet)
 
   /**
    * Windows creates symbolic links only with Developer Mode or elevation. That missing precondition

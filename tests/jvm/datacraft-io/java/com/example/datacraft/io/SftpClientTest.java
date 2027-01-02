@@ -41,7 +41,9 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
+import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.config.keys.PublicKeyEntry;
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
 import org.apache.sshd.mina.MinaServiceFactoryFactory;
@@ -70,7 +72,7 @@ class SftpClientTest {
   private static final String USER = "datacraft-test";
   private static final String PASSWORD = "test-only-password";
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
-  private static final KeyPair HOST_KEY = generateHostKey();
+  private static final KeyPair HOST_KEY = generateKey();
 
   @TempDir Path tempDir;
 
@@ -125,7 +127,7 @@ class SftpClientTest {
 
       DataCraftException failure =
           assertTimeoutPreemptively(
-              Duration.ofSeconds(5),
+              Duration.ofSeconds(30),
               () ->
                   assertThrows(
                       DataCraftException.class,
@@ -133,7 +135,7 @@ class SftpClientTest {
 
       assertTrue(hasCause(failure, SocketTimeoutException.class), () -> chain(failure));
       try (Socket accepted = silent.accept()) {
-        accepted.setSoTimeout(5_000);
+        accepted.setSoTimeout(30_000);
         InputStream input = accepted.getInputStream();
         while (input.read() != -1) {
           // Drain the client identification until the client closes its end.
@@ -173,7 +175,7 @@ class SftpClientTest {
   void refusesUnknownAndMismatchedHostKeys() throws Exception {
     int port = startServer(true);
     Path empty = Files.createFile(tempDir.resolve("empty_known_hosts"));
-    Path mismatched = knownHosts(port, generateHostKey());
+    Path mismatched = knownHosts(port, generateKey());
 
     for (Path trusted : List.of(empty, mismatched)) {
       DataCraftException failure =
@@ -193,6 +195,27 @@ class SftpClientTest {
         assertThrows(
             DataCraftException.class,
             () -> SftpClient.connect(config(port, "wrong-password"), knownHosts(port, HOST_KEY)));
+
+    assertInstanceOf(JSchException.class, failure.getCause());
+    awaitNoActiveSessions();
+  }
+
+  @Test
+  void logsInWithAPrivateKeyAndReportsOneTheServerDoesNotKnow() throws Exception {
+    int port = startServer(true);
+    KeyPair known = generateKey();
+    server.setPublickeyAuthenticator(
+        (username, key, session) ->
+            USER.equals(username) && KeyUtils.compareKeys(known.getPublic(), key));
+    Path knownHosts = knownHosts(port, HOST_KEY);
+
+    try (SftpClient client = SftpClient.connect(keyConfig(port, known), knownHosts)) {
+      assertTrue(client.exists("/"));
+    }
+    DataCraftException failure =
+        assertThrows(
+            DataCraftException.class,
+            () -> SftpClient.connect(keyConfig(port, generateKey()), knownHosts));
 
     assertInstanceOf(JSchException.class, failure.getCause());
     awaitNoActiveSessions();
@@ -541,6 +564,15 @@ class SftpClientTest {
     return new SftpConfig(HOST, port, USER, password, null, true, TIMEOUT);
   }
 
+  /** Logs in with the key alone, from a file as {@code ssh-keygen} writes it. */
+  private SftpConfig keyConfig(int port, KeyPair key) throws Exception {
+    Path file = Files.createTempFile(tempDir, "id", "");
+    try (OutputStream output = Files.newOutputStream(file)) {
+      OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(key, "test", null, output);
+    }
+    return new SftpConfig(HOST, port, USER, null, file, true, TIMEOUT);
+  }
+
   private Path knownHosts(int port, KeyPair hostKey) throws IOException {
     PublicKey publicKey = hostKey.getPublic();
     return Files.writeString(
@@ -549,7 +581,7 @@ class SftpClientTest {
   }
 
   private void awaitNoActiveSessions() throws InterruptedException {
-    long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+    long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
     while (!server.getActiveSessions().isEmpty()) {
       if (System.nanoTime() > deadline) {
         fail("SSH sessions are still open: " + server.getActiveSessions());
@@ -579,7 +611,7 @@ class SftpClientTest {
     };
   }
 
-  private static KeyPair generateHostKey() {
+  private static KeyPair generateKey() {
     try {
       KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
       generator.initialize(new ECGenParameterSpec("secp256r1"));

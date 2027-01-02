@@ -240,6 +240,34 @@ private[spark] object CsvText {
     if (misled.count == 0) None else endings.headOption
   }
 
+  /**
+   * Fails when a file has two kinds of line ending outside its quotes. Only the reader of whole
+   * files, `multiLine=true`, needs this, and only for files of one column: it ends a record at the
+   * first kind alone, and with no delimiter to stop at it takes the lines between two of those for
+   * one value. With more columns such a record has too many values, which fails by itself.
+   */
+  def requireOneLineEnding(
+      spark: SparkSession,
+      path: String,
+      options: Map[String, String],
+      parameter: String
+  ): Unit = {
+    val configuration = new SerializableConfiguration(spark.sparkContext.hadoopConfiguration)
+    val mixed         = overFiles(spark, DataFrames.lines(spark, path).inputFiles.toSeq)
+      .filter { file =>
+        val quotes = quotesOf(options)
+        withText(new Path(new URI(file)), configuration.value)(follow(_, options, quotes))
+        quotes.mixed
+      }
+      .aggregate(Found())(_ + _, _ ++ _)
+    require(
+      mixed.count == 0,
+      s"$parameter mixes line endings: ${mixed.count} file(s) of one column, the first is " +
+        s"${mixed.first}; write the file with one kind of line ending, and values that hold a line " +
+        "break in quotes"
+    )
+  }
+
   private def follow(
       stream: InputStream,
       options: Map[String, String],
