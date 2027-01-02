@@ -118,7 +118,7 @@ Rows 只更新变化的流水线泳道
 ```
 
 失败时 `Poller` 拉长间隔：连续失败后依次是基础间隔的 1、2、4 倍，最长 30 s；视图显示最近一次成功的数据
-并标注“数据停在 hh:mm:ss”，恢复后立刻刷新。窗口最小化时所有轮询暂停，还原时立即刷新一次。
+并标注“数据停在”那次成功的时间（不是今天的写明日期），恢复后立刻刷新。窗口最小化时所有轮询暂停，还原时立即刷新一次。
 
 ## 触发与核对
 
@@ -136,7 +136,7 @@ Rows 只更新变化的流水线泳道
 | 文件 | 内容 |
 | --- | --- |
 | `datacraft.db` | SQLite：设置、连接配置、参数预设、最近运行（缓存）、活动记录（缓存） |
-| `vault.key` | 非 Windows 系统上加密秘密用的密钥，权限只对当前用户开放（Windows 使用 DPAPI，没有这个文件） |
+| `vault.key` | 非 Windows 系统上加密秘密用的密钥，权限只对当前用户开放，写完整之后才取这个名字（Windows 使用 DPAPI，没有这个文件） |
 | `logs/desktop-0.log` | 应用日志（`-0` 最新，单个 1 MB、保留 3 个），含启动各阶段的时间，不含秘密 |
 | `instance.lock`、`activate` | 单实例：运行中的应用锁住前者；再次启动时写后者请它把窗口提到最前，然后退出 |
 | `tmp/` | JDK 的 NIO 管道在 Windows 上创建的 AF_UNIX 套接字（随建随删）。有的机器上系统 TEMP 目录放不下这类文件，HTTP 客户端会因此无法创建，所以应用把 `jdk.net.unixdomain.tmpdir` 指到这里 |
@@ -182,7 +182,7 @@ Rows 只更新变化的流水线泳道
 
 入口、日志配置、存储开始及后续阶段同时记录进程累计 CPU 时间，便于区分实际计算与启动等待；
 入口观测保留当时的时间，不把稍后的日志配置时间误记为进入 `main` 的时刻。
-Linux 的 `ProcessHandle.startInstant` 依赖秒级系统启动基准，不能用该估计执行毫秒预算。
+Linux 的 `ProcessHandle.startInstant` 依赖秒级系统启动基准，不能用该估计测量毫秒。
 打包父进程从调用启动器前用单调时钟计时，每 5 ms 观察首帧日志，向上取整到毫秒；
 启动器、JVM、日志刷新和观察延迟都包含在内。成功、失败或超时后均停止观察线程。
 
@@ -203,7 +203,7 @@ Linux `lib/runtime/lib`。jlink 只保留 jar 资源，不会完成这一步；�
 随后以隔离的 `--smoke` 训练模式遍历六视图及两种主题，生成 AOT 缓存
 （`-XX:AOTCacheOutput`），把 `-XX:AOTCache=$APPDIR/datacraft.aot` 写进启动器的配置。
 最后执行 12 次新配置和 12 次复用配置启动，后者覆盖六个已保存页面和两种主题；每次都确认 AOT 类实际生效，
-任一次超过 1500 ms 即失败。CI 的 build 阶段在 Linux（Xvfb，`app-image`）与 Windows（`build.bat` 内）执行同样的步骤。
+耗时按[时间检查的规则](performance.md#时间检查的规则)判定。CI 的 build 阶段在 Linux（Xvfb，`app-image`）与 Windows（`build.bat` 内）执行同样的步骤。
 
 Windows 安装包由 `build.bat` 生成：`cicd/desktop/build_installer.py` 用 Inno Setup 把应用目录编译为
 `dist/Setup.exe`（[deploy/windows/installer.iss](../../deploy/windows/installer.iss)）。机器级安装，默认位置

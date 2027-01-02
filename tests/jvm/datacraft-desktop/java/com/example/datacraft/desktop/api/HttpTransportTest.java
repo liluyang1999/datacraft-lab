@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-@Timeout(15)
+@Timeout(120)
 class HttpTransportTest {
   @Test
   void requestIdentifiesTheExactDesktopBuild() {
@@ -71,15 +71,15 @@ class HttpTransportTest {
                   return HttpClient.newBuilder().executor(executor).build();
                 })) {
       server.on("GET /health", 200, "{}");
-      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(5)).build();
+      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(30)).build();
       var first = transport.send(request);
-      assertTrue(entered.await(5, TimeUnit.SECONDS));
+      assertTrue(entered.await(30, TimeUnit.SECONDS));
       var second = transport.send(request);
       var cancelled = transport.send(request);
       assertTrue(cancelled.cancel(true));
       release.countDown();
-      assertEquals(200, first.get(5, TimeUnit.SECONDS).status());
-      assertEquals(200, second.get(5, TimeUnit.SECONDS).status());
+      assertEquals(200, first.get(30, TimeUnit.SECONDS).status());
+      assertEquals(200, second.get(30, TimeUnit.SECONDS).status());
       assertEquals(1, created.get());
       assertEquals(2, server.requests().size());
     } finally {
@@ -104,13 +104,13 @@ class HttpTransportTest {
               return client;
             });
     try (StubServer server = new StubServer()) {
-      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(5)).build();
+      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(30)).build();
       var pending = transport.send(request);
-      HttpClient client = built.get(5, TimeUnit.SECONDS);
+      HttpClient client = built.get(30, TimeUnit.SECONDS);
       transport.close();
       release.countDown();
       assertThrows(CompletionException.class, pending::join);
-      assertTrue(client.awaitTermination(Duration.ofSeconds(5)));
+      assertTrue(client.awaitTermination(Duration.ofSeconds(30)));
       assertTrue(server.requests().isEmpty());
     } finally {
       release.countDown();
@@ -131,7 +131,7 @@ class HttpTransportTest {
                   return HttpClient.newBuilder().executor(executor).build();
                 })) {
       server.on("GET /health", 200, "{}");
-      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(5)).build();
+      var request = transport.request(server.uri(), "/health", Duration.ofSeconds(30)).build();
       var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
       assertEquals(ApiError.UNREACHABLE, ApiException.of(failure).orElseThrow().error());
       assertEquals(200, transport.send(request).join().status(), "the cause may be gone by now");
@@ -153,12 +153,13 @@ class HttpTransportTest {
       server.on("GET /health", 200, "{}");
       var timed =
           transport.send(transport.request(server.uri(), "/health", Duration.ofMillis(50)).build());
-      var failure = assertThrows(ExecutionException.class, () -> timed.get(2, TimeUnit.SECONDS));
+      var failure = assertThrows(ExecutionException.class, () -> timed.get(30, TimeUnit.SECONDS));
       assertEquals(ApiError.TIMED_OUT, ApiException.of(failure).orElseThrow().error());
       release.countDown();
       var next =
-          transport.send(transport.request(server.uri(), "/health", Duration.ofSeconds(5)).build());
-      assertEquals(200, next.get(5, TimeUnit.SECONDS).status());
+          transport.send(
+              transport.request(server.uri(), "/health", Duration.ofSeconds(30)).build());
+      assertEquals(200, next.get(30, TimeUnit.SECONDS).status());
       assertEquals(1, server.requests().size());
     } finally {
       release.countDown();
@@ -167,7 +168,7 @@ class HttpTransportTest {
 
   private static void await(CountDownLatch latch) {
     try {
-      assertTrue(latch.await(5, TimeUnit.SECONDS));
+      assertTrue(latch.await(30, TimeUnit.SECONDS));
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new AssertionError(interrupted);
@@ -179,7 +180,7 @@ class HttpTransportTest {
     try (StubServer server = new StubServer();
         HttpTransport transport = new HttpTransport()) {
       URI https = URI.create("https://127.0.0.1:" + server.uri().getPort());
-      var request = transport.request(https, "/health", Duration.ofSeconds(5)).build();
+      var request = transport.request(https, "/health", Duration.ofSeconds(30)).build();
       var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
       ApiException reported = (ApiException) failure.getCause();
       assertEquals(ApiError.UNREACHABLE, reported.error());
@@ -193,7 +194,7 @@ class HttpTransportTest {
     try (StubServer server = new StubServer();
         var transport = new HttpTransport()) {
       server.on("GET /log", 200, "\"" + "x".repeat(17 * 1024 * 1024) + "\"");
-      var request = transport.request(server.uri(), "/log", Duration.ofSeconds(10)).build();
+      var request = transport.request(server.uri(), "/log", Duration.ofSeconds(30)).build();
       var failure = assertThrows(CompletionException.class, () -> transport.send(request).join());
       assertEquals("TOO_LARGE", ((ApiException) failure.getCause()).error().name());
     }

@@ -246,7 +246,7 @@ class CsvQualityJobTest {
   }
 
   @Test
-  @Timeout(30)
+  @Timeout(120)
   void profileAndQualityShareOneMemoryBudgetAndWaitingCanBeCancelled() throws Exception {
     Path input = write("id\n1\n");
     CountDownLatch inside = new CountDownLatch(1);
@@ -259,7 +259,7 @@ class CsvQualityJobTest {
             () -> {
               inside.countDown();
               try {
-                if (!release.await(15, TimeUnit.SECONDS)) {
+                if (!release.await(60, TimeUnit.SECONDS)) {
                   throw new AssertionError("release never arrived");
                 }
               } catch (InterruptedException exception) {
@@ -288,9 +288,9 @@ class CsvQualityJobTest {
             });
     first.start();
     try {
-      assertTrue(inside.await(10, TimeUnit.SECONDS));
+      assertTrue(inside.await(30, TimeUnit.SECONDS));
       second.start();
-      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
       while (second.getState() != Thread.State.WAITING
           && second.isAlive()
           && System.nanoTime() < deadline) {
@@ -298,13 +298,13 @@ class CsvQualityJobTest {
       }
       assertEquals(Thread.State.WAITING, second.getState());
       second.interrupt();
-      second.join(5000);
+      second.join(30_000);
       assertFalse(second.isAlive());
       assertTrue(qualityError.get() instanceof DataCraftException);
     } finally {
       release.countDown();
-      first.join(5000);
-      second.join(5000);
+      first.join(30_000);
+      second.join(30_000);
     }
     assertEquals(null, profileError.get());
     assertEquals(JobStatus.SUCCEEDED, run(input, Map.of()).status());

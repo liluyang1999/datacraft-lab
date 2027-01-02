@@ -371,7 +371,7 @@ class ImageBuildContractTests(unittest.TestCase):
 
         def exit_code(port):
             bound = [part.replace("/8080", f"/{port}") for part in command]
-            return subprocess.run(bound, stderr=subprocess.DEVNULL, timeout=10, check=False).returncode
+            return subprocess.run(bound, stderr=subprocess.DEVNULL, timeout=60, check=False).returncode
 
         requests = []
         for status, healthy in ((200, True), (503, False), (404, False)):

@@ -85,7 +85,7 @@ class JobServiceTest {
             .join();
     session.activate(
         profile, new Profile.Secrets(Optional.of(FakeBackends.TOKEN), Optional.of("pw")));
-    jobs = new JobService(session, runs, activity, Clock.systemUTC(), () -> Duration.ofSeconds(10));
+    jobs = new JobService(session, runs, activity, Clock.systemUTC(), () -> Duration.ofSeconds(30));
   }
 
   @AfterEach
@@ -171,7 +171,7 @@ class JobServiceTest {
         "POST /jobs/noop/runs",
         request -> {
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -241,7 +241,7 @@ class JobServiceTest {
         request -> {
           received.countDown();
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -250,7 +250,7 @@ class JobServiceTest {
               "{\"jobName\":\"noop\",\"status\":\"SUCCEEDED\",\"message\":\"noop\",\"metrics\":{}}");
         });
     var handle = jobs.run("noop", Map.of());
-    assertTrue(received.await(10, TimeUnit.SECONDS));
+    assertTrue(received.await(30, TimeUnit.SECONDS));
     handle.stopWaiting();
     Exception stopped = assertThrows(Exception.class, () -> handle.result().join());
     assertTrue(

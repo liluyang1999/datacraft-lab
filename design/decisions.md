@@ -770,3 +770,23 @@ DAG that needs another provider names it in `requirements.txt`, which it had to 
 have its version fixed. The layers of the JRE are no longer shared with the official image, which no
 deployment runs. A virtual disk of Docker Desktop does not shrink when Docker frees space; that step
 stays with the owner of the machine.
+
+## 26. Time has targets that are reported and limits that are generous
+
+**Status:** Accepted (2027-01-02).
+
+**Context.** The packaging check failed when one of 24 starts took longer than 1500 ms, and the window
+tests failed on one pause of 50 ms. Three of seven hosted runs failed on a start, twice on the retired
+build that nobody gets; the same commits passed when they ran again. Load on a machine only ever adds
+time, so the slowest of many samples measures the machine, and a check of it fails more often the more
+samples it takes.
+
+**Decision.** What is correct stays strict: every start must use the AOT cache, print no diagnostics and
+end by itself, and every line of a log must be there. Times have two levels. A target (1500 ms for a
+start; 50, 100 and 200 ms for a pause) is measured and recorded, and missing it gives a warning. A limit
+fails, but it is generous and looks at what load cannot move alone: the median of all starts (5000 ms),
+and a freeze of more than a second that comes back in each of three rounds. A timeout that only guards
+against waiting for ever is at least 30 seconds.
+
+**Consequences.** A slow runner no longer stops a good commit. A small slowdown of the app fails nothing
+either: it shows in the warnings and in `startup.json`, and somebody has to look at them.

@@ -36,8 +36,9 @@
 窗口回归还覆盖：小屏幕和缩放后的逻辑工作区、多屏负坐标、断开的显示器、损坏的保存尺寸，
 实际窗口越界恢复、最大化前的正常尺寸、853 × 560 窄窗下五个页面的操作按钮，以及快速重复切换动画的缓存恢复。
 
-性能预热逐页等待淡入完成及真实绘制脉冲，首次打开仍受 200 ms watchdog 约束；仅构造页面不算预热。
-之后连续导航与长日志滚动保持 50 ms、主题切换保持 100 ms 的停顿门槛，动效始终开启。
+性能预热逐页等待淡入完成及真实绘制脉冲；仅构造页面不算预热。首次打开 200 ms、连续导航与长日志滚动 50 ms、
+主题切换 100 ms 是停顿的目标，超出只提示；反复卡住 1 s 以上才失败，动效始终开启
+（[时间检查的规则](performance.md#时间检查的规则)）。
 日志按每页 100 行遍历全部 1500 行，逐条校验顺序和完整性；分页、末页跟随、阅读位置、
 清空/缩短及关闭后的监听器释放另有三项回归。
 
@@ -48,10 +49,10 @@
 | 服务 | 连接监测（正常、令牌错误、调度器异常、不可达后退避与恢复、未配置、切换连接时旧的检查不算数）；作业服务（成功、失败结果、运行数已满、等待超时、停止等待会中断请求） | `ConnectionMonitorTest`、`JobServiceTest` | 只需 JDK |
 | 视图模型 | 视图模型对脚本化的后台，界面线程由测试控制的队列代替：切换连接后不留旧数据、预设列表与失败提示、“使用此连接”采用未保存的修改、测试结果不错配、新建中的连接不被清空、日志加载被新的请求取代、先前所选运行的任务不显示、暂停前的轮询不拨回开关、DAG 形状每个只读一次且不显示到别的 DAG 下、总览的结果构成与成功率 | `JobsModelTest`、`SettingsModelTest`、`PipelinesModelTest`、`OverviewModelTest` | 只需 JDK |
 | 存储 | `LocalStore` 在临时目录：首次建库、迁移、拒绝更新的结构、设置往返、预设、缓存保留上限、清除；`SecretVault` 加解密往返与密钥文件权限 | `LocalStoreTest`、`VaultPlatformTest` | SQLite（`sqlite-jdbc` 自带本机库） |
-| 界面 | 整个窗口对脚本化的后台：六个视图都显示数据（监控视图含引擎负载、组件心跳、延迟折线、运行与等待的任务、资源池）（两个后台的环为正常，甜甜圈的成功率，每条泳道的运行柱，时间线上的 8 个点与按名字列出的 4 次，作业结果的勾与指标数字，流水线的运行柱与 DAG 图）；总览的 ▷ 打开那条流水线的触发面板，点一根运行柱换成那次运行的图；运行中的作业按钮是转动的圆，视图隐藏时停转、回来再转，结果到达后换成叉；点任务卡打开日志，Esc 关闭；浅色与深色都无 JavaFX 警告；重启后窗口位置、大小、主题与上次的视图恢复；预热后、动效打开时切换视图（50 ms）与主题（100 ms）、滚动 1500 行日志都没有超时的停顿。每个视图存为 `desktop/target/ui-snapshots/*.png` | `MainWindowTest` | JavaFX：Windows 直接运行，Linux CI 用 Xvfb |
+| 界面 | 整个窗口对脚本化的后台：六个视图都显示数据（监控视图含引擎负载、组件心跳、延迟折线、运行与等待的任务、资源池）（两个后台的环为正常，甜甜圈的成功率，每条泳道的运行柱，时间线上的 8 个点与按名字列出的 4 次，作业结果的勾与指标数字，流水线的运行柱与 DAG 图）；总览的 ▷ 打开那条流水线的触发面板，点一根运行柱换成那次运行的图；运行中的作业按钮是转动的圆，视图隐藏时停转、回来再转，结果到达后换成叉；点任务卡打开日志，Esc 关闭；浅色与深色都无 JavaFX 警告；重启后窗口位置、大小、主题与上次的视图恢复；动效打开时切换视图与主题、滚动 1500 行日志都不卡死。每个视图存为 `desktop/target/ui-snapshots/*.png` | `MainWindowTest` | JavaFX：Windows 直接运行，Linux CI 用 Xvfb |
 | 端到端 | 对真实的 `serve-api` 与 Airflow：作业目录、`echo` 中文往返、`csv-profile` 指标、缺参数的失败结果、未知作业、错误令牌；Airflow 登录、健康、版本、三个 DAG 及其形状（与 DAG 文件里的 `chain` 一致）、暂停与恢复、触发 `datacraft_engine_jobs` 并跟踪到成功、任务与日志；整个窗口对真实后台运行作业，流水线视图把最新的运行画成 noop → echo | `EndToEndTest`、`EndToEndWindowTest`（标签 `e2e`） | 运行中的后台，见下文 |
 | 无障碍生命周期 | 两平台检查释放后的查询和操作、活动处理器的异常仍传播；Windows 另测真实控件移除、重新挂载和保留的原生文本范围 | `AccessibilityLifecycleTest` | JavaFX；原生 UIA 三项仅 Windows |
-| 打包 | 按源 jar 校验原生库，拒绝 JavaFX 用户缓存回退；六视图两主题训练 AOT，随后 12 次新建和 12 次复用配置启动；父进程单调时钟从调用启动器计到首帧日志被观察，包含观察延迟；确认 AOT 使用、无异常且每次 ≤ 1500 ms | `cicd/desktop/package_desktop.py`；脚本逻辑由 `tests/ci/test_package_desktop.py` 覆盖 | JDK 25 的 jlink 与 jpackage，显示器 |
+| 打包 | 按源 jar 校验原生库，拒绝 JavaFX 用户缓存回退；六视图两主题训练 AOT，随后 12 次新建和 12 次复用配置启动；父进程单调时钟从调用启动器计到首帧日志被观察，包含观察延迟；确认 AOT 使用、无异常，记录每次耗时 | `cicd/desktop/package_desktop.py`；脚本逻辑由 `tests/ci/test_package_desktop.py` 覆盖 | JDK 25 的 jlink 与 jpackage，显示器 |
 | 安装包 | 默认目录静默安装与卸载登记、启动已安装的应用、运行中拒绝安装、修复、拒绝降级、卸载保留数据目录、自选目录安装与卸载 | `cicd/desktop/verify_install.py`（CI 用机器级安装包，本机用 `--fixture` 每用户变体）；源码契约由 `tests/ci/test_installer.py` 覆盖 | Windows x64、Inno Setup 6 |
 | 运行范围与日志 | 0、99、100、101、200、201 个映射实例；缩页、跨页重复、权限丢失、总数变化、旧卡片与同名运行隔离；从任务图按回车读第 101 个映射实例的第 2 次尝试；人工输入等待不能显示正常 | `AirflowClientTest`、`PipelinesModelTest`、`CompactContentTest`、`MonitorModelTest`、`MainWindowTest` | 合成 HTTP 响应，窗口测试需要图形环境 |
 | 实时监控 | 引擎状态与 Airflow 导入错误、资源池、全局任务实例的解析与请求参数；提醒规则（失败先于警告、拒绝数只在同一引擎进程内累计）；延迟统计；可见与最小化时的轮询间隔；切换连接清空 | `LiveClientsTest`、`AlertsTest`、`LatencyStatsTest`、`MonitorModelTest`、`MeterAndSparklineTest` | 无需显示器（`MeterAndSparklineTest` 只做布局） |
@@ -62,7 +63,7 @@
 `./mvnw -Pdesktop -pl :datacraft-desktop -am verify` 运行；这个可选反应堆同时运行父工程，
 因此包含位于 `tests/jvm/` 下的测试源码格式检查，默认后端反应堆仍不构建桌面。CI 的 `desktop` 矩阵在
 Windows 与 Linux/Xvfb 下运行它，用 `cicd/build/check_test_counts.py --project desktop` 核对实际执行数：
-Linux 至少 380 项，Windows 至少 386 项。后者另测真实控件、本机文本范围、UIA 属性契约、标题栏颜色与测试目录的清理。各自只运行本平台保险库测试，
+Linux 至少 392 项，Windows 至少 398 项。后者另测真实控件、本机文本范围、UIA 属性契约、标题栏颜色与测试目录的清理。各自只运行本平台保险库测试，
 `verify` 不运行 `e2e` 测试。测试目录由 `PatientDeletion` 删除：Windows 的扫描程序会短暂打开刚关闭的数据库，
 它最多等 5 秒；应用自己没有关闭的文件会一直占用，仍然报失败。通过时把数目写成公开注解；再运行打包脚本，
 把界面截图、全部启动样本和原生库来源清单保存为带平台名称的构件。
@@ -146,5 +147,5 @@ Windows 的受限运行环境若在进入测试前报 `Unable to establish loopb
 
 整窗性能测试在计时前把物理指针移入窗口内容区并等待界面稳定。Windows 标题栏按钮的系统提示会在
 `GetMessageW` 内同步执行淡入动画（经 WPR 和匹配的微软符号确认），其 `SleepEx` 会阻塞界面消息。
-测试继续启用应用动画、窗口装饰和无障碍，导航/日志 50 ms、主题 100 ms、首次绘制 200 ms 均保持不变；
+测试继续启用应用动画、窗口装饰和无障碍，各项目标不变；
 这项前置条件避免共享桌面上遗留的指针位置影响应用操作场景。详见 [本轮诊断](../reports/review-2026-10-29.md)。

@@ -237,7 +237,7 @@ class TriggerServiceTest {
         request -> {
           entered.countDown();
           try {
-            if (!release.await(10, TimeUnit.SECONDS)) {
+            if (!release.await(60, TimeUnit.SECONDS)) {
               return Answer.json(504, "{}");
             }
           } catch (InterruptedException failure) {
@@ -247,7 +247,7 @@ class TriggerServiceTest {
         });
     var first = service.submit(connection, DAG, Map.of(), "");
     try {
-      assertTrue(entered.await(10, TimeUnit.SECONDS));
+      assertTrue(entered.await(30, TimeUnit.SECONDS));
       assertThrows(
           CompletionException.class, () -> service.submit(connection, DAG, Map.of(), "").join());
       context.profiles().saveAndActivate(profile("B"), LOGIN).join();

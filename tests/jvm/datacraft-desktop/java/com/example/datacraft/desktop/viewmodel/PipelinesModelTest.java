@@ -415,7 +415,7 @@ class PipelinesModelTest {
     ui.until("the initial graph is loaded", () -> !model.structure().isEmpty());
     model.selectDag(null); // only the DAG poller remains, so the queued work is unambiguous
     ticker.advance(Duration.ofSeconds(10));
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (ui.pending() == 0 && System.nanoTime() < deadline) {
       Thread.onSpinWait();
     }
@@ -435,7 +435,7 @@ class PipelinesModelTest {
         "GET " + runPath(runs.getFirst()) + "/taskInstances/csv_to_parquet/logs/1",
         request -> {
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -472,7 +472,7 @@ class PipelinesModelTest {
     assertEquals(RunTone.FAILED, failed.tone());
     // The running run's tasks arrive and wait for the UI...
     ticker.advance(Duration.ZERO);
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (ui.pending() == 0 && System.nanoTime() < deadline) {
       Thread.onSpinWait();
     }
@@ -518,7 +518,7 @@ class PipelinesModelTest {
         "GET /api/v2/dags/" + ETL + "/tasks",
         request -> {
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -560,7 +560,7 @@ class PipelinesModelTest {
           CountDownLatch latch = hold.get();
           if (latch != null) {
             try {
-              latch.await(10, TimeUnit.SECONDS);
+              latch.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) {
               Thread.currentThread().interrupt();
             }
@@ -578,7 +578,7 @@ class PipelinesModelTest {
     CountDownLatch release = new CountDownLatch(1);
     hold.set(release);
     ticker.advance(Duration.ofSeconds(10));
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (dagPolls() < 2 && System.nanoTime() < deadline) {
       Thread.onSpinWait();
     }
@@ -603,7 +603,7 @@ class PipelinesModelTest {
           boolean pause = request.body().contains("true");
           if (pause) { // the first one is slow on its way
             try {
-              release.await(10, TimeUnit.SECONDS);
+              release.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) {
               Thread.currentThread().interrupt();
             }
@@ -680,7 +680,7 @@ class PipelinesModelTest {
           "GET /api/v2/dags/" + id + "/dagRuns",
           request -> {
             try {
-              held.await(10, java.util.concurrent.TimeUnit.SECONDS);
+              held.await(60, java.util.concurrent.TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) {
               Thread.currentThread().interrupt();
             }
@@ -740,7 +740,7 @@ class PipelinesModelTest {
         200,
         "{\"tasks\":[{\"task_id\":\"back\",\"task_display_name\":\"back\","
             + "\"downstream_task_ids\":[],\"operator_name\":\"x\"}],\"total_entries\":1}");
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (model.structure().isEmpty() && System.nanoTime() < deadline) {
       ticker.advance(PipelinesModel.IDLE);
       Thread.sleep(20);
@@ -780,7 +780,7 @@ class PipelinesModelTest {
         "PATCH /api/v2/dags/" + ETL,
         request -> {
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }

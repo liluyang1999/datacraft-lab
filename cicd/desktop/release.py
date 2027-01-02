@@ -4,7 +4,7 @@
    :datacraft-desktop -am clean package; tests skipped: CI's test stage and the developer's verify
    run them). Clean, so no output of an earlier version can end up in the installer.
 2. cicd/desktop/package_desktop.py builds the app image with its own runtime and AOT cache and
-   checks fresh starts and every saved view in both themes against the start-up budget.
+   checks that fresh starts and every saved view in both themes work, and times them.
 3. cicd/desktop/build_installer.py compiles deploy/windows/installer.iss into dist/Setup.exe and
    prints its path, version and SHA-256.
 
@@ -16,7 +16,7 @@ here writes it again. Standard library only; Windows x64 only.
 dist/Setup.exe.sha256, checks the lifecycle proof and writes version, artifact (ARTIFACT_PREFIX-DatacraftLab-<version>-windows-x64
 -run<number>-attempt<attempt>) and sha256 to GITHUB_OUTPUT, plus a line to the job summary.
 
-Usage: python -B cicd/desktop/release.py {build [--startup-budget-ms N] | outputs}
+Usage: python -B cicd/desktop/release.py {build | outputs}
 Exit status: 0 when dist/Setup.exe was built (or its outputs written), otherwise the failed step's
 status.
 """
@@ -59,7 +59,7 @@ def hold_lock():
     return handle
 
 
-def build(startup_budget_ms):
+def build():
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64"):
         print("::error::build.bat builds the x64 Windows installer on x64 Windows")
         return 1
@@ -71,8 +71,7 @@ def build(startup_budget_ms):
         steps = [
             [ROOT / "mvnw.cmd", "-B", "-ntp", "-Pdesktop", "-pl", ":datacraft-desktop", "-am",
              "clean", "package", "-DskipTests"],
-            [sys.executable, "-B", ROOT / "cicd/desktop/package_desktop.py", "--root", ROOT,
-             "--startup-budget-ms", startup_budget_ms],
+            [sys.executable, "-B", ROOT / "cicd/desktop/package_desktop.py", "--root", ROOT],
             [sys.executable, "-B", ROOT / "cicd/desktop/build_installer.py", "--root", ROOT],
         ]
         for step in steps:
@@ -170,13 +169,11 @@ def outputs(environment, root=ROOT):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Builds dist/Setup.exe (build.bat).")
     parser.add_argument("action", choices=["build", "outputs"])
-    parser.add_argument("--startup-budget-ms", type=int, default=1500,
-                        help="the packaged app's start-up budget (0 measures without one)")
     arguments = parser.parse_args(argv)
     os.environ.setdefault("PYTHONUTF8", "1")
     if arguments.action == "outputs":
         return outputs(os.environ)
-    return build(arguments.startup_budget_ms)
+    return build()
 
 
 if __name__ == "__main__":

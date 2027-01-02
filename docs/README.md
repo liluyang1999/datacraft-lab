@@ -34,7 +34,7 @@ below are relative to `docs/`.
 
 ## Repository layout
 
-最新工程复核见 [2027-01-01 磁盘占用与各模块复查：镜像瘦身、数值不变、半个文件不入库](reports/review-2027-01-01-docker.md)。
+最新工程复核见 [2027-01-02 宽松的时间目标与各模块再复查](reports/review-2027-01-02.md)。
 
 ```text
 datacraft-lab/

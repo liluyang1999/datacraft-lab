@@ -108,7 +108,7 @@ def sftp_source(source, uploads):
     finally:
         stop.set()
         listener.close()
-        thread.join(timeout=10)
+        thread.join(timeout=30)
         for transport in transports:
             transport.close()
         if thread.is_alive() or failures:
@@ -258,7 +258,7 @@ def main():
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         for _ in range(2):
-            subprocess.run(["bash", str(ROOT / "deploy/scripts/airflow-bootstrap.sh")], env=env, check=True, timeout=180)
+            subprocess.run(["bash", str(ROOT / "deploy/scripts/airflow-bootstrap.sh")], env=env, check=True, timeout=600)
         subprocess.run([sys.executable, str(Path(__file__).resolve()), "--jar", str(jar), "--data", str(work / "data")],
                        env=env, check=True, timeout=1200)
     print("Runtime fixtures and Airflow state removed", flush=True)

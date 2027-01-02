@@ -32,9 +32,9 @@ final class UiQueue implements Executor {
     }
   }
 
-  /** Runs queued work as it arrives until the condition holds; fails after ten seconds. */
+  /** Runs queued work as it arrives until the condition holds; fails after thirty seconds. */
   void until(String what, Callable<Boolean> condition) throws Exception {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (true) {
       drain();
       if (Boolean.TRUE.equals(condition.call())) {

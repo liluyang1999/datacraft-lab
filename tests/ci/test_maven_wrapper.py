@@ -81,7 +81,7 @@ chmod +x "$4"/apache-maven-*/bin/mvn
             env.pop(name, None)
         env["DATACRAFT_CI_CACHE_WRAPPER"] = str(cache).lower()
         return subprocess.run(["bash", str(GATE)], cwd=self.work, env=env, capture_output=True,
-                              text=True, timeout=25)
+                              text=True, timeout=60)
 
     def test_one_fetch_and_two_fresh_downloads_execute_only_the_valid_pin(self):
         result = self.run_gate()

@@ -111,7 +111,7 @@ class SettingsModelTest {
         "GET /health",
         request -> {
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -202,7 +202,7 @@ class SettingsModelTest {
         });
     var earlier = model.test();
     try {
-      entered.get(10, TimeUnit.SECONDS);
+      entered.get(30, TimeUnit.SECONDS);
       var latest = model.test().join();
       ui.drain();
       assertEquals(BackendStatus.State.UP, latest.engine().state());

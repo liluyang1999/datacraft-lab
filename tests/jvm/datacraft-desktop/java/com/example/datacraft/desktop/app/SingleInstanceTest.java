@@ -24,7 +24,7 @@ class SingleInstanceTest {
 
       assertTrue(SingleInstance.acquire(paths).isEmpty(), "the folder is already held");
       assertTrue(Files.exists(home.resolve(SingleInstance.SIGNAL)));
-      assertTrue(activated.await(10, TimeUnit.SECONDS), "the running app was not asked forward");
+      assertTrue(activated.await(30, TimeUnit.SECONDS), "the running app was not asked forward");
 
       try (SingleInstance separate =
           SingleInstance.acquire(new AppPaths(other).ensureCreated()).orElseThrow()) {

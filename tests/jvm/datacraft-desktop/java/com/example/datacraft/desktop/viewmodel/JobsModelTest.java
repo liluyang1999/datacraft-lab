@@ -325,7 +325,7 @@ class JobsModelTest {
         .submit(
             connection -> {
               try {
-                gate.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                gate.await(60, java.util.concurrent.TimeUnit.SECONDS);
               } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
               }

@@ -215,14 +215,14 @@ class StepTests(unittest.TestCase):
             child = ("from pathlib import Path\nimport time\n"
                      f"root = Path({directory!r})\n"
                      "(root / 'ready').touch()\n"
-                     "deadline = time.monotonic() + 30\n"
+                     "deadline = time.monotonic() + 120\n"
                      "while not (root / 'release').exists() and time.monotonic() < deadline:\n"
                      "    time.sleep(0.02)\n"
                      "(root / 'done').touch()\n")
             code = ("import subprocess, sys, time\nfrom pathlib import Path\n"
                     f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
                     f"ready = Path({directory!r}) / 'ready'\n"
-                    "deadline = time.monotonic() + 10\n"
+                    "deadline = time.monotonic() + 30\n"
                     "while not ready.exists() and time.monotonic() < deadline:\n"
                     "    time.sleep(0.02)\n"
                     "assert ready.exists()\n"
@@ -232,14 +232,14 @@ class StepTests(unittest.TestCase):
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
                 returned_before_release = False
                 try:
-                    stdout, stderr = process.communicate(timeout=10)
+                    stdout, stderr = process.communicate(timeout=30)
                     returned_before_release = True
                 except subprocess.TimeoutExpired:
                     pass
                 finally:
                     (root / "release").touch()
-                    stdout, stderr = process.communicate(timeout=10)
-                    deadline = time.monotonic() + 10
+                    stdout, stderr = process.communicate(timeout=30)
+                    deadline = time.monotonic() + 30
                     while not (root / "done").exists() and time.monotonic() < deadline:
                         time.sleep(0.02)
                 self.assertTrue((root / "done").exists(), "background child did not finish")

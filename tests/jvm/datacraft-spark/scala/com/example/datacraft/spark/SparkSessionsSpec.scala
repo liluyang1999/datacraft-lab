@@ -74,10 +74,10 @@ class SparkSessionsSpec extends AnyFunSuite {
         s"owner did not start: ${ownerFailure.get()}"
       )
       waiter.start()
-      assert(waiterStarted.await(5, TimeUnit.SECONDS))
+      assert(waiterStarted.await(30, TimeUnit.SECONDS))
       waiter.interrupt()
       assert(
-        waiterFinished.await(5, TimeUnit.SECONDS),
+        waiterFinished.await(30, TimeUnit.SECONDS),
         "cancellation stayed blocked behind the owner"
       )
       assert(result.get().status() == JobStatus.FAILED)

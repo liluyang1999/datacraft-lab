@@ -45,7 +45,7 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
   redaction. See the [security and migration notes](guides/airflow.md#security-fixes-over-the-constraints).
   Desktop tests retain 3.3.2 REST fixtures, including the human-input state.
 - A clock correction can make the diagnostic process age negative. The packager still detects
-  the first frame and enforces 1500 ms on every launch using the parent's monotonic clock.
+  the first frame and times every launch with the parent's monotonic clock.
 
 - The optional [PostgreSQL snapshot service](guides/postgresql.md) separates `core.engine_snapshot`
   and `meta.schema_history` in the `datacraft` database. V002 preserves V001 rows and includes
@@ -133,9 +133,31 @@ rehearsals were not releases. Windows blocks in-place downgrades; see the
 - The image of the engine API installs no package any more; its health check needs only `bash`. A build
   no longer depends on a package mirror there, and the image has twenty packages less to patch.
 - `swarm-deploy.sh` says that the Airflow port opens on every node, whatever `AIRFLOW_WEB_BIND` holds.
+- Times are targets now: a slow start of the packaged console or a short pause of its window is
+  measured and reported, and only a slow median or a freeze that comes back fails the build. Checks of
+  what is correct are as strict as before.
+- A column declared `NOT NULL` needs a value in every row; `csv-to-parquet` and `row-count` ignored the
+  words. `mode=append` refuses an output in partition directories, where no reader would find the rows.
+- Selecting a run in 最近运行 by mouse or arrow keys writes its result, time and message beside the
+  heading. Saving a preset under a name in use asks first.
 
 ### Fixed
 
+- A column declared `DATE` or `TIMESTAMP` refuses a month, a year and the day number of a spreadsheet,
+  which became the first day of a month or of the year 45296; `TIMESTAMP` also refuses a time alone,
+  which got the day of the run.
+- A CSV with one column whose lines end in different ways fails; several of its lines became one value,
+  and the job reported success with fewer rows.
+- The SFTP pipeline refuses a remote directory. It was copied in place file by file, and every later run
+  then failed.
+- The Swarm upgrade guide removes the stopped tasks of the old version first; Docker kept its images
+  otherwise. `backup.sh` removes what an interrupted backup left after a day.
+- `build.bat` finds Python when Windows only offers the Store placeholder under that name.
+- The overview says from when its old data is, instead of when the first refresh failed, and the monitor
+  no longer shows the uptime of the engine used before.
+- 刷新 after a refused token or password tries it again even while another check is under way.
+- A log line of a megabyte no longer stops the window; the line is cut on screen and whole in the copy.
+- On Linux and macOS a full disk no longer leaves an empty key file with which no secret could be saved.
 - An SFTP download that fails no longer leaves half a file under the name the next step reads, and a
   file that is still being uploaded is no longer taken for a whole one.
 - A column declared `DATE` no longer drops a time or a remark behind the date; such a file fails now.

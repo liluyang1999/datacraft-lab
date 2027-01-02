@@ -90,7 +90,7 @@ def serve(request_handler):
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=10)
+        thread.join(timeout=30)
 
 
 @contextlib.contextmanager

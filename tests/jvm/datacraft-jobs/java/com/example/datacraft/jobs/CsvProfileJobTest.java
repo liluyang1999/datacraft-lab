@@ -462,7 +462,7 @@ class CsvProfileJobTest {
   }
 
   @Test
-  @Timeout(60)
+  @Timeout(120)
   void loadsOneFileAtATimeSoTheHeapBudgetCoversConcurrentRuns() throws Exception {
     Path input = write("in.csv", "id\n1\n");
     AtomicInteger budgetChecks = new AtomicInteger();
@@ -488,15 +488,15 @@ class CsvProfileJobTest {
 
     first.start();
     try {
-      assertTrue(firstRunInside.await(20, TimeUnit.SECONDS), "the first run never started");
+      assertTrue(firstRunInside.await(30, TimeUnit.SECONDS), "the first run never started");
       second.start();
       // Unserialised, the second run finishes on its own; serialised, it parks behind the first.
       awaitParkedOrFinished(second);
       assertEquals(1, budgetChecks.get(), "a second run loaded its file beside the first");
     } finally {
       release.countDown();
-      first.join(20_000);
-      second.join(20_000);
+      first.join(30_000);
+      second.join(30_000);
     }
 
     assertEquals(List.of(JobStatus.SUCCEEDED, JobStatus.SUCCEEDED), statuses);
@@ -504,7 +504,7 @@ class CsvProfileJobTest {
   }
 
   private static void awaitParkedOrFinished(Thread thread) throws InterruptedException {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (thread.getState() != Thread.State.WAITING
         && thread.getState() != Thread.State.TERMINATED) {
       if (System.nanoTime() > deadline) {

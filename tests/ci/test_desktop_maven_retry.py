@@ -42,7 +42,7 @@ class MavenRateLimitTests(unittest.TestCase):
                        RETRY_TEST_CALLS=str(calls), RETRY_TEST_OUTPUT=output,
                        RETRY_TEST_FIRST=str(first), RETRY_TEST_SECOND=str(second))
             result = subprocess.run(["bash", str(WRAPPER), sys.executable, "-c", FAKE, "verify"],
-                                    capture_output=True, text=True, env=env, timeout=10)
+                                    capture_output=True, text=True, env=env, timeout=60)
             self.assertTrue(calls.is_file(), result.stderr or result.stdout)
             return result, calls.read_text(encoding="utf-8").splitlines()
 

@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Timeout;
  * of threads that carry virtual threads is fixed when a JVM starts, so the check has one of its
  * own.
  */
-@Timeout(60)
+@Timeout(120)
 class RunThreadsTest {
 
   @Test
@@ -91,14 +91,14 @@ class RunThreadsTest {
     private static int health(HttpClient client, URI uri) throws Exception {
       return client
           .send(
-              HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build(),
+              HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).GET().build(),
               HttpResponse.BodyHandlers.ofString())
           .statusCode();
     }
 
     private static void giveUp() {
       try {
-        Thread.sleep(15_000);
+        Thread.sleep(60_000);
       } catch (InterruptedException interrupted) {
         return;
       }

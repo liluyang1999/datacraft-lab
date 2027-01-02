@@ -426,7 +426,7 @@ class PipelinesViewTest {
           "GET /api/v2/dags",
           request -> {
             try {
-              listed.await(10, TimeUnit.SECONDS);
+              listed.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) {
               Thread.currentThread().interrupt();
             }

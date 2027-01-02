@@ -4,8 +4,10 @@ Running jlink, jpackage and the app needs a JDK and a display; the desktop CI jo
 tests cover what can go wrong without them.
 """
 
+import contextlib
 import importlib.util
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -315,7 +317,7 @@ class CacheTests(unittest.TestCase):
                   mock.patch("time.perf_counter_ns", side_effect=[1_000_000_000, 2_234_000_001])):
                 self.assertEqual(1235, packaging.smoke(Path("launcher"), Path(directory)))
 
-    def test_clock_step_does_not_hide_a_frame_or_reduce_the_monotonic_budget(self):
+    def test_clock_step_does_not_hide_a_frame_or_shorten_the_measured_time(self):
         with tempfile.TemporaryDirectory() as directory:
             def launch(command, env=None, **kwargs):
                 assert env is not None
@@ -470,13 +472,24 @@ class CacheTests(unittest.TestCase):
                 database.close()
             self.assertEqual({"ui.lastView": "settings", "ui.theme": "DARK"}, values)
 
-    def test_every_start_counts_and_a_slow_first_sample_preserves_failure_evidence(self):
+    def timed_starts(self, work, times):
+        """check_startup over scripted times: what it printed and the report it left on the disk."""
+        printed = io.StringIO()
+        with (mock.patch.object(packaging, "smoke", side_effect=times),
+              mock.patch.object(packaging, "restore_startup_view", return_value=("overview", "LIGHT")),
+              contextlib.redirect_stdout(printed)):
+            try:
+                packaging.check_startup(Path("launcher"), work, len(times) // 2, True)
+            finally:
+                report = json.loads((work / "startup.json").read_text(encoding="utf-8"))
+        return printed.getvalue(), report
+
+    def test_every_start_is_kept_in_its_order_with_its_profile(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             with (mock.patch.object(packaging, "smoke", side_effect=[1700, 900, 950, 1000]) as run,
                   mock.patch.object(packaging, "restore_startup_view", return_value=("jobs", "LIGHT")) as restore):
-                with self.assertRaisesRegex(packaging.Failed, "budget 1500 ms exceeded"):
-                    packaging.check_startup(Path("launcher"), work, 2, 1500, True)
+                packaging.check_startup(Path("launcher"), work, 2, True)
                 self.assertEqual(4, run.call_count)
                 # A fresh sample seeds the shared profile; both reused starts restore it,
                 # including the first, which must not depend on the OS theme.
@@ -488,18 +501,35 @@ class CacheTests(unittest.TestCase):
                 self.assertEqual([mock.call(shared_home, 0), mock.call(shared_home, 1)],
                                  restore.call_args_list)
             report = json.loads((work / "startup.json").read_text(encoding="utf-8"))
-            self.assertFalse(report["within_budget"])
             self.assertEqual(1700, report["max_ms"])
+            self.assertEqual(1, report["over_target"])
             self.assertEqual([1700, 900, 950, 1000],
                              [sample["first_frame_ms"] for sample in report["samples"]])
 
-    def test_a_measurement_without_a_budget_does_not_claim_budget_success(self):
+    def test_starts_that_a_busy_machine_delayed_are_reported_and_fail_nothing(self):
+        # Measured in the hosted run 53163660399; the same commit needed 573 ms at most in another.
+        times = [737, 744, 762, 767, 771, 788, 960, 980, 991, 995, 1106, 1262,
+                 1315, 785, 739, 806, 806, 2405, 1657, 1361, 1623, 1042, 993, 1700]
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(packaging, "smoke", return_value=2000),
-                  mock.patch.object(packaging, "restore_startup_view", return_value=("overview", "LIGHT"))):
-                report = packaging.check_startup(Path("launcher"), Path(directory), 1, 0, False)
-            self.assertIsNone(report["within_budget"])
-            self.assertFalse(report["aot_verified"])
+            printed, report = self.timed_starts(Path(directory), times)
+        self.assertRegex(printed, r"(?m)^::warning title=[^:]*::4 of 24 starts took longer than 1500 ms")
+        self.assertIn("median 985.5 ms, max 2405 ms", printed)
+        self.assertEqual((4, 2405, 985.5), (report["over_target"], report["max_ms"], report["median_ms"]))
+
+    def test_starts_within_the_target_warn_of_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            printed, report = self.timed_starts(Path(directory), [1500, 900, 950, 1000])
+        self.assertNotIn("::warning", printed)
+        self.assertEqual(0, report["over_target"])
+
+    def test_an_app_that_is_slow_every_time_fails_and_keeps_its_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            self.timed_starts(work, [900, 5000, 5000, 9000])
+            with self.assertRaisesRegex(packaging.Failed, "median of 4 starts is 5001 ms, above 5000 ms"):
+                self.timed_starts(work, [900, 5001, 5001, 9000])
+            report = json.loads((work / "startup.json").read_text(encoding="utf-8"))
+        self.assertEqual([900, 5001, 5001, 9000], [sample["first_frame_ms"] for sample in report["samples"]])
 
     def test_an_unpatched_javafx_module_cannot_be_packaged(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -132,9 +132,9 @@ public final class FxTesting {
         });
   }
 
-  /** Waits until the condition, checked on the FX thread, holds; fails after ten seconds. */
+  /** Waits until the condition, checked on the FX thread, holds; fails after thirty seconds. */
   static void waitUntil(String what, Callable<Boolean> condition) {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (System.nanoTime() < deadline) {
       if (Boolean.TRUE.equals(onFx(condition))) {
         return;
@@ -166,7 +166,7 @@ public final class FxTesting {
               }
             }.start());
     try {
-      settled.get(10, TimeUnit.SECONDS);
+      settled.get(30, TimeUnit.SECONDS);
     } catch (Exception failure) {
       throw new AssertionError("JavaFX did not render three pulses", failure);
     }

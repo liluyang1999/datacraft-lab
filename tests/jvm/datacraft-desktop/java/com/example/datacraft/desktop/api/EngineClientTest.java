@@ -63,7 +63,7 @@ class EngineClientTest {
     Map<String, String> params = new LinkedHashMap<>();
     params.put("input", "/opt/datacraft/data/résumé 2026.csv");
     params.put("expectedRows", "2");
-    JobResult result = client.run("csv-profile", params, Duration.ofSeconds(5)).join();
+    JobResult result = client.run("csv-profile", params, Duration.ofSeconds(30)).join();
     assertEquals(
         new JobResult(
             "csv-profile",
@@ -86,7 +86,7 @@ class EngineClientTest {
         500,
         "{\"jobName\":\"csv-profile\",\"status\":\"FAILED\",\"message\":\"Missing required parameter: input\","
             + "\"metrics\":{\"durationMillis\":\"1\"}}");
-    JobResult result = client.run("csv-profile", Map.of(), Duration.ofSeconds(5)).join();
+    JobResult result = client.run("csv-profile", Map.of(), Duration.ofSeconds(30)).join();
     assertEquals(JobStatus.FAILED, result.status());
     assertEquals("Missing required parameter: input", result.message());
   }
@@ -99,7 +99,7 @@ class EngineClientTest {
         "{\"jobName\":\"csv-profile\",\"status\":\"SUCCEEDED\",\"message\":\"ok\","
             + "\"metrics\":{\"rows\":\"2\",\"columns\":\"3\",\"bytes\":\"10\",\"sha256\":\"ab\","
             + "\"input\":\"/a.csv\",\"durationMillis\":\"1\"}}");
-    JobResult result = client.run("csv-profile", Map.of(), Duration.ofSeconds(5)).join();
+    JobResult result = client.run("csv-profile", Map.of(), Duration.ofSeconds(30)).join();
     assertEquals(
         List.of("rows", "columns", "bytes", "sha256", "input", "durationMillis"),
         List.copyOf(result.metrics().keySet()));
@@ -112,7 +112,7 @@ class EngineClientTest {
         "POST /jobs/noop/runs",
         request -> {
           try {
-            release.await(15, java.util.concurrent.TimeUnit.SECONDS);
+            release.await(60, java.util.concurrent.TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -143,15 +143,15 @@ class EngineClientTest {
   void closingTheTransportDoesNotWaitForARunInProgress() {
     var release = slowRun();
     try {
-      var run = client.run("noop", Map.of(), Duration.ofSeconds(30));
+      var run = client.run("noop", Map.of(), Duration.ofSeconds(60));
       // The request must be on the wire before the transport closes.
-      long deadline = System.nanoTime() + 5_000_000_000L;
+      long deadline = System.nanoTime() + 30_000_000_000L;
       while (server.requests().stream().noneMatch(r -> r.path().equals("/jobs/noop/runs"))
           && System.nanoTime() < deadline) {
         Thread.onSpinWait();
       }
       org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
-          Duration.ofSeconds(3), transport::close);
+          Duration.ofSeconds(30), transport::close);
       assertThrows(CompletionException.class, run::join);
     } finally {
       release.countDown();
@@ -171,7 +171,8 @@ class EngineClientTest {
             new Refusal(429, "slow_down", ApiError.THROTTLED),
             new Refusal(503, "busy", ApiError.BUSY))) {
       server.on("POST /jobs/x/runs", refusal.status(), "{\"error\":\"" + refusal.code() + "\"}");
-      ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+      ApiException failure =
+          failure(() -> client.run("x", Map.of(), Duration.ofSeconds(30)).join());
       assertEquals(refusal.error(), failure.error(), refusal.code());
       assertEquals(refusal.status(), failure.status());
       assertEquals(refusal.code(), failure.detail());
@@ -184,7 +185,8 @@ class EngineClientTest {
       server.on(
           "POST /jobs/x/runs",
           request -> new StubServer.Answer(status, "<html>gateway</html>", Map.of()));
-      ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+      ApiException failure =
+          failure(() -> client.run("x", Map.of(), Duration.ofSeconds(30)).join());
       assertEquals(ApiError.INTERRUPTED, failure.error(), "HTTP " + status);
       assertTrue(failure.error().outcomeUnknown());
       assertEquals(status, failure.status());
@@ -194,7 +196,7 @@ class EngineClientTest {
   @Test
   void aConnectionThatBreaksAfterTheRequestLeavesTheOutcomeUnknown() {
     server.on("POST /jobs/x/runs", request -> StubServer.Answer.disconnect());
-    ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+    ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(30)).join());
     assertEquals(ApiError.INTERRUPTED, failure.error());
     assertEquals("POST", server.requests().getFirst().method(), "the engine did get the request");
   }
@@ -202,7 +204,7 @@ class EngineClientTest {
   @Test
   void aRequestThatNeverLeftIsUnreachableNotUnknown() {
     transport.close();
-    ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(5)).join());
+    ApiException failure = failure(() -> client.run("x", Map.of(), Duration.ofSeconds(30)).join());
     assertEquals(ApiError.UNREACHABLE, failure.error());
     assertTrue(server.requests().isEmpty());
   }
