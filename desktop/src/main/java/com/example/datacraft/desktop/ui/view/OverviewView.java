@@ -93,13 +93,15 @@ public final class OverviewView implements View {
                   ? ""
                   : stale
                       ? "数据停在 "
-                          + Formats.clock(model.staleSince().get(), ZoneId.systemDefault())
+                          + Formats.when(
+                              model.staleSince().get(), clock.instant(), ZoneId.systemDefault())
                           + "。"
                           + text
                       : text;
             },
             model.problem(),
             model.staleSince(),
+            model.applied(), // with every read: a time of today needs its date tomorrow
             model.dags());
     Button problem = Controls.details("流水线未更新", "流水线状态", problemText, dialogs::details, "notice");
 

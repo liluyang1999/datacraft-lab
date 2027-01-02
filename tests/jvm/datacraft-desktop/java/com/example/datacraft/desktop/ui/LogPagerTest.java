@@ -222,4 +222,37 @@ class LogPagerTest {
         .findFirst()
         .orElseThrow();
   }
+
+  @Test
+  void aVeryLongLineIsShortOnScreenAndWholeInTheCopy() {
+    onFx(
+        () -> {
+          // An emoji is two chars; the cut must not leave half of one.
+          String line = "2026-12-31T23:59:59.7Z  ERROR  " + "😀".repeat(500_000);
+          List<String> copied = new ArrayList<>();
+          try (LogPager pager =
+              new LogPager(
+                  FXCollections.observableArrayList(line),
+                  new SimpleIntegerProperty(),
+                  copied::add)) {
+            new Scene(pager, 600, 300);
+            pager.applyCss();
+            pager.layout();
+            String shown =
+                find(pager, ListCell.class).stream()
+                    .filter(cell -> !cell.isEmpty())
+                    .findFirst()
+                    .orElseThrow()
+                    .getText();
+            assertTrue(shown.length() < 2_100, "the cell holds " + shown.length() + " chars");
+            assertTrue(shown.endsWith("😀…（复制可看全文）"), shown.substring(shown.length() - 20));
+            find(pager, Button.class).stream()
+                .filter(button -> "复制已读日志".equals(button.getAccessibleText()))
+                .findFirst()
+                .orElseThrow()
+                .fire();
+            assertEquals(List.of(line), copied);
+          }
+        });
+  }
 }

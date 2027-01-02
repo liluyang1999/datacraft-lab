@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -246,17 +247,30 @@ public final class JobsView implements View {
     VBox result = resultSection();
 
     RunBars bars = new RunBars(JobsModel.RIBBON, 9, 3, 40);
+    Label marked = Controls.compactLabel("", "caption");
+    Runnable describe =
+        () ->
+            marked.setText(
+                bars.selected().map(bar -> bar.description().replace("\n", "  ")).orElse(""));
+    bars.onPick(
+        bar -> {
+          bars.select(bar.key());
+          describe.run();
+        });
     model
         .recent()
         .addListener(
             (javafx.collections.ListChangeListener<RecentRun>)
-                change -> bars.set(Segments.ofJobRuns(model.recent(), clock.instant())));
+                change -> {
+                  bars.set(Segments.ofJobRuns(model.recent(), clock.instant()));
+                  describe.run();
+                });
     bars.managedProperty().bind(bars.visibleProperty());
     bars.visibleProperty().bind(Bindings.isNotEmpty(model.recent()));
     Button recentError = notice("运行记录读取失败", "运行记录", model.recentProblem());
     VBox recent =
         Page.section(
-            Page.heading("最近运行", recentError),
+            Page.heading("最近运行", recentError, marked),
             Page.roomySheet(
                 0,
                 bars,
@@ -535,7 +549,7 @@ public final class JobsView implements View {
   private void fillPresets(MenuButton menu) {
     menu.getItems().clear();
     for (Preset preset : model.presets()) {
-      menu.getItems().add(Controls.menuItem(preset.name(), () -> model.applyPreset(preset)));
+      menu.getItems().add(Controls.menuItem(shortName(preset), () -> model.applyPreset(preset)));
     }
     if (!model.presets().isEmpty()) {
       menu.getItems().add(new SeparatorMenuItem());
@@ -543,7 +557,7 @@ public final class JobsView implements View {
     menu.getItems()
         .add(
             Controls.menuItem(
-                "保存为预设", () -> dialogs.text("保存预设", "预设名称", "").ifPresent(model::savePreset)));
+                "保存为预设", () -> dialogs.text("保存预设", "预设名称", "").ifPresent(this::savePreset)));
     if (!model.presets().isEmpty()) {
       Menu delete = new Menu("删除预设");
       for (Preset preset : model.presets()) {
@@ -551,15 +565,28 @@ public final class JobsView implements View {
             .getItems()
             .add(
                 Controls.menuItem(
-                    preset.name(),
+                    shortName(preset),
                     () -> {
-                      if (dialogs.confirm("删除预设", "删除预设“" + preset.name() + "”？", "删除")) {
+                      if (dialogs.confirm("删除预设", "删除预设“" + shortName(preset) + "”？", "删除")) {
                         model.deletePreset(preset);
                       }
                     }));
       }
       menu.getItems().add(delete);
     }
+  }
+
+  private void savePreset(String name) {
+    Optional<Preset> before =
+        model.presets().stream().filter(preset -> preset.name().equals(name)).findFirst();
+    if (before.isEmpty()
+        || dialogs.confirm("覆盖预设", "用当前参数覆盖预设“" + shortName(before.get()) + "”？原来的参数不能找回。", "覆盖")) {
+      model.savePreset(name);
+    }
+  }
+
+  private static String shortName(Preset preset) {
+    return Formats.preview(preset.name(), 32);
   }
 
   /** A job: the glyph of where it runs and its name; the summary is the tooltip. */

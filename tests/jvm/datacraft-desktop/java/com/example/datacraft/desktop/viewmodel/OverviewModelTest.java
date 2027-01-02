@@ -2,6 +2,7 @@ package com.example.datacraft.desktop.viewmodel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.datacraft.desktop.api.AirflowModels.MonitorPage;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -156,5 +158,46 @@ class OverviewModelTest {
     assertEquals(18, mix.total());
     assertEquals(14.0 / 17.0, mix.successShare(), 1e-9, "running runs are not finished yet");
     assertEquals(-1.0, new Mix(0, 0, 2, 1).successShare(), "nothing finished: no share");
+  }
+
+  @Test
+  void oldDataIsMarkedWithTheTimeItWasRead() {
+    AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2027-01-01T04:00:00Z"));
+    OverviewModel timed =
+        new OverviewModel(
+            context.pipelines(),
+            context.jobs(),
+            context.session(),
+            context.preferences(),
+            ticker,
+            new Clock() {
+              @Override
+              public java.time.ZoneId getZone() {
+                return java.time.ZoneOffset.UTC;
+              }
+
+              @Override
+              public Clock withZone(java.time.ZoneId zone) {
+                return this;
+              }
+
+              @Override
+              public Instant instant() {
+                return now.get();
+              }
+            },
+            ui);
+    var failed =
+        new OverviewModel.Data(Optional.empty(), "Airflow 不可达", Optional.of(List.<RecentRun>of()));
+    timed.apply(failed);
+    assertNull(timed.staleSince().get(), "nothing was ever read");
+    timed.apply(new OverviewModel.Data(Optional.of(NO_DAGS), "", Optional.of(List.of())));
+    assertNull(timed.staleSince().get());
+    // Nobody looked for a day, so the first failed read comes long after the last good one.
+    now.set(Instant.parse("2027-01-02T06:00:00Z"));
+    timed.apply(failed);
+    assertEquals(Instant.parse("2027-01-01T04:00:00Z"), timed.staleSince().get());
+    timed.apply(failed);
+    assertEquals(Instant.parse("2027-01-01T04:00:00Z"), timed.staleSince().get());
   }
 }

@@ -28,6 +28,10 @@ import javafx.scene.layout.VBox;
  */
 public final class LogPager extends VBox implements AutoCloseable {
   private static final int PAGE_SIZE = 100;
+
+  /** What a cell draws of one line: shaping a megabyte of text holds the window up for a second. */
+  private static final int CELL_CHARS = 2_000;
+
   private static final Pattern LEVEL_FAILED = Pattern.compile("\\S+  (ERROR|CRITICAL)  ");
   private static final Pattern LEVEL_WARNING = Pattern.compile("\\S+  WARN(ING)?  ");
   private static final PseudoClass FAILED = PseudoClass.getPseudoClass("failed");
@@ -70,7 +74,7 @@ public final class LogPager extends VBox implements AutoCloseable {
               @Override
               protected void updateItem(String line, boolean empty) {
                 super.updateItem(line, empty);
-                setText(empty ? null : Formats.logLine(line, ZoneId.systemDefault()));
+                setText(empty ? null : shown(line));
                 // The level stands between the time and the message.
                 pseudoClassStateChanged(FAILED, !empty && LEVEL_FAILED.matcher(line).lookingAt());
                 pseudoClassStateChanged(WARNING, !empty && LEVEL_WARNING.matcher(line).lookingAt());
@@ -92,6 +96,15 @@ public final class LogPager extends VBox implements AutoCloseable {
     VBox.setVgrow(lines, Priority.ALWAYS);
     source.addListener(changed);
     refresh();
+  }
+
+  private static String shown(String line) {
+    String text = Formats.logLine(line, ZoneId.systemDefault());
+    if (text.length() <= CELL_CHARS) {
+      return text;
+    }
+    boolean split = Character.isHighSurrogate(text.charAt(CELL_CHARS - 1));
+    return text.substring(0, split ? CELL_CHARS - 1 : CELL_CHARS) + "…（复制可看全文）";
   }
 
   public ListView<String> lines() {

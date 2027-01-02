@@ -19,11 +19,13 @@ import com.example.datacraft.desktop.ui.shell.Toasts;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import com.example.datacraft.desktop.ui.view.ActivityView;
 import com.example.datacraft.desktop.ui.view.JobsView;
+import com.example.datacraft.desktop.ui.view.MonitorView;
 import com.example.datacraft.desktop.ui.view.OverviewView;
 import com.example.datacraft.desktop.util.Fx;
 import com.example.datacraft.desktop.viewmodel.ActivityModel;
 import com.example.datacraft.desktop.viewmodel.DagRow;
 import com.example.datacraft.desktop.viewmodel.JobsModel;
+import com.example.datacraft.desktop.viewmodel.MonitorModel;
 import com.example.datacraft.desktop.viewmodel.OverviewModel;
 import com.example.datacraft.desktop.viewmodel.StatusModel;
 import java.nio.file.Path;
@@ -515,5 +517,55 @@ class ViewContentTest {
     } finally {
       opened.forEach(Window::hide);
     }
+  }
+
+  @Test
+  void theMonitorForgetsTheUptimeOfTheEngineBefore() {
+    FakeBackends without = new FakeBackends().withPipelines();
+    try {
+      without.engine.on("GET /status", 404, "{\"error\":\"not_found\"}");
+      MonitorView view =
+          onFx(
+              () -> {
+                StatusModel status = new StatusModel(context.monitor(), Fx.UI);
+                MonitorModel model =
+                    new MonitorModel(
+                        context.live(),
+                        status,
+                        context.session(),
+                        context.preferences(),
+                        context.ticker(),
+                        context.clock(),
+                        Fx.UI);
+                return new MonitorView(
+                    model, status, context.clock(), dag -> {}, () -> {}, dialogs);
+              });
+      Parent root = onFx(() -> layout((Parent) view.node()));
+      connect("with", backends);
+      onFx(view::shown);
+      FxTesting.waitUntil("the engine's uptime is shown", () -> uptimeShown(root));
+      connect("without", without);
+      FxTesting.waitUntil(
+          "the other engine has no such route", () -> FxTesting.shows(root, "此引擎版本不提供运行状态"));
+      assertFalse(onFx(() -> uptimeShown(root)), "that was the engine before");
+      onFx(view::hidden);
+    } finally {
+      without.close();
+    }
+  }
+
+  private void connect(String name, FakeBackends to) {
+    context
+        .profiles()
+        .saveAndActivate(
+            new Profile(Profile.NEW, name, to.engine.uri(), to.airflow.uri(), "admin", true),
+            new Profile.Secrets(
+                Optional.of(FakeBackends.TOKEN), Optional.of(FakeBackends.PASSWORD)))
+        .join();
+  }
+
+  private static boolean uptimeShown(Parent root) {
+    return FxTesting.find(root, Label.class).stream()
+        .anyMatch(label -> label.isVisible() && label.getText().startsWith("已运行"));
   }
 }

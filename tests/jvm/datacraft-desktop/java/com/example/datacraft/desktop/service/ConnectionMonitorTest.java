@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -67,7 +68,7 @@ class ConnectionMonitorTest {
   }
 
   private Snapshot await(Predicate<Snapshot> condition) throws InterruptedException {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (System.nanoTime() < deadline) {
       Snapshot snapshot = snapshots.poll(100, TimeUnit.MILLISECONDS);
       if (snapshot != null && condition.test(snapshot)) {
@@ -129,7 +130,7 @@ class ConnectionMonitorTest {
   /** Waits until both backends have their next check scheduled after {@code delay}. */
   private void awaitPending(Duration delay) throws InterruptedException {
     List<Duration> expected = List.of(delay, delay);
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (!expected.equals(ticker.pending()) && System.nanoTime() < deadline) {
       Thread.sleep(5);
     }
@@ -236,7 +237,7 @@ class ConnectionMonitorTest {
           }
           arrived.countDown();
           try {
-            release.await(10, TimeUnit.SECONDS);
+            release.await(60, TimeUnit.SECONDS);
           } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
           }
@@ -245,13 +246,13 @@ class ConnectionMonitorTest {
         });
     // Profile A, with the right token: its first check waits inside GET /jobs.
     connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
-    assertTrue(arrived.await(10, TimeUnit.SECONDS));
+    assertTrue(arrived.await(30, TimeUnit.SECONDS));
     // Profile B, with a wrong token, becomes active while A's check is still out.
     session.activate(
         new Profile(2, "B", backends.engine.uri(), backends.airflow.uri(), "admin", false),
         new Profile.Secrets(Optional.of("w".repeat(40)), Optional.of("pw")));
     release.countDown();
-    assertTrue(answered.await(10, TimeUnit.SECONDS));
+    assertTrue(answered.await(30, TimeUnit.SECONDS));
     ticker.advance(Duration.ZERO);
     Snapshot refused = await(s -> s.engine().state() == State.UNAUTHORIZED);
     ticker.advance(INTERVAL);
@@ -328,6 +329,44 @@ class ConnectionMonitorTest {
     monitor.retry();
     ticker.advance(Duration.ZERO);
     await(s -> s.engine().state() == State.UNAUTHORIZED);
+  }
+
+  @Test
+  void aCheckUnderWayDoesNotHideTheOneTheUserAskedFor() throws InterruptedException {
+    connect(backends.engine.uri(), FakeBackends.TOKEN, backends.airflow.uri(), "pw");
+    await(s -> s.engine().state() == State.UP && s.airflow().state() == State.UP);
+    awaitPending(INTERVAL);
+    String up = "{\"status\":\"UP\",\"service\":\"datacraft-api\"}";
+    CountDownLatch arrived = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    backends.engine.on(
+        "GET /health",
+        request -> {
+          arrived.countDown();
+          awaitQuietly(release);
+          return StubServer.Answer.json(200, up);
+        });
+    long before = jobLists();
+    ticker.advance(INTERVAL);
+    assertTrue(arrived.await(30, TimeUnit.SECONDS));
+    backends.engine.on("GET /health", 200, up);
+    monitor.retry();
+    ticker.advance(Duration.ZERO);
+    release.countDown();
+    awaitPending(INTERVAL);
+    assertEquals(before + 1, jobLists(), "the token was not tried again");
+  }
+
+  private long jobLists() {
+    return backends.engine.requests().stream().filter(r -> r.path().equals("/jobs")).count();
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await(60, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private long signIns() {

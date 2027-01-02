@@ -91,6 +91,7 @@ public final class OverviewModel implements Visibility {
   private List<RecentRun> knownJobRuns = List.of();
   private final StringProperty coverage = new SimpleStringProperty("");
   private final ObjectProperty<Instant> staleSince = new SimpleObjectProperty<>();
+  private Instant lastRead;
   private final BooleanProperty loaded = new SimpleBooleanProperty(false);
   private final BooleanProperty connected = new SimpleBooleanProperty(false);
   private final javafx.beans.property.LongProperty applied =
@@ -140,6 +141,7 @@ public final class OverviewModel implements Visibility {
                   recentProblem.set("");
                   knownJobRuns = List.of();
                   staleSince.set(null);
+                  lastRead = null;
                   loaded.set(false);
                   if (poller.running()) {
                     poller.restart();
@@ -175,12 +177,9 @@ public final class OverviewModel implements Visibility {
               Lists.reconcile(dags, page.rows(), DagRow::dagId);
               coverage.set(Alerts.coverageDetail(page));
               staleSince.set(null);
+              lastRead = clock.instant();
             },
-            () -> {
-              if (staleSince.get() == null) {
-                staleSince.set(clock.instant());
-              }
-            });
+            () -> staleSince.set(lastRead));
     problem.set(data.airflowProblem());
     data.jobRuns().ifPresent(runs -> knownJobRuns = List.copyOf(runs));
     recentProblem.set(

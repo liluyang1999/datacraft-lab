@@ -132,12 +132,7 @@ public final class RunBars extends Region {
   public void select(String key) {
     selectedKey = key;
     if (onPick != null) {
-      setAccessibleText(
-          shown.stream()
-              .filter(segment -> segment.key().equals(key))
-              .map(Segment::description)
-              .findFirst()
-              .orElse("选择运行"));
+      setAccessibleText(selected().map(Segment::description).orElse("选择运行"));
     }
     for (int slot = 0; slot < size; slot++) {
       Segment segment = segmentAt(slot);
@@ -147,6 +142,11 @@ public final class RunBars extends Region {
         bars.get(slot).getStyleClass().add("selected");
       }
     }
+  }
+
+  /** The marked run, if it is among the ones shown. */
+  public Optional<Segment> selected() {
+    return shown.stream().filter(segment -> segment.key().equals(selectedKey)).findFirst();
   }
 
   /** Shows the runs, newest first. Only bars whose tone or height changed are touched. */

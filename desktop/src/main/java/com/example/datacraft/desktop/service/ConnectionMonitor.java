@@ -147,7 +147,7 @@ public final class ConnectionMonitor {
             checked -> update(false, checked),
             failure -> failed(false, failure),
             interval);
-    session.subscribe(connection -> restart());
+    session.subscribe(connection -> checkAgain(this::reset));
   }
 
   public void start() {
@@ -173,12 +173,17 @@ public final class ConnectionMonitor {
     airflowPoller.refresh();
   }
 
-  /** Checks both now because the user asked for it: also with credentials refused a moment ago. */
+  /**
+   * Checks both now because the user asked for it: also with credentials refused a moment ago. A
+   * check under way is dropped, as it may have been started without trying the credentials.
+   */
   public void retry() {
     session.current().ifPresent(connection -> connection.airflow().retrySignIn());
-    tokenVerifiedFor = null;
-    signInVerifiedFor = null;
-    refresh();
+    checkAgain(
+        () -> {
+          tokenVerifiedFor = null;
+          signInVerifiedFor = null;
+        });
   }
 
   public synchronized Snapshot snapshot() {
@@ -190,13 +195,13 @@ public final class ConnectionMonitor {
     listeners.add(listener);
   }
 
-  private void restart() {
+  private void checkAgain(Runnable prepare) {
     synchronized (lifecycle) {
       enginePoller.stop();
       airflowPoller.stop();
-      reset();
+      prepare.run();
       if (!paused) {
-        // Not start(): the new connection must not inherit the back-off of the one before it.
+        // Not start(): a new connection must not inherit the back-off of the one before it.
         enginePoller.restart();
         airflowPoller.restart();
       }

@@ -10,6 +10,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
@@ -81,7 +82,9 @@ public final class Page {
 
   /** What a section is called, and beside it what belongs to the whole section. */
   public static HBox heading(String title, Node... more) {
-    return heading(Controls.label(title, "section-title"), more);
+    Label name = Controls.label(title, "section-title");
+    name.setMinWidth(Region.USE_PREF_SIZE); // what stands beside it gives way, not these words
+    return heading(name, more);
   }
 
   /** A heading whose title changes, such as the name of what is selected. */

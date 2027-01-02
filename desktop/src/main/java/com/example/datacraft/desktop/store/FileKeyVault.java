@@ -6,6 +6,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -72,7 +73,8 @@ final class FileKeyVault implements SecretVault {
 
   private SecretKeySpec key() throws IOException {
     if (key == null) {
-      if (!Files.exists(keyFile)) {
+      // Nothing was sealed with an empty file; it is what a full disk left of an earlier attempt.
+      if (!Files.exists(keyFile) || Files.size(keyFile) == 0) {
         create();
       }
       byte[] bytes = Files.readAllBytes(keyFile);
@@ -87,18 +89,25 @@ final class FileKeyVault implements SecretVault {
   private void create() throws IOException {
     byte[] bytes = new byte[32];
     random.nextBytes(bytes);
-    Files.createDirectories(keyFile.getParent());
+    Path folder = Files.createDirectories(keyFile.getParent());
+    FileAttribute<?>[] onlyTheUser =
+        keyFile.getFileSystem().supportedFileAttributeViews().contains("posix")
+            ? new FileAttribute<?>[] {
+              PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+            }
+            : new FileAttribute<?>[0];
+    // The key gets its name only once it is whole and on the disk.
+    Path written = Files.createTempFile(folder, "vault", ".tmp", onlyTheUser);
     try {
-      if (keyFile.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-        Files.createFile(
-            keyFile,
-            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-      } else {
-        Files.createFile(keyFile);
+      Files.write(written, bytes, StandardOpenOption.SYNC);
+      if (Files.exists(keyFile) && Files.size(keyFile) == 0) {
+        Files.delete(keyFile);
       }
-      Files.write(keyFile, bytes, StandardOpenOption.TRUNCATE_EXISTING);
+      Files.move(written, keyFile);
     } catch (FileAlreadyExistsException raced) {
       // Another instance created it first; read that one.
+    } finally {
+      Files.deleteIfExists(written);
     }
   }
 }

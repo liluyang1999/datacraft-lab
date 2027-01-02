@@ -476,8 +476,7 @@ public final class PipelinesModel implements Visibility {
                     connected ->
                         connected
                             ? service.setPaused(dagId, paused)
-                            : CompletableFuture.failedFuture(
-                                new IllegalStateException("the connection changed")));
+                            : CompletableFuture.failedFuture(new Declined("连接已切换，更改未提交。")));
     pauses.put(dagId, change);
     return change.whenComplete(
         (ignored, failure) ->

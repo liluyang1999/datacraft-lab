@@ -231,6 +231,8 @@ public final class MonitorView implements View {
             metricBox(failed, "失败"),
             metricBox(rejected, "拒绝"));
     Label uptime = Controls.label("", "caption");
+    uptime.visibleProperty().bind(model.engine().isNotNull());
+    uptime.managedProperty().bind(uptime.visibleProperty());
     Button problem = problem(model.engineProblem(), "引擎状态未更新");
     Label unsupported = Controls.label("此引擎版本不提供运行状态", "secondary");
     unsupported.visibleProperty().bind(model.engineUnsupported());

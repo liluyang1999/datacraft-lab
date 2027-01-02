@@ -12,21 +12,33 @@ import com.example.datacraft.desktop.app.AppContext;
 import com.example.datacraft.desktop.app.AppPaths;
 import com.example.datacraft.desktop.service.FakeBackends;
 import com.example.datacraft.desktop.store.Profile;
+import com.example.datacraft.desktop.store.RecentRunRepository.RecentRun;
+import com.example.datacraft.desktop.ui.component.RunBars;
 import com.example.datacraft.desktop.ui.shell.Dialogs;
 import com.example.datacraft.desktop.ui.theme.ThemeManager;
 import com.example.datacraft.desktop.ui.view.JobsView;
 import com.example.datacraft.desktop.util.Fx;
 import com.example.datacraft.desktop.viewmodel.JobsModel;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import javafx.application.Platform;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -236,5 +248,126 @@ class JobsViewTest {
         onFx(fresh::hidden);
       }
     }
+  }
+
+  /** The open dialog with this title, once it is there. */
+  private static DialogPane dialog(String title) {
+    FxTesting.waitUntil("the dialog " + title, () -> pane(title) != null);
+    return onFx(() -> pane(title));
+  }
+
+  private static DialogPane pane(String title) {
+    return Window.getWindows().stream()
+        .filter(window -> window instanceof Stage stage && title.equals(stage.getTitle()))
+        .filter(Window::isShowing)
+        .map(window -> (DialogPane) window.getScene().getRoot())
+        .findFirst()
+        .orElse(null);
+  }
+
+  private static void press(DialogPane pane, String button) {
+    Platform.runLater(
+        () ->
+            FxTesting.find(pane, Button.class).stream()
+                .filter(each -> button.equals(each.getText()))
+                .findFirst()
+                .orElseThrow()
+                .fire());
+  }
+
+  private void savePresetAs(String name) {
+    // The dialog waits for its answer inside this call, so the test must not wait for it.
+    Platform.runLater(
+        () -> {
+          MenuButton presets =
+              FxTesting.find(root, MenuButton.class).stream()
+                  .filter(menu -> "预设".equals(menu.getText()))
+                  .findFirst()
+                  .orElseThrow();
+          presets.getOnShowing().handle(null);
+          presets.getItems().stream()
+              .filter(item -> "保存为预设".equals(item.getText()))
+              .findFirst()
+              .orElseThrow()
+              .fire();
+        });
+    DialogPane pane = dialog("保存预设");
+    onFx(() -> FxTesting.find(pane, TextField.class).getFirst().setText(name));
+    press(pane, "保存");
+    FxTesting.waitUntil("the name was taken", () -> pane("保存预设") == null);
+  }
+
+  private String savedValue() {
+    return context.presets().list("echo").join().getFirst().params().get("message");
+  }
+
+  @Test
+  void aPresetIsReplacedOnlyAfterItWasConfirmed() {
+    onFx(() -> model.params().getFirst().value().set("first"));
+    savePresetAs("生产");
+    FxTesting.waitUntil("the preset is listed", () -> model.presets().size() == 1);
+    onFx(() -> model.params().getFirst().value().set("second"));
+
+    savePresetAs(" 生产 ");
+    press(dialog("覆盖预设"), "取消");
+    FxTesting.waitUntil("the question is answered", () -> pane("覆盖预设") == null);
+    assertEquals("first", savedValue());
+
+    savePresetAs("生产");
+    press(dialog("覆盖预设"), "覆盖");
+    FxTesting.waitUntil("the preset is replaced", () -> "second".equals(savedValue()));
+  }
+
+  @Test
+  void aLongPresetNameDoesNotWidenItsMenu() {
+    String name = "很长的预设名称".repeat(30);
+    onFx(() -> model.savePreset(name));
+    FxTesting.waitUntil("the preset is listed", () -> model.presets().size() == 1);
+    onFx(
+        () -> {
+          MenuButton presets =
+              FxTesting.find(root, MenuButton.class).stream()
+                  .filter(menu -> "预设".equals(menu.getText()))
+                  .findFirst()
+                  .orElseThrow();
+          presets.getOnShowing().handle(null);
+          assertTrue(presets.getItems().getFirst().getText().length() <= 32);
+        });
+  }
+
+  @Test
+  void theRecentRunsCanBeReadWithTheKeyboard() {
+    Instant now = context.clock().instant();
+    onFx(
+        () -> {
+          model
+              .recent()
+              .setAll(
+                  run("echo", "FAILED", "newest\nsecond line", now),
+                  run("echo", "SUCCEEDED", "older", now.minusSeconds(60)));
+          RunBars bars = FxTesting.find(root, RunBars.class).getFirst();
+          assertTrue(bars.isFocusTraversable());
+          assertFalse(captionNames("newest"));
+          for (String message : List.of("newest", "older")) {
+            bars.fireEvent(
+                new KeyEvent(
+                    KeyEvent.KEY_PRESSED, "", "", KeyCode.LEFT, false, false, false, false));
+            assertTrue(bars.getAccessibleText().contains(message), bars.getAccessibleText());
+            assertTrue(captionNames(message), "not on screen: " + message);
+          }
+          model.recent().setAll(run("echo", "SUCCEEDED", "other", now.plusSeconds(60)));
+          assertFalse(captionNames("older"), "that run is no longer among the bars");
+        });
+  }
+
+  private boolean captionNames(String message) {
+    return FxTesting.find(root, Label.class).stream()
+        .filter(label -> label.getStyleClass().contains("caption") && label.isVisible())
+        .map(Label::getText)
+        .anyMatch(text -> text.contains(message) && !text.contains("\n"));
+  }
+
+  private static RecentRun run(String job, String status, String message, Instant at) {
+    return new RecentRun(1, job, Map.of(), status, message, Map.of(), at, Duration.ofMillis(5));
   }
 }
