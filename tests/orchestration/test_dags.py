@@ -203,9 +203,9 @@ class DagTests(unittest.TestCase):
         rewritten = SimpleNamespace(st_mode=0o100644, st_size=5, st_mtime=101)
         lost = OSError("connection lost")
 
-        def run(target, after, content=b"whole", failure=None):
+        def run(target, after, content=b"whole", failure=None, first=before):
             """Downloads with a hook that answers as a server would; returns where the bytes went."""
-            stats, written = [before, after], []
+            stats, written = [first, after], []
 
             class Hook(SFTPHook):
                 def __init__(self, **kwargs):
@@ -259,6 +259,11 @@ class DagTests(unittest.TestCase):
             self.assertEqual(b"whole", target.read_bytes())
             self.assertEqual(b"outside content", outside.read_bytes())
             self.assertEqual([target], list(target.parent.iterdir()))
+            # A folder would be copied in place, file by file, and no later run could replace it.
+            folder = Path(directory) / "elsewhere" / "input.csv"
+            with self.assertRaisesRegex(AirflowFailException, "/upload/input.csv is a directory"):
+                run(folder, before, first=SimpleNamespace(st_mode=0o040755, st_size=5, st_mtime=100))
+            self.assertFalse(folder.parent.exists())
 
     def test_rendered_values_remain_single_literal_arguments(self):
         with tempfile.TemporaryDirectory() as work:

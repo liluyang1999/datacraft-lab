@@ -9,7 +9,7 @@ Prerequisites:
 ``local_path`` and ``output`` must be absolute paths inside ``DATACRAFT_DATA_ROOT``, without
 ``.``/``..`` segments or Hadoop glob characters. Before download, existing symbolic links must
 also resolve within the data root; that directory must be controlled by trusted local users.
-The SFTP account bounds ``remote_path``.
+The SFTP account bounds ``remote_path``, which names one file.
 
 The download appears under ``local_path`` only once it is whole, so a failed one leaves the file of
 the run before in place. A file that changes while it is read fails the task, and the retry reads it
@@ -32,7 +32,7 @@ from stat import S_ISDIR
 from airflow.providers.sftp.hooks.sftp import SFTPHook
 from airflow.providers.sftp.operators.sftp import SFTPOperator
 from airflow.sdk import DAG, Param, chain
-from airflow.sdk.exceptions import AirflowException
+from airflow.sdk.exceptions import AirflowException, AirflowFailException
 
 from datacraft_common import (
     DEFAULT_ARGS, data_path_param, encoding_param, in_order, refuse_unknown_conf, require_safe_sftp_download,
@@ -54,7 +54,8 @@ class WholeFileDownload(SFTPOperator):
         with self.sftp_hook.get_managed_conn() as connection:
             before = connection.stat(self.remote_filepath)
             if S_ISDIR(before.st_mode or 0):
-                return super().execute(context)
+                # The provider would copy it in place, file by file, and refuse every later run.
+                raise AirflowFailException(f"{self.remote_filepath} is a directory; remote_path names one file")
             # Left behind by a worker that was killed; a link here must not be followed either.
             partial.unlink(missing_ok=True)
             self.local_filepath = str(partial)

@@ -737,8 +737,14 @@ bash deploy/scripts/swarm-check.sh
 docker run --rm --entrypoint python "$registry/datacraft-airflow:$tag" -m pip list | grep -E '^apache-airflow(-providers-fab)? '
 ```
 
-新版本验收之后，在每个节点上用 `docker image rm` 删除不再需要的旧标签，只留当前与上一个版本：Swarm 不会自己删除镜像，
-基础镜像或依赖有更新时，一次升级可能多占一到两 GB。
+新版本验收之后，在每个节点上删除不再需要的旧标签，只留当前与上一个版本：Swarm 不会自己删除镜像，
+基础镜像或依赖有更新时，一次升级可能多占一到两 GB。Swarm 还会留着此前各次任务停下的容器，被它们用着的镜像删不掉，
+所以先清理本栈停下的容器；之后 `docker service logs` 不再显示那些任务的日志。把 `<旧标签>` 换成要删除的版本：
+
+```bash
+docker container prune --force --filter label=com.docker.stack.namespace=datacraft
+docker image rm "$registry/datacraft-airflow:<旧标签>" "$registry/datacraft-jvm:<旧标签>"
+```
 
 不要用 `docker service rollback` 逐个回退：它只还原单个服务，各组件会停在不同版本，`.env` 也与实际不符。
 
@@ -874,7 +880,7 @@ Selector 的主机上 Spark 套件取消，而 CI 中 Spark 套件出现取消�
 平台相关测试按标签排除，而不是在运行时跳过：按操作系统自动激活的 `windows-host` profile 排除
 `posix-only` 测试（符号链接、文件名含 `?`、需要 winutils 的 Hadoop 本地写入），`posix-host` 排除
 `windows-only` 测试（NTFS junction），因此在 Windows 上运行测试不再需要开发者模式或 winutils。
-后端各模块合计要求 Linux 至少执行 392 项，Windows 至少执行 372 项。
+后端各模块合计要求 Linux 至少执行 400 项，Windows 至少执行 379 项。
 各模块的数量由[测试下限检查](../../cicd/build/check_test_counts.py)核对。
 
 当前尚未执行真实云部署、ARM 主机测试或多机 Swarm 故障切换；这些边界与“部署资料已准备”分开记录，

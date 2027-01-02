@@ -69,6 +69,14 @@ elif args[:3] == ['node', 'inspect', 'self']:
     print('runner-1')
 elif args[:1] in (['tag'], ['push'], ['rm']) or args[:2] == ['image', 'rm']:
     pass
+elif args[:2] == ['container', 'prune']:
+    # Only the stopped containers of this stack: other projects may use the same engine.
+    status = int(args[2:] != ['--force', '--filter', 'label=com.docker.stack.namespace=datacraft'])
+    state['pruned'] = os.environ.get('OLD_TASK') != 'still runs'
+elif args[:2] == ['ps', '--all'] and '{{.Names}} {{.Image}}' in args:
+    print('datacraft_airflow-scheduler.1.new ' + image('airflow-scheduler'))
+    if not state.get('pruned'):
+        print(f"datacraft_airflow-init.1.old {setting('DATACRAFT_REGISTRY')}/datacraft-airflow:{state['first_tag']}")
 elif args[:3] == ['ps', '--all', '--quiet']:
     # The containers of a removed stack, which the engine deletes a moment after its services:
     # there for the first STOPPING_LOOKS looks.
@@ -215,7 +223,7 @@ def airflow(lenient=False):
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=10)
+        thread.join(timeout=30)
 
 
 class SwarmRehearsalTests(unittest.TestCase):
@@ -319,6 +327,12 @@ class SwarmRehearsalRunTests(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stdout)
         self.assertIn("The volumes of the stack could not be removed.", result.stderr)
         self.assertEqual(3, len(self.volumes_left()))
+        self.assert_torn_down(calls)
+
+    def test_an_image_that_the_documented_clean_up_does_not_free_fails_the_rehearsal(self):
+        result, calls, _ = self.rehearse(CI="true", OLD_TASK="still runs")
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn("after the clean-up: datacraft_airflow-init.1.old ", result.stderr)
         self.assert_torn_down(calls)
 
     def test_it_runs_on_ci_runners_only(self):

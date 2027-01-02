@@ -2,7 +2,7 @@
 # Backs up what a running deployment, Compose or Swarm, cannot rebuild: the Airflow metadata
 # database and the files of the data volume. Run it on the host that holds the volumes. Every file
 # is read back before it gets its final name, so a file with a final name is a complete backup;
-# whatever a failed run leaves behind is removed.
+# whatever a failed run leaves behind is removed, by the next run if this one was killed.
 #
 # usage: backup.sh [DIRECTORY]   (default: backups/ in the repository, which Git ignores)
 # Env: DATACRAFT_BACKUP_KEEP_DAYS (after a successful backup, delete the ones in DIRECTORY that are
@@ -39,6 +39,8 @@ umask 077
 directory="${1:-${REPO_ROOT}/backups}"
 mkdir -p -- "${directory}"
 cd -- "${directory}"
+# SIGKILL and a power cut run no trap. A day is longer than a backup that is still being written.
+find . -maxdepth 1 -type d -name '.partial-??????' -mtime +0 -exec rm -rf -- {} +
 
 # A full disk stops more than the backup: PostgreSQL, usually on the same one, stops once it cannot
 # write its log, and as only a successful backup deletes old ones, no later run would make room. Both

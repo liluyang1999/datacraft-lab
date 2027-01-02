@@ -59,7 +59,7 @@ characters `{ } [ ] * ? \`. Anything else is rejected when the run is triggered.
 glob characters when it reads a path (`{../..}` becomes `../..`), so refusing them keeps each path
 exactly as written; the root must not contain them either. Relative paths could never work here,
 because each task runs in its own temporary working directory that is deleted when the task ends.
-`remote_path` is bounded by the SFTP account instead. Spark overwrite deletes its target before
+`remote_path` names one file and is bounded by the SFTP account instead. Spark overwrite deletes its target before
 writing, so permission to trigger these DAGs means permission to replace or delete data inside the
 root as the Airflow user.
 

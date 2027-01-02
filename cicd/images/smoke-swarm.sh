@@ -270,10 +270,19 @@ grep -qx success <<< "$(airflow_cli dags state datacraft_engine_jobs swarm-rehea
   fail "The run from before the upgrade is not in the metadata database any more."
 run_dag swarm-rehearsal-upgraded
 
+# The documented clean-up after an upgrade. Swarm keeps the stopped containers of earlier tasks, and
+# Docker does not delete an image that one of them uses. The names this rehearsal gave the images are
+# not their only ones, so what shows that the old tag is free is that no container refers to it.
+docker container prune --force --filter "label=com.docker.stack.namespace=$stack" >/dev/null
+held=$(docker ps --all --filter "label=com.docker.stack.namespace=$stack" --format '{{.Names}} {{.Image}}' |
+  grep -E ":$first(@|\$)" || true)
+[[ -z "$held" ]] || fail "Containers still hold the images of $first after the clean-up: $held"
+bash deploy/scripts/swarm-check.sh
+
 notice "Swarm stack rehearsed on one node" "the deployment scripts brought the stack up from" \
   "a registry: ${#services[@]} services run, the Airflow ones healthy; datacraft-api answers on the" \
   "overlay network only and its token only; the routing mesh signs the generated admin in; Redis" \
   "refuses a client without its password; the overlay network was created encrypted;" \
   "datacraft_engine_jobs ran through Redis and a Celery worker. An upgrade to a second tag ran the" \
   "initializer again, replaced every Airflow task within $upgrade_seconds s, kept the earlier run" \
-  "and ran the DAG again. Not covered: more than one node, so no traffic between nodes."
+  "and ran the DAG again, and the clean-up freed the images of the first tag. Not covered: more than one node, so no traffic between nodes."

@@ -157,6 +157,17 @@ class BackupTests(unittest.TestCase):
         self.assertNotIn("metadata-20261201T021500Z.dump", kept)
         self.assertEqual(2 + 2 * 3, len(kept))
 
+    def test_what_a_killed_backup_left_goes_with_the_next_one(self):
+        # SIGKILL or a power cut runs no trap. The one of today may belong to a backup in progress.
+        for name, age in ((".partial-Ab12Cd", 2), (".partial-Ef34Gh", 0), (".partial-of-mine", 2)):
+            (self.backups / name).mkdir(parents=True)
+            (self.backups / name / "data.tar.gz").write_text("half")
+            when = time.time() - age * 86400
+            os.utime(self.backups / name, (when, when))
+        result = self.backup()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([".partial-Ef34Gh", ".partial-of-mine"], [name for name in self.kept() if name.startswith(".")])
+
     def test_wrong_arguments_change_nothing(self):
         for args, env in ((("one", "two"), {}), ((), {"DATACRAFT_BACKUP_KEEP_DAYS": "0"}),
                           ((), {"DATACRAFT_BACKUP_RESERVE_MB": "2G"})):

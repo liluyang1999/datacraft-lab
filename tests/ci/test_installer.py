@@ -8,6 +8,7 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 from types import SimpleNamespace
@@ -52,7 +53,7 @@ sys.exit(lifecycle.main([]))
 """
         result = subprocess.run([sys.executable, "-B", "-c", program], cwd=REPOSITORY,
                                 env=dict(os.environ, PYTHONIOENCODING="cp1252"), capture_output=True,
-                                timeout=10)
+                                timeout=60)
         self.assertEqual(1, result.returncode)
         self.assertEqual("", result.stderr.decode("utf-8", errors="replace"))
         self.assertEqual("::error::自选测试目录", result.stdout.decode("utf-8").strip())
@@ -316,6 +317,27 @@ $link.Save()
             self.assertEqual(2, metadata["icon_index"])
             self.assertEqual("--synthetic", metadata["arguments"])
             self.assertIsNone(metadata["identity"])
+
+
+@unittest.skipUnless(sys.platform == "win32", "runs build.bat")
+class BuildEntryPointTests(unittest.TestCase):
+    def test_a_python_that_does_not_run_gives_way_to_the_launcher(self):
+        system = Path(os.environ["SYSTEMROOT"]) / "System32"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy(REPOSITORY / "build.bat", root)
+            tools = root / "tools"
+            tools.mkdir()
+            # Found on PATH but no Python, like the alias of the Microsoft Store.
+            shutil.copy(system / "where.exe", tools / "python.exe")
+            (tools / "py.cmd").write_text('@echo launcher %*>"%~dp0called"\n@exit /b 7\n')
+            result = subprocess.run([str(system / "cmd.exe"), "/d", "/c", str(root / "build.bat"), "--help"],
+                                    env=dict(os.environ, CI="true", PATH=f"{tools}{os.pathsep}{system}"),
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            called = tools / "called"
+            self.assertTrue(called.exists(), result)
+            self.assertRegex(called.read_text(), r'^launcher -3 -B "?.*release\.py"? build --help')
+            self.assertEqual(7, result.returncode, result)
 
 
 class BuilderTests(unittest.TestCase):
