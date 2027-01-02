@@ -488,7 +488,8 @@ class CacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             with (mock.patch.object(packaging, "smoke", side_effect=[1700, 900, 950, 1000]) as run,
-                  mock.patch.object(packaging, "restore_startup_view", return_value=("jobs", "LIGHT")) as restore):
+                  mock.patch.object(packaging, "restore_startup_view", return_value=("jobs", "LIGHT")) as restore,
+                  contextlib.redirect_stdout(io.StringIO())):  # CI would show its warning as a real one
                 packaging.check_startup(Path("launcher"), work, 2, True)
                 self.assertEqual(4, run.call_count)
                 # A fresh sample seeds the shared profile; both reused starts restore it,
